@@ -14,6 +14,7 @@
     <Category Color="C0facd85" Name="Secrets of the Obscure" id="soto" />
     <Category Color="C0c4ffd4" Name="Janthir Wilds" id="jw" />
     <Category Color="C0f1a1b6" Name="Visions of Eternity" id="voe" />
+    <Category Color="C0f1a1b6" Name="Convergence" id="conv" />
   </Categories>
   <Maps>
     <Map Name="Daytime" Length="120" Start="25" id="daytime">
@@ -335,10 +336,6 @@
       <Event Name="Defense of Amnytas" Length="25" Color="80d29b49" />
       <Event Name="" Length="95" Color="00000000" />
     </Map>
-    <Map Category="soto" Name="Soto Convergences" Length="180" Start="90" id="sotoc">
-      <Event Name="Convergences" Length="10" Color="80d29b49" />
-      <Event Name="" Length="170" Color="00000000" />
-    </Map>
     <Map Category="jw" Name="Janthir Syntri" Length="120" Start="30" id="jwjs">
       <Event Name="Of Mists and Monsters" Length="30" Color="8092aaeb" />
       <Event Name="" Length="90" Color="00000000" />
@@ -346,10 +343,6 @@
     <Map Category="jw" Name="Bava Nisos" Length="120" Start="80" id="jwjs">
       <Event Name="A Titanic Voyage" Length="25" Color="8092aaeb" />
       <Event Name="" Length="95" Color="00000000" />
-    </Map>
-    <Map Category="jw" Name="Jw Convergences" Length="180" Start="0" id="jwc">
-      <Event Name="Mount Balrior" Length="10" Color="8092aaeb" />
-      <Event Name="" Length="170" Color="00000000" />
     </Map>
     <Map Category="voe" Name="Shipwreck Strand" Length="120" Start="40" id="voess">
       <Event Name="Hammerhart Rumble" Length="20" Color="80df5b2c" />
@@ -362,6 +355,14 @@
     <Map Category="voe" Name="Shackles of the Ancients" Length="120" Start="70" id="voesa">
       <Event Name="Shackles of the Ancients" Length="25" Color="80df5b2c" />
       <Event Name="" Length="95" Color="00000000" />
+    </Map>
+    <Map Category="conv" Name="Convergences" Length="180" Start="0" id="conv">
+      <Event Name="Mount Balrior" Length="10" Color="80d76464" />
+      <Event Name="" Length="50" Color="00000000" />
+      <Event Name="Nexus of Eternity" Length="10" Color="80d76464" />
+      <Event Name="" Length="20" Color="00000000" />
+      <Event Name="Outer Nayos" Length="10" Color="80d76464" />
+      <Event Name="" Length="80" Color="00000000" />
     </Map>
   </Maps>
 </GW2MapTimer>
