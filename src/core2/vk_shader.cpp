@@ -2,12 +2,23 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 #include "src/base/logger.h"
-#include "src/core2/dxc_compiler.h"
 
 namespace renderer {
+
+namespace {
+
+bool ReportUnsupportedRuntimeCompile(std::string* error) {
+  constexpr const char* kMsg =
+      "Runtime shader compilation is not supported on Vulkan; use precompiled "
+      "SPIR-V blobs";
+  if (error) *error = kMsg;
+  Log_Err("[vk] {}", kMsg);
+  return false;
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Free helpers
@@ -22,45 +33,6 @@ bool CreateShaderModule(VkDevice device, const void* spirv_data,
 
   return vkCreateShaderModule(device, &info, nullptr, out_module) == VK_SUCCESS;
 }
-
-// ---------------------------------------------------------------------------
-// Shared helper: map shader_version_ string (e.g. "vs_5_0") → DXC profile
-// ---------------------------------------------------------------------------
-namespace {
-
-// Maps a D3D-style shader model string (vs_5_0, ps_6_0, …) to the DXC
-// target profile that supports SPIR-V output.  DXC requires model >= 6_0 for
-// SPIR-V; we floor anything older to the 6_0 equivalent.
-std::string ToDxcProfile(const std::string& ver) {
-  std::string stage;
-  if (ver.rfind("vs", 0) == 0) {
-    stage = "vs";
-  } else if (ver.rfind("ps", 0) == 0) {
-    stage = "ps";
-  } else if (ver.rfind("gs", 0) == 0) {
-    stage = "gs";
-  } else if (ver.rfind("cs", 0) == 0) {
-    stage = "cs";
-  } else if (ver.rfind("hs", 0) == 0) {
-    stage = "hs";
-  } else if (ver.rfind("ds", 0) == 0) {
-    stage = "ds";
-  } else if (ver.rfind("lib", 0) == 0) {
-    stage = "lib";
-  } else {
-    return ver;
-  }
-
-  if (ver.size() >= stage.size() + 4 && ver[stage.size()] == '_') {
-    char major = ver[stage.size() + 1];
-    if (major >= '6') {
-      return ver;
-    }
-  }
-  return stage + "_6_0";
-}
-
-}  // namespace
 
 // ---------------------------------------------------------------------------
 // VkVertexShader
@@ -85,14 +57,7 @@ bool VkVertexShader::Create(void* binary, int32_t length) {
 }
 
 bool VkVertexShader::CompileAndCreate(std::string* error) {
-  std::vector<uint32_t> spirv;
-  if (!CompileHlslToSpirv(code_, entry_function_,
-                           ToDxcProfile(shader_version_), &spirv, error)) {
-    return false;
-  }
-  Release();
-  return CreateShaderModule(vk_owner_->GetVkDevice(), spirv.data(),
-                            spirv.size() * sizeof(uint32_t), &module_);
+  return ReportUnsupportedRuntimeCompile(error);
 }
 
 bool VkVertexShader::CreateFromBlob(void* code, int32_t code_size) {
@@ -124,14 +89,7 @@ bool VkPixelShader::Create(void* binary, int32_t length) {
 }
 
 bool VkPixelShader::CompileAndCreate(std::string* error) {
-  std::vector<uint32_t> spirv;
-  if (!CompileHlslToSpirv(code_, entry_function_,
-                           ToDxcProfile(shader_version_), &spirv, error)) {
-    return false;
-  }
-  Release();
-  return CreateShaderModule(vk_owner_->GetVkDevice(), spirv.data(),
-                            spirv.size() * sizeof(uint32_t), &module_);
+  return ReportUnsupportedRuntimeCompile(error);
 }
 
 bool VkPixelShader::CreateFromBlob(void* code, int32_t code_size) {
@@ -163,14 +121,7 @@ bool VkGeometryShader::Create(void* binary, int32_t length) {
 }
 
 bool VkGeometryShader::CompileAndCreate(std::string* error) {
-  std::vector<uint32_t> spirv;
-  if (!CompileHlslToSpirv(code_, entry_function_,
-                           ToDxcProfile(shader_version_), &spirv, error)) {
-    return false;
-  }
-  Release();
-  return CreateShaderModule(vk_owner_->GetVkDevice(), spirv.data(),
-                            spirv.size() * sizeof(uint32_t), &module_);
+  return ReportUnsupportedRuntimeCompile(error);
 }
 
 bool VkGeometryShader::CreateFromBlob(void* code, int32_t code_size) {
@@ -202,14 +153,7 @@ bool VkHullShader::Create(void* binary, int32_t length) {
 }
 
 bool VkHullShader::CompileAndCreate(std::string* error) {
-  std::vector<uint32_t> spirv;
-  if (!CompileHlslToSpirv(code_, entry_function_,
-                           ToDxcProfile(shader_version_), &spirv, error)) {
-    return false;
-  }
-  Release();
-  return CreateShaderModule(vk_owner_->GetVkDevice(), spirv.data(),
-                            spirv.size() * sizeof(uint32_t), &module_);
+  return ReportUnsupportedRuntimeCompile(error);
 }
 
 bool VkHullShader::CreateFromBlob(void* code, int32_t code_size) {
@@ -241,14 +185,7 @@ bool VkDomainShader::Create(void* binary, int32_t length) {
 }
 
 bool VkDomainShader::CompileAndCreate(std::string* error) {
-  std::vector<uint32_t> spirv;
-  if (!CompileHlslToSpirv(code_, entry_function_,
-                           ToDxcProfile(shader_version_), &spirv, error)) {
-    return false;
-  }
-  Release();
-  return CreateShaderModule(vk_owner_->GetVkDevice(), spirv.data(),
-                            spirv.size() * sizeof(uint32_t), &module_);
+  return ReportUnsupportedRuntimeCompile(error);
 }
 
 bool VkDomainShader::CreateFromBlob(void* code, int32_t code_size) {
@@ -280,14 +217,7 @@ bool VkComputeShader::Create(void* binary, int32_t length) {
 }
 
 bool VkComputeShader::CompileAndCreate(std::string* error) {
-  std::vector<uint32_t> spirv;
-  if (!CompileHlslToSpirv(code_, entry_function_,
-                           ToDxcProfile(shader_version_), &spirv, error)) {
-    return false;
-  }
-  Release();
-  return CreateShaderModule(vk_owner_->GetVkDevice(), spirv.data(),
-                            spirv.size() * sizeof(uint32_t), &module_);
+  return ReportUnsupportedRuntimeCompile(error);
 }
 
 bool VkComputeShader::CreateFromBlob(void* code, int32_t code_size) {

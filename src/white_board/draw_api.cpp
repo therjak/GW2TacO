@@ -12,6 +12,7 @@ module;
 #include "src/core2/enums.h"
 #include "src/core2/resource.h"
 #include "src/core2/texture.h"
+#include "src/core2/vk_shaders.h"
 
 module whiteboard;
 
@@ -448,21 +449,6 @@ bool DrawAPI::Initialize(Application* Application, renderer::Device* Dev,
       "float4 psmain(VSOUT x) : SV_TARGET0 { return "
       "x.Color*GuiTexture.Sample(Sampler,x.UV); }";
 
-  LPCSTR vk_shader =
-      "[[vk::combinedImageSampler]] [[vk::binding(0, 0)]] Texture2D GuiTexture;"
-      "[[vk::combinedImageSampler]] [[vk::binding(0, 0)]] SamplerState Sampler;"
-      "struct ResData { float4 resolution; };"
-      "[[vk::push_constant]] ResData resdata;"
-      "struct VSIN { float4 Position : POSITIONT; float2 UV : TEXCOORD0; "
-      "float4 Color : COLOR0; };"
-      "struct VSOUT { float4 Position : SV_POSITION; float2 UV : TEXCOORD0; "
-      "float4 Color : COLOR0; };"
-      "VSOUT vsmain(VSIN x) { VSOUT k; "
-      "k.Position=float4(x.Position.x/resdata.resolution.x*2-1,x.Position.y/"
-      "resdata.resolution.y*2-1,0,1); k.UV=x.UV; k.Color=x.Color; return k; }"
-      "float4 psmain(VSOUT x) : SV_TARGET0 { return "
-      "x.Color*GuiTexture.Sample(Sampler,x.UV); }";
-
   unsigned char raw_ui_vxshader[] = {
       68,  88,  66,  67,  24,  203, 140, 68,  113, 109, 242, 251, 155, 3,   14,
       72,  212, 85,  154, 162, 1,   0,   0,   0,   176, 3,   0,   0,   5,   0,
@@ -582,8 +568,10 @@ bool DrawAPI::Initialize(Application* Application, renderer::Device* Dev,
   constexpr int raw_ui_pxshader_size = 672;
 
   if (device_->GetAPIType() == renderer::DeviceApi::kVulkan) {
-    vx_shader_ = device_->CreateVertexShader(
-        vk_shader, static_cast<int32_t>(strlen(vk_shader)), "vsmain", "vs_6_0");
+    vx_shader_ = device_->CreateVertexShaderFromBlob(
+        const_cast<uint8_t*>(
+            reinterpret_cast<const uint8_t*>(renderer::vk_shaders::kUiVertSpirv)),
+        static_cast<int32_t>(sizeof(renderer::vk_shaders::kUiVertSpirv)));
   } else {
     vx_shader_ = device_->CreateVertexShaderFromBlob(raw_ui_vxshader,
                                                      raw_ui_vxshader_size);
@@ -599,8 +587,10 @@ bool DrawAPI::Initialize(Application* Application, renderer::Device* Dev,
   }
 
   if (device_->GetAPIType() == renderer::DeviceApi::kVulkan) {
-    px_shader_ = device_->CreatePixelShader(
-        vk_shader, static_cast<int32_t>(strlen(vk_shader)), "psmain", "ps_6_0");
+    px_shader_ = device_->CreatePixelShaderFromBlob(
+        const_cast<uint8_t*>(
+            reinterpret_cast<const uint8_t*>(renderer::vk_shaders::kUiFragSpirv)),
+        static_cast<int32_t>(sizeof(renderer::vk_shaders::kUiFragSpirv)));
   } else {
     px_shader_ =
         device_->CreatePixelShaderFromBlob(raw_ui_pxshader, raw_ui_pxshader_size);
