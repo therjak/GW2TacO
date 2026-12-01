@@ -1,5 +1,6 @@
 module;
 
+#include <cstdint>
 #include <string_view>
 
 module taco.special_gui_items;
