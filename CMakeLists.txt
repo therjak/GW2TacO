@@ -41,19 +41,7 @@ FetchContent_Declare(
   URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.1.0.tar.gz
 )
 
-if(WIN32)
-  FetchContent_Declare(
-    dxc
-    URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip
-  )
-else()
-  FetchContent_Declare(
-    dxc
-    URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
-  )
-endif()
-
-FetchContent_MakeAvailable(googletest json vulkan_headers volk vulkanmemoryallocator dxc)
+FetchContent_MakeAvailable(googletest json vulkan_headers volk vulkanmemoryallocator)
 
 # Force volk to use the fetched headers
 target_include_directories(volk PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
@@ -236,6 +224,7 @@ set(Header_Files
     "src/core2/vk_index_buffer.h"
     "src/core2/vk_render_state.h"
     "src/core2/vk_shader.h"
+    "src/core2/vk_shaders.h"
     "src/core2/vk_texture.h"
     "src/core2/vk_vertex_buffer.h"
     "src/core2/vk_vertex_format.h"
@@ -264,7 +253,6 @@ if(WIN32)
 set(Core2_Source_Files
     "src/core2/constant_buffer.cpp"
     "src/core2/device.cpp"
-    "src/core2/dxc_compiler.cpp"
     "src/core2/dss_texture_loader.cpp"
     "src/core2/dx11_constant_buffer.cpp"
     "src/core2/dx11_device.cpp"
@@ -293,7 +281,6 @@ else()
 set(Core2_Source_Files
     "src/core2/constant_buffer.cpp"
     "src/core2/device.cpp"
-    "src/core2/dxc_compiler.cpp"
     "src/core2/render_state.cpp"
     "src/core2/resource.cpp"
     "src/core2/shader.cpp"
@@ -553,15 +540,8 @@ target_link_libraries(taco_core2 PUBLIC volk Vulkan-Headers)
 if(NOT WIN32)
     target_link_libraries(taco_core2 PUBLIC wayland_protocols)
 endif()
-target_link_libraries(taco_core2 PRIVATE taco_base taco_util dxcompiler)
+target_link_libraries(taco_core2 PRIVATE taco_base taco_util)
 target_include_directories(taco_core2 PUBLIC "${vulkanmemoryallocator_SOURCE_DIR}/include")
-if(WIN32)
-    target_include_directories(taco_core2 PUBLIC "${dxc_SOURCE_DIR}/inc")
-    target_link_directories(taco_core2 PUBLIC "${dxc_SOURCE_DIR}/lib/x64")
-else()
-    target_include_directories(taco_core2 PUBLIC "${dxc_SOURCE_DIR}/include")
-    target_link_directories(taco_core2 PUBLIC "${dxc_SOURCE_DIR}/lib")
-endif()
 use_props(taco_core2 "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
 
 add_library(whiteboard STATIC)
@@ -811,34 +791,6 @@ target_compile_definitions(gw2_tactical_test PRIVATE
 
 include(GoogleTest)
 gtest_discover_tests(gw2_tactical_test)
-
-if(WIN32)
-    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll"
-        "${dxc_SOURCE_DIR}/bin/x64/dxil.dll"
-        "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-    )
-
-    add_custom_command(TARGET gw2_tactical_test POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll"
-        "${dxc_SOURCE_DIR}/bin/x64/dxil.dll"
-        "$<TARGET_FILE_DIR:gw2_tactical_test>"
-    )
-else()
-    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${dxc_SOURCE_DIR}/lib/libdxcompiler.so"
-        "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-    )
-
-    add_custom_command(TARGET gw2_tactical_test POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${dxc_SOURCE_DIR}/lib/libdxcompiler.so"
-        "$<TARGET_FILE_DIR:gw2_tactical_test>"
-    )
-endif()
 
 find_program(GO_EXECUTABLE go)
 if(GO_EXECUTABLE)

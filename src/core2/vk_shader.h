@@ -8,15 +8,6 @@
 
 namespace renderer {
 
-// Compiles HLSL source to SPIR-V using the DXC COM API.
-// Returns true on success; fills |spirv_out| with the SPIR-V words and
-// optionally writes a human-readable error message into |error|.
-bool CompileHlslToSpirv(const std::string& hlsl_source,
-                        const std::string& entry_point,
-                        const std::string& target_profile,
-                        std::vector<uint32_t>* spirv_out,
-                        std::string* error);
-
 // Creates a VkShaderModule from raw SPIR-V bytes (size in bytes, not words).
 bool CreateShaderModule(VkDevice device, const void* spirv_data,
                         size_t spirv_bytes, VkShaderModule* out_module);
