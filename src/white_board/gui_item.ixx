@@ -3,6 +3,8 @@ module;
 #include <tchar.h>
 
 #include <array>
+#include <climits>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>

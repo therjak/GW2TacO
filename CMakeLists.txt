@@ -757,7 +757,11 @@ if(MSVC)
             /SUBSYSTEM:WINDOWS
         )
 elseif(UNIX)
-    target_link_options(${PROJECT_NAME} PRIVATE -Wl,--no-dependent-libraries)
+    include(CheckLinkerFlag)
+    check_linker_flag(CXX "LINKER:--no-dependent-libraries" HAS_NO_DEPENDENT_LIBRARIES)
+    if(HAS_NO_DEPENDENT_LIBRARIES)
+        target_link_options(${PROJECT_NAME} PRIVATE -Wl,--no-dependent-libraries)
+    endif()
 endif()
 
 ################################################################################
@@ -796,7 +800,7 @@ install(
 
 add_executable(gw2_tactical_test src/web_test.cpp src/core2/vk_device_test.cpp)
 target_link_libraries(gw2_tactical_test PRIVATE gtest_main taco)
-if(UNIX)
+if(UNIX AND HAS_NO_DEPENDENT_LIBRARIES)
     target_link_options(gw2_tactical_test PRIVATE -Wl,--no-dependent-libraries)
 endif()
 use_props(gw2_tactical_test "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
