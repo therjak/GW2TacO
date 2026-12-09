@@ -199,7 +199,7 @@ enum MainMenuItems {
 
 bool GW2TacO::IsMouseTransparent(const Point& ClientSpacePoint,
                                  gui::MessageType message_type) {
-  return true;
+  return !api_key_input_mode_ && !rebind_mode_;
 }
 
 GW2TacO::GW2TacO() : GuiType() {

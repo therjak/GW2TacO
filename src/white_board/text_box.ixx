@@ -72,6 +72,7 @@ class TextBox : public GuiType<"textbox", Widget> {
 
   virtual void SetSelection(int32_t start, int32_t end);
   void SetCursorPos(int32_t pos, bool Selecting);
+  [[nodiscard]] bool NeedsKeyboardFocus() const override { return true; }
 
  protected:
   void OnDraw(DrawAPI* API) override;

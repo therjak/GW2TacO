@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -86,6 +87,9 @@ class WindowHandler {
 
   virtual void* GetWaylandDisplay() { return nullptr; }
   virtual void* GetWaylandSurface() { return nullptr; }
+  virtual void SetKeyboardInteractivity(bool /*interactive*/) {}
+  virtual bool GetClipboardText(std::string& /*out_text*/) { return false; }
+  virtual bool SetClipboardText(std::string_view /*text*/) { return false; }
 
  protected:
   virtual void HandleResize() = 0;

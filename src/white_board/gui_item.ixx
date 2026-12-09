@@ -382,6 +382,7 @@ class Widget : public CSS {
   virtual void CollectInputRects(const math::Rect& crop_rect,
                                  std::vector<math::Rect>& out_rects,
                                  bool include_self = true);
+  [[nodiscard]] virtual bool NeedsKeyboardFocus() const { return false; }
 
   Widget* SetCapture();
   [[nodiscard]] bool ReleaseCapture() const;

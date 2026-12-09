@@ -320,6 +320,7 @@ void TextBox::Copy() {
 
   if (strt == end) return;
 
+#ifdef _WIN32
   if (OpenClipboard(GetApplication()->GetHandle())) {
     EmptyClipboard();
 
@@ -355,9 +356,19 @@ void TextBox::Copy() {
   } else {
     Log_Warn("[gui] Failed to open clipboard");
   }
+#else
+  std::string out(text_.substr(strt, end - strt));
+  out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
+  if (GetApplication()->SetClipboardText(out)) {
+    higlight_start_time_ = global_timer.GetTime();
+  } else {
+    Log_Warn("[gui] Failed to set clipboard");
+  }
+#endif
 }
 
 void TextBox::Paste() {
+#ifdef _WIN32
   if (OpenClipboard(GetApplication()->GetHandle())) {
     HANDLE Handle = GetClipboardData(CF_UNICODETEXT);
 
@@ -405,6 +416,21 @@ void TextBox::Paste() {
   } else {
     Log_Warn("[gui] Failed to open clipboard");
   }
+#else
+  std::string s;
+  if (GetApplication()->GetClipboardText(s)) {
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    if (flags_ & WB_TEXTBOX_SINGLELINE) {
+      s.erase(std::remove(s.begin(), s.end(), '\n'), s.end());
+    }
+    RemoveSelectedText();
+    InsertText(cursor_pos_, s, s.size(), cursor_pos_ + s.size());
+    desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
+    OnTextChange();
+  } else {
+    Log_Warn("[gui] Failed to retrieve clipboard data");
+  }
+#endif
 }
 
 TextBoxHistoryEntry* TextBox::CreateNewHistoryEntry(bool Remove, int Start,

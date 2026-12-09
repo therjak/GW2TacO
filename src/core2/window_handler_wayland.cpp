@@ -10,9 +10,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -155,6 +157,37 @@ const struct wl_keyboard_listener kKeyboardListener = {
     WindowHandlerWayland::KeyboardHandleRepeatInfo,
 };
 
+const struct wl_data_device_listener kDataDeviceListener = {
+    WindowHandlerWayland::DataDeviceHandleOffer,
+    WindowHandlerWayland::DataDeviceHandleEnter,
+    WindowHandlerWayland::DataDeviceHandleLeave,
+    WindowHandlerWayland::DataDeviceHandleMotion,
+    WindowHandlerWayland::DataDeviceHandleDrop,
+    WindowHandlerWayland::DataDeviceHandleSelection,
+};
+
+const struct wl_data_offer_listener kDataOfferListener = {
+    WindowHandlerWayland::DataOfferHandleOffer,
+    WindowHandlerWayland::DataOfferHandleSourceActions,
+    WindowHandlerWayland::DataOfferHandleAction,
+};
+
+const struct wl_data_source_listener kDataSourceListener = {
+    WindowHandlerWayland::DataSourceHandleTarget,
+    WindowHandlerWayland::DataSourceHandleSend,
+    WindowHandlerWayland::DataSourceHandleCancelled,
+    WindowHandlerWayland::DataSourceHandleDndDropPerformed,
+    WindowHandlerWayland::DataSourceHandleDndFinished,
+    WindowHandlerWayland::DataSourceHandleAction,
+};
+
+int MimeTypePriority(std::string_view mime_type) {
+  if (mime_type == "text/plain;charset=utf-8") return 3;
+  if (mime_type == "UTF8_STRING") return 2;
+  if (mime_type == "text/plain") return 1;
+  return 0;
+}
+
 }  // namespace
 
 WindowHandlerWayland::WindowHandlerWayland() : WindowHandler() {
@@ -178,6 +211,7 @@ WindowHandlerWayland::~WindowHandlerWayland() {
 }
 
 bool WindowHandlerWayland::Initialize(const WindowParameters& window_params) {
+  std::signal(SIGPIPE, SIG_IGN);
   x_res_ = window_params.x_res_;
   y_res_ = window_params.y_res_;
   init_parameters_ = window_params;
@@ -309,6 +343,23 @@ void WindowHandlerWayland::Destroy() {
     wl_keyboard_destroy(keyboard_);
     keyboard_ = nullptr;
   }
+  if (data_source_) {
+    wl_data_source_destroy(data_source_);
+    data_source_ = nullptr;
+  }
+  for (auto& [offer, _] : data_offers_) {
+    wl_data_offer_destroy(offer);
+  }
+  data_offers_.clear();
+  selection_offer_ = nullptr;
+  if (data_device_) {
+    wl_data_device_destroy(data_device_);
+    data_device_ = nullptr;
+  }
+  if (data_device_manager_) {
+    wl_data_device_manager_destroy(data_device_manager_);
+    data_device_manager_ = nullptr;
+  }
   if (seat_) {
     wl_seat_destroy(seat_);
     seat_ = nullptr;
@@ -422,6 +473,110 @@ void WindowHandlerWayland::SetInputRegion(
 
 void WindowHandlerWayland::ClearInputRegion() { SetInputRegion({}); }
 
+void WindowHandlerWayland::SetKeyboardInteractivity(bool interactive) {
+  if (!layer_surface_ || !surface_) return;
+  if (keyboard_interactive_ == interactive) return;
+
+  keyboard_interactive_ = interactive;
+  zwlr_layer_surface_v1_set_keyboard_interactivity(
+      layer_surface_,
+      interactive ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE
+                  : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+  wl_surface_commit(surface_);
+  if (display_) {
+    wl_display_flush(display_);
+  }
+}
+
+bool WindowHandlerWayland::GetClipboardText(std::string& out_text) {
+  if (data_source_) {
+    out_text = clipboard_text_;
+    return true;
+  }
+  if (!display_ || !selection_offer_) {
+    return false;
+  }
+
+  auto it = data_offers_.find(selection_offer_);
+  if (it == data_offers_.end() || it->second.mime_type.empty()) {
+    return false;
+  }
+
+  int fds[2];
+  if (pipe(fds) < 0) {
+    return false;
+  }
+
+  wl_data_offer_receive(selection_offer_, it->second.mime_type.c_str(), fds[1]);
+  close(fds[1]);
+  wl_display_flush(display_);
+
+  std::string result;
+  constexpr size_t kMaxClipboardBytes = 1024 * 1024;
+  char buf[4096];
+  while (result.size() < kMaxClipboardBytes) {
+    struct pollfd pfd = {fds[0], POLLIN, 0};
+    const int ret = poll(&pfd, 1, 200);
+    if (ret <= 0) {
+      break;
+    }
+    const ssize_t n = read(fds[0], buf, sizeof(buf));
+    if (n > 0) {
+      result.append(buf, static_cast<size_t>(n));
+    } else if (n == 0) {
+      break;
+    } else if (errno != EINTR) {
+      break;
+    }
+  }
+  close(fds[0]);
+
+  out_text = std::move(result);
+  return true;
+}
+
+bool WindowHandlerWayland::SetClipboardText(std::string_view text) {
+  if (!data_device_manager_ || !data_device_) {
+    return false;
+  }
+
+  clipboard_text_ = std::string(text);
+  if (data_source_) {
+    wl_data_source_destroy(data_source_);
+    data_source_ = nullptr;
+  }
+
+  data_source_ =
+      wl_data_device_manager_create_data_source(data_device_manager_);
+  if (!data_source_) {
+    return false;
+  }
+
+  wl_data_source_add_listener(data_source_, &kDataSourceListener, this);
+  wl_data_source_offer(data_source_, "text/plain;charset=utf-8");
+  wl_data_source_offer(data_source_, "UTF8_STRING");
+  wl_data_source_offer(data_source_, "text/plain");
+
+  const uint32_t serial =
+      keyboard_serial_ != 0 ? keyboard_serial_ : pointer_serial_;
+  wl_data_device_set_selection(data_device_, data_source_, serial);
+  if (display_) {
+    wl_display_flush(display_);
+  }
+  return true;
+}
+
+void WindowHandlerWayland::InitDataDevice() {
+  if (data_device_ || !data_device_manager_ || !seat_) {
+    return;
+  }
+  data_device_ =
+      wl_data_device_manager_get_data_device(data_device_manager_, seat_);
+  if (data_device_) {
+    wl_data_device_add_listener(data_device_, &kDataDeviceListener, this);
+  }
+}
+
 void WindowHandlerWayland::FinalizeMouseCursor() { UpdateCursor(); }
 
 void WindowHandlerWayland::UpdateCursor() {
@@ -485,7 +640,7 @@ void WindowHandlerWayland::RegistryHandleGlobal(void* data,
                                                 wl_registry* registry,
                                                 uint32_t name,
                                                 const char* interface,
-                                                uint32_t /*version*/) {
+                                                uint32_t version) {
   auto* self = static_cast<WindowHandlerWayland*>(data);
   if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
     self->compositor_ = static_cast<wl_compositor*>(
@@ -497,6 +652,13 @@ void WindowHandlerWayland::RegistryHandleGlobal(void* data,
     self->seat_ = static_cast<wl_seat*>(
         wl_registry_bind(registry, name, &wl_seat_interface, 5));
     wl_seat_add_listener(self->seat_, &kSeatListener, self);
+    self->InitDataDevice();
+  } else if (std::strcmp(interface, wl_data_device_manager_interface.name) ==
+             0) {
+    self->data_device_manager_ = static_cast<wl_data_device_manager*>(
+        wl_registry_bind(registry, name, &wl_data_device_manager_interface,
+                         std::min(version, 3u)));
+    self->InitDataDevice();
   } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
     self->layer_shell_ = static_cast<zwlr_layer_shell_v1*>(
         wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1));
@@ -686,11 +848,14 @@ void WindowHandlerWayland::KeyboardHandleKeymap(void* data,
   close(fd);
 }
 
-void WindowHandlerWayland::KeyboardHandleEnter(void* /*data*/,
+void WindowHandlerWayland::KeyboardHandleEnter(void* data,
                                                wl_keyboard* /*keyboard*/,
-                                               uint32_t /*serial*/,
+                                               uint32_t serial,
                                                wl_surface* /*surface*/,
-                                               wl_array* /*keys*/) {}
+                                               wl_array* /*keys*/) {
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  self->keyboard_serial_ = serial;
+}
 
 void WindowHandlerWayland::KeyboardHandleLeave(void* /*data*/,
                                                wl_keyboard* /*keyboard*/,
@@ -699,10 +864,11 @@ void WindowHandlerWayland::KeyboardHandleLeave(void* /*data*/,
 
 void WindowHandlerWayland::KeyboardHandleKey(void* data,
                                              wl_keyboard* /*keyboard*/,
-                                             uint32_t /*serial*/,
+                                             uint32_t serial,
                                              uint32_t /*time*/, uint32_t key,
                                              uint32_t state) {
   auto* self = static_cast<WindowHandlerWayland*>(data);
+  self->keyboard_serial_ = serial;
   const xkb_keycode_t keycode = key + 8;
   const xkb_keysym_t sym =
       self->xkb_state_ ? xkb_state_key_get_one_sym(self->xkb_state_, keycode)
@@ -715,7 +881,7 @@ void WindowHandlerWayland::KeyboardHandleKey(void* data,
     }
     if (self->xkb_state_) {
       const uint32_t utf32 = xkb_state_key_get_utf32(self->xkb_state_, keycode);
-      if (utf32 > 0 && utf32 < 0x10000) {
+      if (utf32 > 0 && utf32 < 0x10000 && utf32 != 0x7F) {
         self->WindowProc(WM_CHAR, utf32, 0);
       }
     }
@@ -741,5 +907,118 @@ void WindowHandlerWayland::KeyboardHandleRepeatInfo(void* /*data*/,
                                                     wl_keyboard* /*keyboard*/,
                                                     int32_t /*rate*/,
                                                     int32_t /*delay*/) {}
+
+// Data device / clipboard callbacks
+void WindowHandlerWayland::DataDeviceHandleOffer(void* data,
+                                                 wl_data_device* /*device*/,
+                                                 wl_data_offer* offer) {
+  if (!offer) return;
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  self->data_offers_[offer] = OfferInfo{};
+  wl_data_offer_add_listener(offer, &kDataOfferListener, self);
+}
+
+void WindowHandlerWayland::DataDeviceHandleEnter(
+    void* data, wl_data_device* /*device*/, uint32_t /*serial*/,
+    wl_surface* /*surface*/, wl_fixed_t /*x*/, wl_fixed_t /*y*/,
+    wl_data_offer* offer) {
+  if (!offer) return;
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  if (offer != self->selection_offer_) {
+    self->data_offers_.erase(offer);
+    wl_data_offer_destroy(offer);
+  }
+}
+
+void WindowHandlerWayland::DataDeviceHandleLeave(void* /*data*/,
+                                                 wl_data_device* /*device*/) {}
+
+void WindowHandlerWayland::DataDeviceHandleMotion(void* /*data*/,
+                                                  wl_data_device* /*device*/,
+                                                  uint32_t /*time*/,
+                                                  wl_fixed_t /*x*/,
+                                                  wl_fixed_t /*y*/) {}
+
+void WindowHandlerWayland::DataDeviceHandleDrop(void* /*data*/,
+                                                wl_data_device* /*device*/) {}
+
+void WindowHandlerWayland::DataDeviceHandleSelection(void* data,
+                                                     wl_data_device* /*device*/,
+                                                     wl_data_offer* offer) {
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  if (self->selection_offer_ && self->selection_offer_ != offer) {
+    self->data_offers_.erase(self->selection_offer_);
+    wl_data_offer_destroy(self->selection_offer_);
+  }
+  self->selection_offer_ = offer;
+}
+
+void WindowHandlerWayland::DataOfferHandleOffer(void* data,
+                                                wl_data_offer* offer,
+                                                const char* mime_type) {
+  if (!offer || !mime_type) return;
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  auto it = self->data_offers_.find(offer);
+  if (it == self->data_offers_.end()) return;
+
+  const int prio = MimeTypePriority(mime_type);
+  if (prio > it->second.priority) {
+    it->second.priority = prio;
+    it->second.mime_type = mime_type;
+  }
+}
+
+void WindowHandlerWayland::DataOfferHandleSourceActions(
+    void* /*data*/, wl_data_offer* /*offer*/, uint32_t /*source_actions*/) {}
+
+void WindowHandlerWayland::DataOfferHandleAction(void* /*data*/,
+                                                 wl_data_offer* /*offer*/,
+                                                 uint32_t /*dnd_action*/) {}
+
+void WindowHandlerWayland::DataSourceHandleTarget(void* /*data*/,
+                                                  wl_data_source* /*source*/,
+                                                  const char* /*mime_type*/) {}
+
+void WindowHandlerWayland::DataSourceHandleSend(void* data,
+                                                wl_data_source* /*source*/,
+                                                const char* mime_type,
+                                                int32_t fd) {
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  if (mime_type && MimeTypePriority(mime_type) > 0) {
+    const char* ptr = self->clipboard_text_.data();
+    size_t remaining = self->clipboard_text_.size();
+    while (remaining > 0) {
+      const ssize_t written = write(fd, ptr, remaining);
+      if (written > 0) {
+        ptr += written;
+        remaining -= static_cast<size_t>(written);
+      } else if (written < 0 && errno == EINTR) {
+        continue;
+      } else {
+        break;
+      }
+    }
+  }
+  close(fd);
+}
+
+void WindowHandlerWayland::DataSourceHandleCancelled(void* data,
+                                                     wl_data_source* source) {
+  auto* self = static_cast<WindowHandlerWayland*>(data);
+  if (self->data_source_ == source) {
+    self->data_source_ = nullptr;
+  }
+  wl_data_source_destroy(source);
+}
+
+void WindowHandlerWayland::DataSourceHandleDndDropPerformed(
+    void* /*data*/, wl_data_source* /*source*/) {}
+
+void WindowHandlerWayland::DataSourceHandleDndFinished(
+    void* /*data*/, wl_data_source* /*source*/) {}
+
+void WindowHandlerWayland::DataSourceHandleAction(void* /*data*/,
+                                                  wl_data_source* /*source*/,
+                                                  uint32_t /*dnd_action*/) {}
 
 }  // namespace renderer
