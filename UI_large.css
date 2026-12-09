@@ -98,7 +98,7 @@ maptimer
 {
 	width:36px;
 	height:35px;
-	left:360px;
+	left:367px;
 	top:0px;
 	opacity:0.5;
 	background-color:none;
@@ -121,7 +121,7 @@ maptimer
 {
 	width:38px;
 	height:38px;
-	left:330px;
+	left:339px;
 	top:8px;
 	opacity:1.0;
 	background-color:none;
@@ -132,7 +132,7 @@ maptimer
 {
 	width:36px;
 	height:35px;
-	left:324px;
+	left:333px;
 	top:0px;
 	background-color:none;
 }
@@ -327,7 +327,7 @@ tptracker
 {
 	left:0px;
 	top:0px;
-	width:396px;
+	width:403px;
 	height:35px;
 	background-color:none;
 }
