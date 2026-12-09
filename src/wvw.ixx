@@ -1,4 +1,5 @@
 module;
+#include <atomic>
 #include <ctime>
 #include <string>
 #include <unordered_map>
@@ -42,5 +43,5 @@ export std::vector<WvwObjective> wvw_objectives;
 
 export void LoadWvwObjectives();
 export void UpdateWvwStatus();
-export bool wvw_can_be_rendered = false;
+export std::atomic<bool> wvw_can_be_rendered{false};
 export std::unordered_map<std::string, POI> wvw_pois;

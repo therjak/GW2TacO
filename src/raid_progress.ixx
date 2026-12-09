@@ -1,20 +1,17 @@
 module;
 #include <atomic>
 #include <cassert>
-#include <future>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "src/base/lock_free_queue.h"
-
 export module taco.raid_progress;
 
 import math;
+import taco.api_scheduler;
 import whiteboard;
 import xml;
 
@@ -64,8 +61,7 @@ export class RaidProgress : public gui::GuiType<"raidprogress", gui::Widget> {
   void OnDraw(gui::DrawAPI* api) override;
 
   math::Point last_pos_;
-  LockFreeQueue<std::unordered_set<std::string>> raid_queue;
-  int32_t last_fetch_time_ = 0;
+  std::string active_api_key_;
+  taco::PeriodicData<std::unordered_set<std::string>> raid_data_;
   std::vector<Raid> raids_;
-  std::future<void> fetch_task_;
 };

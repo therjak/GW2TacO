@@ -1,10 +1,11 @@
 module;
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <format>
-#include <future>
-#include <mutex>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -17,6 +18,7 @@ module;
 module taco.map_timer;
 
 import math;
+import taco.api_scheduler;
 import taco.gw2;
 import taco.gw2taco;
 import taco.overlay_config;
@@ -49,30 +51,35 @@ void GW2MapTimer::OnDraw(gui::DrawAPI* api) {
   if (GW2::api_key_manager.GetStatus() == GW2::APIKeyManager::Status::OK) {
     GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
 
-    if (key && key->Valid() &&
-        (GetTime() - last_fetch_time_ > 150000 || !last_fetch_time_)) {
-      if (!fetch_task_.valid() || fetch_task_.wait_for(std::chrono::seconds(
-                                      0)) == std::future_status::ready) {
-        last_fetch_time_ = GetTime();
-        fetch_task_ = std::async(std::launch::async, [this, key]() {
-          const auto& bosses = key->QuerySet("/v2/account/worldbosses");
-          boss_queue_.push(bosses);
-          const auto& chests = key->QuerySet("/v2/account/mapchests");
-          mapchest_queue_.push(chests);
-        });
+    if (key && key->Valid()) {
+      const std::string key_str = key->Key();
+      if (!map_timer_data_.IsRunning() || active_api_key_ != key_str) {
+        active_api_key_ = key_str;
+        map_timer_data_.Start(
+            taco::GetApiScheduler(), std::chrono::milliseconds(150000),
+            [api_key = key_str](
+                std::stop_token st) -> std::optional<MapTimerSnapshot> {
+              if (st.stop_requested()) return std::nullopt;
+              MapTimerSnapshot snap;
+              snap.world_bosses =
+                  GW2::QuerySet("/v2/account/worldbosses", api_key);
+              if (st.stop_requested()) return std::nullopt;
+              snap.mapchests = GW2::QuerySet("/v2/account/mapchests", api_key);
+              return snap;
+            });
       }
+    } else if (map_timer_data_.IsRunning()) {
+      map_timer_data_.Stop();
+      active_api_key_.clear();
     }
+  } else if (map_timer_data_.IsRunning()) {
+    map_timer_data_.Stop();
+    active_api_key_.clear();
   }
 
-  const auto& new_boss_data = boss_queue_.pop();
-  if (new_boss_data.has_value()) {
-    auto boss_data = new_boss_data.value();
-    std::swap(world_bosses_, boss_data);
-  }
-  const auto& new_mapchest_data = mapchest_queue_.pop();
-  if (new_mapchest_data.has_value()) {
-    auto mapchest_data = new_mapchest_data.value();
-    std::swap(mapchests_, mapchest_data);
+  if (auto snap = map_timer_data_.TakeNew()) {
+    world_bosses_ = snap->world_bosses;
+    mapchests_ = snap->mapchests;
   }
 
   bool compact = GetConfigValue("MapTimerCompact");

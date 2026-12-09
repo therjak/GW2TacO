@@ -1,8 +1,10 @@
 module;
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <format>
-#include <future>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -12,6 +14,7 @@ module;
 module taco.raid_progress;
 
 import math;
+import taco.api_scheduler;
 import taco.gw2;
 import taco.language;
 import taco.overlay_config;
@@ -29,29 +32,36 @@ void RaidProgress::OnDraw(gui::DrawAPI* api) {
   GW2::APIKeyManager::Status status =
       GW2::api_key_manager.DisplayStatusText(api, f);
   if (status != GW2::APIKeyManager::Status::OK) {
+    if (raid_data_.IsRunning()) {
+      raid_data_.Stop();
+      active_api_key_.clear();
+    }
     return;
   }
   GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
 
-  if (key && key->Valid() &&
-      (GetTime() - last_fetch_time_ > 150000 || !last_fetch_time_)) {
-    if (!fetch_task_.valid() || fetch_task_.wait_for(std::chrono::seconds(0)) ==
-                                    std::future_status::ready) {
-      last_fetch_time_ = GetTime();
-      fetch_task_ = std::async(std::launch::async, [this, key]() {
-        const auto& raid_data = key->QuerySet("/v2/account/raids");
-        raid_queue.push(raid_data);
-      });
+  if (key && key->Valid()) {
+    const std::string key_str = key->Key();
+    if (!raid_data_.IsRunning() || active_api_key_ != key_str) {
+      active_api_key_ = key_str;
+      raid_data_.Start(
+          taco::GetApiScheduler(), std::chrono::milliseconds(150000),
+          [api_key = key_str](
+              std::stop_token st) -> std::optional<std::unordered_set<std::string>> {
+            if (st.stop_requested()) return std::nullopt;
+            return GW2::QuerySet("/v2/account/raids", api_key);
+          });
     }
+  } else if (raid_data_.IsRunning()) {
+    raid_data_.Stop();
+    active_api_key_.clear();
   }
 
-  const auto& new_raid_data = raid_queue.pop();
-  if (new_raid_data.has_value()) {
-    const auto& raid_data = new_raid_data.value();
+  if (auto raid_data = raid_data_.TakeNew()) {
     for (auto& r : raids_) {
       for (auto& w : r.wings) {
         for (auto& e : w.events) {
-          e.finished = raid_data.contains(std::string(e.name));
+          e.finished = raid_data->contains(std::string(e.name));
         }
       }
     }

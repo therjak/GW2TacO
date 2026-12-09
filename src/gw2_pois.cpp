@@ -36,6 +36,7 @@
 #endif
 
 import math;
+import taco.api_scheduler;
 import taco.app;
 import taco.build_info;
 import taco.gw2;
@@ -987,6 +988,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
         taco->TickScriptEngine();
         AutoSaveConfig();
         App->Display();
+        taco::GetApiScheduler().SetPeriodicPaused(App->GetRoot()->IsHidden());
         // App->GetDevice()->WaitRetrace();
         frame_triggered = false;
         lastRenderTime = currTime;
@@ -1062,6 +1064,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
   trails.clear();
 
   // cleanup
+  taco::GetApiScheduler().Stop();
   App.reset();
 
   localization.reset();

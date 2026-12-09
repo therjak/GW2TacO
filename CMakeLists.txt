@@ -341,6 +341,7 @@ set(Resources
 source_group("Resources" FILES ${Resources})
 
 set(Taco_Source_Files
+    "src/api_scheduler.cpp"
     "src/build_info.cpp"
     "src/gw2_taco.cpp"
     "src/gw2_tactical.cpp"
@@ -584,6 +585,7 @@ target_sources(taco
     PUBLIC
         FILE_SET modules TYPE CXX_MODULES
         FILES
+            src/api_scheduler.ixx
             src/app.ixx
             src/build_info.ixx
             src/dungeon_progress.ixx
@@ -778,7 +780,7 @@ install(
 # Tests
 ################################################################################
 
-add_executable(gw2_tactical_test src/web_test.cpp src/core2/vk_device_test.cpp)
+add_executable(gw2_tactical_test src/api_scheduler_test.cpp src/web_test.cpp src/core2/vk_device_test.cpp)
 target_link_libraries(gw2_tactical_test PRIVATE gtest_main taco)
 if(UNIX AND HAS_NO_DEPENDENT_LIBRARIES)
     target_link_options(gw2_tactical_test PRIVATE -Wl,--no-dependent-libraries)

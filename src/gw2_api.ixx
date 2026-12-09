@@ -1,6 +1,5 @@
 module;
 #include <atomic>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -12,9 +11,16 @@ module;
 
 export module taco.gw2;
 
+import taco.api_scheduler;
 import whiteboard;
 
 export namespace GW2 {
+std::string QueryAPI(std::string_view path, std::string_view api_key);
+std::unordered_set<std::string> QuerySet(std::string_view path,
+                                         std::string_view api_key);
+std::unordered_set<int32_t> QueryAchievementBits(int id,
+                                                 std::string_view api_key);
+
 struct KeyData {
   std::unordered_set<std::string> caps;
   std::string key_name;
@@ -46,11 +52,15 @@ class APIKey {
 
  private:
   friend class APIKeyManager;
+  struct FetchState {
+    std::atomic<bool> initialized{false};
+    std::atomic<bool> in_flight{false};
+    LockFreeQueue<KeyData> queue;
+  };
   std::string api_key_;
-  std::atomic<bool> initialized_ = false;
-  std::future<void> fetch_task_;
+  std::shared_ptr<FetchState> fetch_state_ = std::make_shared<FetchState>();
+  taco::ScopedTask fetch_task_;
   KeyData key_data;
-  LockFreeQueue<KeyData> key_data_queue;
 };
 
 class APIKeyManager {

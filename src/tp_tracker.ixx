@@ -1,9 +1,7 @@
 module;
-#include <atomic>
 #include <cassert>
-#include <future>
+#include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,6 +9,7 @@ module;
 export module taco.tp_tracker;
 
 import math;
+import taco.api_scheduler;
 import taco.web;
 import whiteboard;
 import xml;
@@ -35,13 +34,26 @@ export class TPTracker : public gui::GuiType<"tptracker", gui::Widget> {
                           gui::MessageType type) override;
 
  private:
+  struct DownloadedIcon {
+    int32_t item_id = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+    std::vector<uint8_t> pixels;
+  };
+
+  struct TPSnapshot {
+    std::vector<TransactionItem> buys;
+    std::vector<TransactionItem> sells;
+    std::vector<GW2ItemData> new_items;
+    std::vector<DownloadedIcon> new_icons;
+    std::vector<CommercePrice> prices;
+  };
+
   void OnDraw(gui::DrawAPI* api) override;
 
-  int32_t last_fetch_time_ = 0;
+  std::string active_api_key_;
+  taco::PeriodicData<TPSnapshot> tp_data_;
 
   std::vector<TransactionItem> buys_;
   std::vector<TransactionItem> sells_;
-
-  std::mutex transaction_mtx_;
-  std::future<void> fetch_task_;
 };

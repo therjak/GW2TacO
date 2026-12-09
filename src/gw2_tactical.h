@@ -1,11 +1,8 @@
 #pragma once
 #include <objbase.h>
 
-#include <atomic>
 #include <cassert>
-#include <future>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -14,9 +11,9 @@
 
 #include "src/base/color.h"
 #include "src/base/hasher.h"
-#include "src/base/lock_free_queue.h"
 
 import math;
+import taco.api_scheduler;
 import taco.marker_data;
 import taco.poi_behavior;
 import taco.tactical_category;
@@ -146,12 +143,10 @@ class GW2TacticalDisplay : public gui::GuiType<"gw2tactical", gui::Widget> {
   std::vector<POI*> minimapPOIs;
   bool drawWvWNames = false;
 
-  int32_t lastFetchTime = 0;
-
-  LockFreeQueue<std::unordered_map<int32_t, Achievement>> achievements_queue;
+  std::string achievements_api_key_;
+  taco::PeriodicData<std::unordered_map<int32_t, Achievement>>
+      achievements_data_;
   std::unordered_map<int32_t, Achievement> achievements;
-  std::mutex achievements_mtx;
-  std::future<void> fetchTask;
 };
 
 void AddPOI();

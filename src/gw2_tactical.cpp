@@ -4,9 +4,10 @@
 #include <chrono>
 #include <cmath>
 #include <format>
-#include <future>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -22,6 +23,7 @@
 #include "src/util/png_decompressor.h"
 
 import math;
+import taco.api_scheduler;
 import taco.gw2;
 import taco.language;
 import taco.marker_data;
@@ -355,25 +357,34 @@ float GetMapFade() {
 }
 
 void GW2TacticalDisplay::FetchAchievements() {
-  if (GW2::api_key_manager.GetStatus() != GW2::APIKeyManager::Status::OK)
+  if (GW2::api_key_manager.GetStatus() != GW2::APIKeyManager::Status::OK) {
+    if (achievements_data_.IsRunning()) {
+      achievements_data_.Stop();
+      achievements_api_key_.clear();
+    }
     return;
+  }
 
   GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
 
-  if (fetchTask.valid() &&
-      fetchTask.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-    return;
-
-  if (key && key->Valid() &&
-      (GetTime() - lastFetchTime > 150000 || !lastFetchTime)) {
-    lastFetchTime = GetTime();
-    fetchTask = std::async(std::launch::async, [this, key]() {
-      auto achievements_data =
-          "{\"achievements\":" + key->QueryAPI("/v2/account/achievements") +
-          "}";
-      auto incoming = ParseAchievements(achievements_data);
-      achievements_queue.push(std::move(incoming));
-    });
+  if (key && key->Valid()) {
+    const std::string key_str = key->Key();
+    if (!achievements_data_.IsRunning() || achievements_api_key_ != key_str) {
+      achievements_api_key_ = key_str;
+      achievements_data_.Start(
+          taco::GetApiScheduler(), std::chrono::milliseconds(150000),
+          [api_key = key_str](std::stop_token st)
+              -> std::optional<std::unordered_map<int32_t, Achievement>> {
+            if (st.stop_requested()) return std::nullopt;
+            auto achievements_raw =
+                "{\"achievements\":" +
+                GW2::QueryAPI("/v2/account/achievements", api_key) + "}";
+            return ParseAchievements(achievements_raw);
+          });
+    }
+  } else if (achievements_data_.IsRunning()) {
+    achievements_data_.Stop();
+    achievements_api_key_.clear();
   }
 }
 
@@ -917,10 +928,8 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
 
   float mapFade = GetMapFade();
 
-  const auto& new_achievements = achievements_queue.pop();
-  if (new_achievements.has_value()) {
-    auto achievemenst_data = new_achievements.value();
-    std::swap(achievements, achievemenst_data);
+  if (auto new_achievements = achievements_data_.TakeNew()) {
+    achievements = *new_achievements;
   }
 
   if (mapFade > 0 && showMinimapMarkers > 0) {

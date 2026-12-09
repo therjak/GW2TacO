@@ -1,8 +1,10 @@
 module;
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <format>
-#include <future>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 
@@ -11,6 +13,7 @@ module;
 module taco.dungeon_progress;
 
 import math;
+import taco.api_scheduler;
 import taco.gw2;
 import taco.language;
 import taco.overlay_config;
@@ -27,43 +30,41 @@ void DungeonProgress::OnDraw(gui::DrawAPI* api) {
   GW2::APIKeyManager::Status status =
       GW2::api_key_manager.DisplayStatusText(api, f);
   if (status != GW2::APIKeyManager::Status::OK) {
+    if (dungeon_data_.IsRunning()) {
+      dungeon_data_.Stop();
+      active_api_key_.clear();
+    }
     return;
   }
   GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
 
-  if (key && key->Valid() &&
-      (GetTime() - last_fetch_time_ > 150000 || !last_fetch_time_)) {
-    if (!fetch_task_.valid() || fetch_task_.wait_for(std::chrono::seconds(0)) ==
-                                    std::future_status::ready) {
-      last_fetch_time_ = GetTime();
-      fetch_task_ = std::async(std::launch::async, [this, key]() {
-        const auto& dungeon_data = key->QuerySet("/v2/account/dungeons");
-        dungeon_queue_.push(dungeon_data);
-        const auto& dungeon_frequenter_status = key->QueryAchievementBits(2963);
-        dungeon_achievements_queue_.push(dungeon_frequenter_status);
-      });
+  if (key && key->Valid()) {
+    const std::string key_str = key->Key();
+    if (!dungeon_data_.IsRunning() || active_api_key_ != key_str) {
+      active_api_key_ = key_str;
+      dungeon_data_.Start(
+          taco::GetApiScheduler(), std::chrono::milliseconds(150000),
+          [api_key = key_str](std::stop_token st) -> std::optional<DungeonSnapshot> {
+            if (st.stop_requested()) return std::nullopt;
+            DungeonSnapshot snap;
+            snap.dungeons = GW2::QuerySet("/v2/account/dungeons", api_key);
+            if (st.stop_requested()) return std::nullopt;
+            snap.frequenter = GW2::QueryAchievementBits(2963, api_key);
+            return snap;
+          });
     }
+  } else if (dungeon_data_.IsRunning()) {
+    dungeon_data_.Stop();
+    active_api_key_.clear();
   }
 
-  const auto& new_dungeon_data = dungeon_queue_.pop();
-  if (new_dungeon_data.has_value()) {
-    const auto& dungeon_data = new_dungeon_data.value();
+  if (auto snap = dungeon_data_.TakeNew()) {
     for (auto& d : dungeons_) {
       for (auto& p : d.paths_) {
-        p.finished_ = dungeon_data.contains(std::string(p.name_));
-      }
-    }
-  }
-
-  const auto& new_dungeon_achievements = dungeon_achievements_queue_.pop();
-  if (new_dungeon_achievements.has_value()) {
-    const auto& dungeon_frequenter_status = new_dungeon_achievements.value();
-    for (auto& d : dungeons_) {
-      for (auto& p : d.paths_) {
-        if (p.id_ < 0) {
-          continue;
+        p.finished_ = snap->dungeons.contains(std::string(p.name_));
+        if (p.id_ >= 0) {
+          p.frequenter_ = snap->frequenter.contains(p.id_);
         }
-        p.frequenter_ = dungeon_frequenter_status.contains(p.id_);
       }
     }
   }
