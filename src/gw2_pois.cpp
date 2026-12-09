@@ -929,6 +929,8 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
           }
 #endif
 
+          bool EditedButNotSelected = false;
+#ifdef _WIN32
           auto foregroundWindow = GetForegroundWindow();
 
           if (foregroundWindow == gw2Window && App->GetFocusItem() &&
@@ -946,13 +948,14 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
             SetFocus(gw2Window);
           }
 
-          bool EditedButNotSelected =
+          EditedButNotSelected =
               (foregroundWindow != gw2Window &&
                foregroundWindow != App->GetHandle() && App->GetFocusItem() &&
                App->GetFocusItem()->InstanceOf("textbox"));
           if (EditedButNotSelected) {
             App->GetRoot()->SetFocus();
           }
+#endif
 
           if (gw2Window && (!((App->GetFocusItem() &&
                                App->GetFocusItem()->InstanceOf("textbox")) ||

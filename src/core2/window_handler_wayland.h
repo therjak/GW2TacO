@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "src/base/win_compat.h"
@@ -44,6 +45,9 @@ class WindowHandlerWayland : public WindowHandler {
   // Dynamic input regions for Wayland overlay click-through
   void SetInputRegion(const std::vector<math::Rect>& rects);
   void ClearInputRegion();
+  void SetKeyboardInteractivity(bool interactive) override;
+  bool GetClipboardText(std::string& out_text) override;
+  bool SetClipboardText(std::string_view text) override;
 
   // Registry callbacks
   static void RegistryHandleGlobal(void* data, wl_registry* registry,
@@ -104,6 +108,38 @@ class WindowHandlerWayland : public WindowHandler {
   static void KeyboardHandleRepeatInfo(void* data, wl_keyboard* keyboard,
                                        int32_t rate, int32_t delay);
 
+  // Data device / clipboard callbacks
+  static void DataDeviceHandleOffer(void* data, wl_data_device* device,
+                                    wl_data_offer* offer);
+  static void DataDeviceHandleEnter(void* data, wl_data_device* device,
+                                    uint32_t serial, wl_surface* surface,
+                                    wl_fixed_t x, wl_fixed_t y,
+                                    wl_data_offer* offer);
+  static void DataDeviceHandleLeave(void* data, wl_data_device* device);
+  static void DataDeviceHandleMotion(void* data, wl_data_device* device,
+                                     uint32_t time, wl_fixed_t x, wl_fixed_t y);
+  static void DataDeviceHandleDrop(void* data, wl_data_device* device);
+  static void DataDeviceHandleSelection(void* data, wl_data_device* device,
+                                        wl_data_offer* offer);
+
+  static void DataOfferHandleOffer(void* data, wl_data_offer* offer,
+                                   const char* mime_type);
+  static void DataOfferHandleSourceActions(void* data, wl_data_offer* offer,
+                                           uint32_t source_actions);
+  static void DataOfferHandleAction(void* data, wl_data_offer* offer,
+                                    uint32_t dnd_action);
+
+  static void DataSourceHandleTarget(void* data, wl_data_source* source,
+                                     const char* mime_type);
+  static void DataSourceHandleSend(void* data, wl_data_source* source,
+                                   const char* mime_type, int32_t fd);
+  static void DataSourceHandleCancelled(void* data, wl_data_source* source);
+  static void DataSourceHandleDndDropPerformed(void* data,
+                                               wl_data_source* source);
+  static void DataSourceHandleDndFinished(void* data, wl_data_source* source);
+  static void DataSourceHandleAction(void* data, wl_data_source* source,
+                                     uint32_t dnd_action);
+
  protected:
   void HandleResize() override;
   void HandleAltEnter() override;
@@ -120,6 +156,19 @@ class WindowHandlerWayland : public WindowHandler {
   wl_keyboard* keyboard_ = nullptr;
   zwlr_layer_shell_v1* layer_shell_ = nullptr;
   zwlr_layer_surface_v1* layer_surface_ = nullptr;
+  wl_data_device_manager* data_device_manager_ = nullptr;
+  wl_data_device* data_device_ = nullptr;
+  wl_data_offer* selection_offer_ = nullptr;
+  wl_data_source* data_source_ = nullptr;
+
+  struct OfferInfo {
+    std::string mime_type;
+    int priority = 0;
+  };
+  std::unordered_map<wl_data_offer*, OfferInfo> data_offers_;
+  std::string clipboard_text_;
+  uint32_t keyboard_serial_ = 0;
+  bool keyboard_interactive_ = false;
 
   // Cursors
   wl_cursor_theme* cursor_theme_ = nullptr;
@@ -139,6 +188,7 @@ class WindowHandlerWayland : public WindowHandler {
   std::vector<math::Rect> last_input_region_;
 
   void UpdateCursor();
+  void InitDataDevice();
 };
 
 }  // namespace renderer

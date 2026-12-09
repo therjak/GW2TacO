@@ -506,6 +506,10 @@ void Application::Display(DrawAPI* API) {
                              /*include_self=*/false);
   }
   SetInputRegion(input_rects);
+  const Widget* focus_item = GetFocusItem();
+  const bool needs_keyboard = root_ && !root_->IsHidden() && focus_item &&
+                              focus_item->NeedsKeyboardFocus();
+  SetKeyboardInteractivity(needs_keyboard);
 #endif
 
   draw_api_->RenderDisplayList();

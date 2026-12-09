@@ -70,6 +70,9 @@ export class GW2TacO : public gui::GuiType<"GW2TacO", gui::Widget> {
   void OnPostDraw(gui::DrawAPI* api) override;
   bool IsMouseTransparent(const math::Point& client_space_point,
                           gui::MessageType type) override;
+  [[nodiscard]] bool NeedsKeyboardFocus() const override {
+    return rebind_mode_ || api_key_input_mode_;
+  }
 
   // return true if this item handled the message
   bool MessageProc(const gui::Message& message) override;
