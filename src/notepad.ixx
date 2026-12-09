@@ -1,13 +1,14 @@
 module;
+#include <objbase.h>
+
 #include <cassert>
 #include <memory>
 #include <utility>
 
-#include "src/gw2_tactical.h"
-
 export module taco.notepad;
 
 import math;
+import taco.gw2_tactical;
 import whiteboard;
 import xml;
 

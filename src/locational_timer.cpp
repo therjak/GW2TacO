@@ -2,11 +2,10 @@ module;
 #include <format>
 #include <vector>
 
-#include "src/gw2_tactical.h"
-
 module taco.locational_timer;
 
 import math;
+import taco.gw2_tactical;
 import taco.language;
 import taco.mumble_link;
 import taco.overlay_config;

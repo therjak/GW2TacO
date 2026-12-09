@@ -27,7 +27,6 @@
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/core2/window_handler.h"
-#include "src/gw2_tactical.h"
 #include "src/resource.h"
 #include "src/util/miniz.h"
 
@@ -40,6 +39,7 @@ import taco.api_scheduler;
 import taco.app;
 import taco.build_info;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.gw2taco;
 import taco.hp_grid;
 import taco.language;

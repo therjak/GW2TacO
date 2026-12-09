@@ -12,12 +12,14 @@ module;
 #include "src/base/hasher.h"
 #include "src/base/stream_reader.h"
 #include "src/core2/device.h"
-#include "src/gw2_tactical.h"
 
 export module taco.trail_logger;
 
 import math;
+import taco.gw2_tactical;
+import taco.marker_data;
 import taco.mumble_link;
+import taco.tactical_category;
 import whiteboard;
 
 export void GlobalDoTrailLogging(int32_t map_id, math::Vector3 charPos);

@@ -229,7 +229,6 @@ set(Header_Files
     "src/core2/vk_vertex_buffer.h"
     "src/core2/vk_vertex_format.h"
     "src/core2/window_handler.h"
-    "src/gw2_tactical.h"
     "src/util/png_decompressor.h"
 )
 source_group("Header Files" FILES ${Header_Files})
@@ -591,6 +590,7 @@ target_sources(taco
             src/dungeon_progress.ixx
             src/gw2_api.ixx
             src/gw2_taco.ixx
+            src/gw2_tactical.ixx
             src/hp_grid.ixx
             src/language.ixx
             src/locational_timer.ixx

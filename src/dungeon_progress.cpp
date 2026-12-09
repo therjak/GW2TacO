@@ -8,13 +8,12 @@ module;
 #include <string>
 #include <unordered_map>
 
-#include "src/gw2_tactical.h"
-
 module taco.dungeon_progress;
 
 import math;
 import taco.api_scheduler;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.overlay_config;
 import time;

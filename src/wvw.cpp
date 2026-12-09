@@ -1,4 +1,5 @@
 module;
+#include <objbase.h>
 
 #include <atomic>
 #include <chrono>
@@ -11,13 +12,12 @@ module;
 #include <unordered_map>
 #include <vector>
 
-#include "src/gw2_tactical.h"
-
 module taco.wvw;
 
 import math;
 import taco.api_scheduler;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.mumble_link;
 import taco.overlay_config;

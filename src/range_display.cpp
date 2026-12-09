@@ -2,11 +2,10 @@ module;
 #include <algorithm>
 #include <cmath>
 
-#include "src/gw2_tactical.h"
-
 module taco.range_display;
 
 import math;
+import taco.gw2_tactical;
 import taco.mumble_link;
 import taco.overlay_config;
 import whiteboard;

@@ -2,15 +2,15 @@ module;
 
 #include "src/base/stream_reader.h"
 #include "src/base/stream_writer.h"
-#include "src/gw2_tactical.h"
 
 module taco.notepad;
 
-import xml;
-import whiteboard;
+import math;
+import taco.gw2_tactical;
 import taco.mumble_link;
 import taco.overlay_config;
-import math;
+import whiteboard;
+import xml;
 
 using math::Point;
 using math::Rect;

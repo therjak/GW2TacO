@@ -1,4 +1,5 @@
-#include "src/gw2_tactical.h"
+module;
+#include <objbase.h>
 
 #include <algorithm>
 #include <chrono>
@@ -14,13 +15,17 @@
 #include <utility>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/file_list.h"
+#include "src/base/hasher.h"
 #include "src/base/logger.h"
 #include "src/base/stream_reader.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/util/miniz.h"
 #include "src/util/png_decompressor.h"
+
+module taco.gw2_tactical;
 
 import math;
 import taco.api_scheduler;
@@ -228,6 +233,10 @@ gui::AtlasHandle GetMapIcon(gui::Application* App, std::string_view fname,
 
   MapIcons[s] = handle;
   return handle;
+}
+
+std::size_t GuidHash::operator()(const GUID& guid) const {
+  return std::hash<GUID>{}(guid);
 }
 
 std::unordered_map<int, POISet> POIs;

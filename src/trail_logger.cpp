@@ -18,12 +18,12 @@ module;
 #include "src/core2/enums.h"
 #include "src/core2/texture.h"
 #include "src/core2/vk_shaders.h"
-#include "src/gw2_tactical.h"
 #include "src/util/miniz.h"
 
 module taco.trail_logger;
 
 import taco.app;
+import taco.gw2_tactical;
 import taco.mumble_link;
 import taco.overlay_config;
 import time;

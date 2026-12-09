@@ -13,13 +13,13 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/gw2_tactical.h"
 
 module taco.map_timer;
 
 import math;
 import taco.api_scheduler;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.gw2taco;
 import taco.overlay_config;
 import time;

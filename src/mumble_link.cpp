@@ -22,12 +22,12 @@ module;
 #include "src/base/ring_buffer.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
-#include "src/gw2_tactical.h"
 
 module taco.mumble_link;
 
 import math;
 import taco.app;
+import taco.gw2_tactical;
 import taco.overlay_config;
 import taco.trail_logger;
 import time;

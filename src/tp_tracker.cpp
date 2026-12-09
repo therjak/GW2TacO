@@ -11,7 +11,6 @@ module;
 #include <unordered_map>
 #include <vector>
 
-#include "src/gw2_tactical.h"
 #include "src/util/png_decompressor.h"
 
 module taco.tp_tracker;
@@ -19,6 +18,7 @@ module taco.tp_tracker;
 import math;
 import taco.api_scheduler;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.overlay_config;
 import taco.web;

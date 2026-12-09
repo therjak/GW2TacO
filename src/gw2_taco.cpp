@@ -14,7 +14,6 @@ module;
 
 #include "src/base/logger.h"
 #include "src/build_count.h"
-#include "src/gw2_tactical.h"
 
 module taco.gw2taco;
 
@@ -23,6 +22,7 @@ import taco.app;
 import taco.build_info;
 import taco.dungeon_progress;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.map_timer;
 import taco.marker_editor;

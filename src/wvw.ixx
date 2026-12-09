@@ -6,11 +6,11 @@ module;
 #include <vector>
 
 #include "src/base/lock_free_queue.h"
-#include "src/gw2_tactical.h"
 
 export module taco.wvw;
 
 import math;
+import taco.gw2_tactical;
 
 export struct WvwObjective {
   std::string id;

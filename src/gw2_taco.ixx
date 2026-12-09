@@ -1,4 +1,6 @@
 module;
+#include <objbase.h>
+
 #include <cassert>
 #include <memory>
 #include <string>
@@ -6,11 +8,11 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/gw2_tactical.h"
-
 export module taco.gw2taco;
 
 import taco.api_scheduler;
+import taco.gw2_tactical;
+import taco.tactical_category;
 import taco.ts3connection;
 import whiteboard;
 
