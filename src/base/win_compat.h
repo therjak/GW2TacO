@@ -17,38 +17,24 @@
 using DWORD = uint32_t;
 using LPDWORD = DWORD*;
 using WORD = uint16_t;
-using BYTE = uint8_t;
 using BOOL = int;
 using UINT = unsigned int;
 using INT = int;
 using LONG = int32_t;
-using ULONG = uint32_t;
-using LONGLONG = int64_t;
-using ULONGLONG = uint64_t;
-using UINT_PTR = uintptr_t;
-using LONG_PTR = intptr_t;
 using ULONG_PTR = uintptr_t;
+using DWORD_PTR = uintptr_t;
 using WPARAM = uintptr_t;
 using LPARAM = intptr_t;
 using LRESULT = intptr_t;
+using PVOID = void*;
 using LPVOID = void*;
-using LPCVOID = const void*;
 using LPSTR = char*;
 using LPCSTR = const char*;
-using LPWSTR = wchar_t*;
 using LPCWSTR = const wchar_t*;
 using HANDLE = void*;
 using HINSTANCE = void*;
 using HMODULE = void*;
 using HWND = void*;
-using HICON = void*;
-using HCURSOR = void*;
-using HMENU = void*;
-using HDC = void*;
-using HMONITOR = void*;
-using HKEY = void*;
-using HGLOBAL = void*;
-using HRGN = void*;
 using HRESULT = int32_t;
 using TCHAR = char;
 using CHAR = char;
@@ -58,29 +44,12 @@ constexpr size_t MAX_PATH = 260;
 #ifndef WINAPI
 #define WINAPI
 #endif
-#ifndef APIENTRY
-#define APIENTRY
-#endif
 #ifndef _In_
 #define _In_
 #endif
 #ifndef _In_opt_
 #define _In_opt_
 #endif
-#ifndef _Out_
-#define _Out_
-#endif
-#ifndef _T
-#define _T(x) x
-#endif
-#ifndef _TEXT
-#define _TEXT(x) x
-#endif
-
-using SHORT = int16_t;
-using USHORT = uint16_t;
-using DWORD_PTR = uintptr_t;
-using PVOID = void*;
 
 #ifndef LOWORD
 #define LOWORD(l) ((WORD)(((DWORD_PTR)(l)) & 0xffff))
@@ -182,9 +151,6 @@ constexpr int VK_RCONTROL = 0xA3;
 constexpr int VK_LMENU = 0xA4;
 constexpr int VK_RMENU = 0xA5;
 
-constexpr UINT SPI_GETKEYBOARDDELAY = 0x0016;
-constexpr UINT SPI_GETKEYBOARDSPEED = 0x000A;
-
 #ifndef TRUE
 #define TRUE 1
 #endif
@@ -192,24 +158,8 @@ constexpr UINT SPI_GETKEYBOARDSPEED = 0x000A;
 #define FALSE 0
 #endif
 
-#ifndef S_OK
-#define S_OK ((HRESULT)0L)
-#endif
-#ifndef S_FALSE
-#define S_FALSE ((HRESULT)1L)
-#endif
-#ifndef FAILED
-#define FAILED(hr) (((HRESULT)(hr)) < 0)
-#endif
-#ifndef SUCCEEDED
-#define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
-#endif
 #ifndef INVALID_HANDLE_VALUE
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
-#endif
-
-#ifndef CALLBACK
-#define CALLBACK
 #endif
 
 #ifndef _TRUNCATE
@@ -227,27 +177,6 @@ struct GUID {
     return std::memcmp(this, &o, sizeof(GUID)) == 0;
   }
   bool operator!=(const GUID& o) const { return !(*this == o); }
-};
-
-struct POINT {
-  LONG x;
-  LONG y;
-};
-
-struct RECT {
-  LONG left;
-  LONG top;
-  LONG right;
-  LONG bottom;
-};
-
-struct WINDOWPLACEMENT {
-  UINT length;
-  UINT flags;
-  UINT showCmd;
-  POINT ptMinPosition;
-  POINT ptMaxPosition;
-  RECT rcNormalPosition;
 };
 
 // CRT secure function mappings
@@ -296,11 +225,6 @@ inline int _snprintf_s(char* buffer, size_t sizeOfBuffer, const char* format,
   return snprintf(buffer, sizeOfBuffer, format, std::forward<Args>(args)...);
 }
 
-inline int localtime_s(struct tm* tmDest, const time_t* sourceTime) {
-  if (!tmDest || !sourceTime) return -1;
-  return (localtime_r(sourceTime, tmDest) != nullptr) ? 0 : -1;
-}
-
 inline int gmtime_s(struct tm* tmDest, const time_t* sourceTime) {
   if (!tmDest || !sourceTime) return -1;
   return (gmtime_r(sourceTime, tmDest) != nullptr) ? 0 : -1;
@@ -323,14 +247,6 @@ inline BOOL SetCurrentDirectory(const char* lpPathName) {
   return chdir(lpPathName) == 0;
 }
 
-inline DWORD GetCurrentDirectory(DWORD nBufferLength, char* lpBuffer) {
-  if (!lpBuffer || nBufferLength == 0) return 0;
-  if (getcwd(lpBuffer, nBufferLength)) {
-    return static_cast<DWORD>(strlen(lpBuffer));
-  }
-  return 0;
-}
-
 inline time_t _mkgmtime(struct tm* tm) { return timegm(tm); }
 
 inline HWND FindWindow(const char* /*lpClassName*/,
@@ -338,15 +254,8 @@ inline HWND FindWindow(const char* /*lpClassName*/,
   return nullptr;
 }
 
-constexpr int SW_HIDE = 0;
 constexpr int SW_SHOWNORMAL = 1;
 constexpr int SW_SHOW = 5;
-constexpr int SW_SHOWMAXIMIZED = 3;
-
-inline BOOL ScreenToClient(HWND /*hwnd*/, POINT* /*pt*/) { return TRUE; }
-
-inline SHORT GetKeyState(int /*vKey*/) { return 0; }
-inline SHORT GetAsyncKeyState(int /*vKey*/) { return 0; }
 
 inline DWORD GetLastError() { return 0; }
 
@@ -362,17 +271,8 @@ struct COPYDATASTRUCT {
   PVOID lpData;
 };
 
-constexpr DWORD MSGFLT_ALLOW = 1;
-inline BOOL ChangeWindowMessageFilterEx(HWND /*hwnd*/, UINT /*message*/,
-                                        DWORD /*action*/,
-                                        void* /*pChangeFilterStruct*/) {
-  return TRUE;
-}
-
-constexpr UINT MB_OK = 0x00000000;
 constexpr UINT MB_ICONERROR = 0x00000010;
 constexpr UINT MB_ICONWARNING = 0x00000030;
-constexpr UINT MB_ICONINFORMATION = 0x00000040;
 
 inline int MessageBoxA(HWND /*hWnd*/, LPCSTR lpText, LPCSTR lpCaption,
                        UINT /*uType*/) {
@@ -411,10 +311,6 @@ inline DWORD GetModuleFileName(HMODULE /*hModule*/, char* lpFilename,
   return 0;
 }
 
-inline HRGN CreateRectRgn(int /*x1*/, int /*y1*/, int /*x2*/, int /*y2*/) {
-  return nullptr;
-}
-
 inline HMODULE LoadLibraryA(const char* /*lpLibFileName*/) { return nullptr; }
 #define LoadLibrary LoadLibraryA
 inline BOOL FreeLibrary(HMODULE /*hLibModule*/) { return TRUE; }
@@ -422,33 +318,17 @@ inline void* GetProcAddress(HMODULE /*hModule*/, const char* /*lpProcName*/) {
   return nullptr;
 }
 
-inline BOOL PostMessage(HWND /*hWnd*/, UINT /*Msg*/, WPARAM /*wParam*/,
-                        LPARAM /*lParam*/) {
-  return TRUE;
-}
 inline LRESULT SendMessage(HWND /*hWnd*/, UINT /*Msg*/, WPARAM /*wParam*/,
                            LPARAM /*lParam*/) {
   return 0;
 }
-inline BOOL ShowWindow(HWND /*hWnd*/, int /*nCmdShow*/) { return TRUE; }
 inline void Sleep(DWORD ms) { usleep(ms * 1000); }
 
-inline HWND GetForegroundWindow() { return nullptr; }
 inline DWORD GetWindowThreadProcessId(HWND /*hWnd*/, DWORD* lpdwProcessId) {
   if (lpdwProcessId) *lpdwProcessId = 0;
   return 0;
 }
-inline BOOL GetClientRect(HWND /*hWnd*/, RECT* lpRect) {
-  if (lpRect) *lpRect = {0, 0, 800, 600};
-  return TRUE;
-}
-inline BOOL ClientToScreen(HWND /*hWnd*/, POINT* /*lpPoint*/) { return TRUE; }
-inline BOOL SetLayeredWindowAttributes(HWND /*hwnd*/, DWORD /*crKey*/,
-                                       BYTE /*bAlpha*/, DWORD /*dwFlags*/) {
-  return TRUE;
-}
 
-constexpr DWORD LWA_ALPHA = 2;
 constexpr DWORD WS_EX_TOPMOST = 0x00000008;
 constexpr DWORD WS_EX_TRANSPARENT = 0x00000020;
 constexpr DWORD WS_EX_TOOLWINDOW = 0x00000080;
@@ -457,12 +337,11 @@ constexpr DWORD WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
 constexpr DWORD WS_EX_COMPOSITED = 0x02000000;
 constexpr DWORD WS_POPUP = 0x80000000;
 
-inline HICON LoadIcon(HINSTANCE /*hInstance*/, const char* /*lpIconName*/) {
+inline void* LoadIcon(HINSTANCE /*hInstance*/, const char* /*lpIconName*/) {
   return nullptr;
 }
 #define MAKEINTRESOURCE(i) ((char*)(intptr_t)(i))
 
-constexpr DWORD DWM_BB_BLURREGION = 0x00000002;
 constexpr DWORD PROCESS_PER_MONITOR_DPI_AWARE = 2;
 using PROCESS_DPI_AWARENESS = int;
 constexpr DWORD PROCESS_QUERY_INFORMATION = 0x0400;
@@ -473,45 +352,10 @@ inline HANDLE OpenProcess(DWORD /*dwDesiredAccess*/, BOOL /*bInheritHandle*/,
 inline HANDLE GetCurrentProcess() {
   return reinterpret_cast<HANDLE>(intptr_t(-1));
 }
-inline BOOL CloseHandle(HANDLE /*hObject*/) { return TRUE; }
-inline DWORD GetProcessId(HANDLE /*hProcess*/) {
-  return static_cast<DWORD>(getpid());
-}
 
 inline int GetClassNameA(HWND /*hWnd*/, LPSTR lpClassName, int nMaxCount) {
   if (lpClassName && nMaxCount > 0) lpClassName[0] = '\0';
   return 0;
-}
-
-inline BOOL DeleteObject(HRGN /*ho*/) { return TRUE; }
-inline HWND SetFocus(HWND /*hWnd*/) { return nullptr; }
-inline HWND GetNextWindow(HWND /*hWnd*/, UINT /*wCmd*/) { return nullptr; }
-constexpr UINT GW_HWNDPREV = 3;
-
-inline BOOL SetWindowPos(HWND /*hWnd*/, HWND /*hWndInsertAfter*/, int /*X*/,
-                         int /*Y*/, int /*cx*/, int /*cy*/, UINT /*uFlags*/) {
-  return TRUE;
-}
-constexpr UINT SWP_NOREPOSITION = 0x0200;
-constexpr UINT SWP_NOMOVE = 0x0002;
-constexpr UINT SWP_NOSIZE = 0x0001;
-#define HWND_TOPMOST ((HWND)(intptr_t)-1)
-inline BOOL SetForegroundWindow(HWND /*hWnd*/) { return TRUE; }
-
-// Registry stubs
-#define HKEY_CLASSES_ROOT ((HKEY)(intptr_t)0x80000000)
-constexpr DWORD REG_OPTION_NON_VOLATILE = 0;
-constexpr LONG ERROR_SUCCESS = 0L;
-constexpr DWORD REG_SZ = 1;
-
-inline LONG RegCreateKeyEx(HKEY, LPCSTR, DWORD, LPSTR, DWORD, DWORD, void*,
-                           HKEY*, DWORD*) {
-  return ERROR_SUCCESS;
-}
-inline LONG RegOpenKey(HKEY, LPCSTR, HKEY*) { return ERROR_SUCCESS; }
-inline LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
-inline LONG RegSetKeyValue(HKEY, LPCSTR, LPCSTR, DWORD, LPCVOID, DWORD) {
-  return ERROR_SUCCESS;
 }
 
 #endif  // !_WIN32
