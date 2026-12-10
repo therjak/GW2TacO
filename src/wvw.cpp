@@ -22,6 +22,7 @@ import taco.language;
 import taco.mumble_link;
 import taco.overlay_config;
 import taco.poi_behavior;
+import taco.tactical_category;
 import taco.web;
 import time;
 

@@ -9,6 +9,8 @@ module;
 #include <unordered_set>
 #include <vector>
 
+#include "src/base/color.h"
+
 module taco.raid_progress;
 
 import math;

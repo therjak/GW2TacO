@@ -1,6 +1,9 @@
 module;
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+
+#include "src/base/color.h"
 
 module taco.range_display;
 

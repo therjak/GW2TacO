@@ -11,6 +11,7 @@ module;
 #include <unordered_map>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/util/png_decompressor.h"
 
 module taco.tp_tracker;

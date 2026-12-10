@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/logger.h"
 #include "src/base/stream_reader.h"
 #include "src/base/stream_writer.h"
@@ -519,8 +520,6 @@ bool SetupTacoProtocolHandling() {
 extern "C++" bool DownloadFile(std::string_view url, StreamWriterMemory& mem);
 
 void ImportMarkerPack(gui::Application* App, std::string_view zipFile);
-
-void FlushZipDict();
 
 uint32_t lastSlowEventTime = 0;
 

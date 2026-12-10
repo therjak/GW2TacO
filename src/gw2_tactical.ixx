@@ -187,3 +187,4 @@ export float WorldToGameCoords(float world);
 export float GameToWorldCoords(float game);
 export void FindClosestRouteMarkers(bool force);
 export float GetMapFade();
+export void FlushZipDict();

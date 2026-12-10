@@ -10,11 +10,13 @@ module;
 
 export module taco.gw2taco;
 
+import math;
 import taco.api_scheduler;
 import taco.gw2_tactical;
 import taco.tactical_category;
 import taco.ts3connection;
 import whiteboard;
+import xml;
 
 export enum class TacOKeyAction : int32_t {
   NoAction = 0,

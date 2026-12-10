@@ -1,7 +1,10 @@
 module;
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string>
+
+#include "src/base/color.h"
 
 module taco.tactical_compass;
 

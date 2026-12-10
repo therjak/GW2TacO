@@ -11,6 +11,7 @@ module;
 #include <utility>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/logger.h"
 #include "src/base/stream_reader.h"
 #include "src/base/stream_writer.h"
@@ -28,6 +29,7 @@ import taco.mumble_link;
 import taco.overlay_config;
 import time;
 import whiteboard;
+import xml;
 
 #ifdef _WIN32
 #pragma comment(lib, "Comdlg32.lib")

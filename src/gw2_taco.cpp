@@ -12,6 +12,7 @@ module;
 #include <string>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/logger.h"
 #include "src/build_count.h"
 

@@ -8,6 +8,8 @@ module;
 #include <string>
 #include <unordered_map>
 
+#include "src/base/color.h"
+
 module taco.dungeon_progress;
 
 import math;
