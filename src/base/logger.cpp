@@ -48,11 +48,16 @@ void LoggerOutput_File::Process(LOGVERBOSITY v, const std::string& String) {
 
 bool LoggerOutput_File::OpenLogFile(std::string_view Filename,
                                     bool Append /*= true*/) {
+#ifdef _WIN32
   if (!Append) {
     return (!fopen_s(&f, Filename.data(), "wt"));
   } else {
     return (!fopen_s(&f, Filename.data(), "at"));
   }
+#else
+  f = std::fopen(Filename.data(), Append ? "a" : "w");
+  return f != nullptr;
+#endif
 }
 
 LoggerOutput_File::~LoggerOutput_File() {
@@ -95,7 +100,11 @@ void Logger::Log(LOGVERBOSITY v, bool Prefix, bool AddTimeStamp,
     tm timeinfo{};
 
     time(&rawtime);
+#ifdef _WIN32
     localtime_s(&timeinfo, &rawtime);
+#else
+    localtime_r(&rawtime, &timeinfo);
+#endif
 
     return std::format("[{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}] ",
                        timeinfo.tm_year + 1900, timeinfo.tm_mon + 1,

@@ -97,7 +97,11 @@ void GW2MapTimer::OnDraw(gui::DrawAPI* api) {
   time_t rawtime = 0;
   time(&rawtime);
   struct tm ptm {};
+#ifdef _WIN32
   gmtime_s(&ptm, &rawtime);
+#else
+  gmtime_r(&rawtime, &ptm);
+#endif
 
   gui::ItemState i = GetState();
   gui::Font* f = GetFont(i);

@@ -695,6 +695,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
     return false;
   }
 
+#ifdef _WIN32
   if (use_vulkan) {
     HRGN region = CreateRectRgn(-1, -1, 0, 0);
     DWM_BLURBEHIND bb{};
@@ -718,6 +719,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
         "[GW2TacO] Failed to change message filters for WM_COPYDATA - "
         "gw2taco:// protocol messages will NOT be processed!");
   }
+#endif
 
   DWORD hookThreadID = 0;
 
@@ -745,15 +747,17 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
 
   OpenWindows(App.get());
 
-  HWND handle = App->GetHandle();
-
   SetConfigValue("LogTrails", 0);
+
+#ifdef _WIN32
+  HWND handle = App->GetHandle();
 
   if (!use_vulkan) {
     SetLayeredWindowAttributes(handle, 0, 255, LWA_ALPHA);
   }
 
   ShowWindow(handle, nCmdShow);
+#endif
 
   bool FoundGW2Window = false;
 
@@ -960,6 +964,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
           if (gw2Window && (!((App->GetFocusItem() &&
                                App->GetFocusItem()->InstanceOf("textbox")) ||
                               EditedButNotSelected))) {
+#ifdef _WIN32
             HWND wnd = ::GetNextWindow(gw2Window, GW_HWNDPREV);
             if (wnd != handle) {
               if (wnd) {
@@ -970,6 +975,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
                                SWP_NOMOVE | SWP_NOSIZE);
               }
             }
+#endif
 
             App->GetRoot()->Hide(
                 !shortTick
@@ -1049,9 +1055,9 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
   if (hookThreadID) {
     PostThreadMessage(hookThreadID, WM_QUIT, 0, 0);
   }
-#endif
 
   ShowWindow(handle, SW_HIDE);
+#endif
 
   SaveConfig();
 

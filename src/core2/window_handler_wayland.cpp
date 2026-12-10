@@ -241,7 +241,6 @@ bool WindowHandlerWayland::Initialize(const WindowParameters& window_params) {
     Log_Err("[wayland] Failed to create Wayland surface");
     return false;
   }
-  window_handle_ = reinterpret_cast<HWND>(surface_);
 
   layer_surface_ = zwlr_layer_shell_v1_get_layer_surface(
       layer_shell_, surface_, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
@@ -729,8 +728,6 @@ void WindowHandlerWayland::PointerHandleEnter(void* data,
   self->cursor_applied_ = false;
   const int32_t x = wl_fixed_to_int(sx);
   const int32_t y = wl_fixed_to_int(sy);
-  g_cursor_pos.x = x;
-  g_cursor_pos.y = y;
   self->mouse_pos_ = Point(x, y);
   self->UpdateCursor();
   self->WindowProc(WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
@@ -752,8 +749,6 @@ void WindowHandlerWayland::PointerHandleMotion(void* data,
   auto* self = static_cast<WindowHandlerWayland*>(data);
   const int32_t x = wl_fixed_to_int(sx);
   const int32_t y = wl_fixed_to_int(sy);
-  g_cursor_pos.x = x;
-  g_cursor_pos.y = y;
   self->mouse_pos_ = Point(x, y);
   self->WindowProc(WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
 }
