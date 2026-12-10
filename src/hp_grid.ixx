@@ -46,7 +46,8 @@ export class GW2HPGrid : public gui::GuiType<"hpgrid", gui::Widget> {
 
   struct GridData {
     int map_id = 0;
-    math::Sphere b_sphere;
+    glm::vec3 b_sphere_center = {0, 0, 0};
+    float b_sphere_radius = 0;
     std::vector<GridLine> displayed_percentages;
   };
 

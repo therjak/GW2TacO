@@ -28,8 +28,10 @@ export class LocationalTimer {
   void ImportData(const xml::XMLNode& node);
 
   int32_t map_id_ = 0;
-  math::Sphere enter_sphere_ = math::Sphere(math::Vector3(0, 0, 0), 0);
-  math::Sphere exit_sphere_ = math::Sphere(math::Vector3(0, 0, 0), 0);
+  glm::vec3 enter_sphere_center_ = {0, 0, 0};
+  float enter_sphere_radius_ = 0;
+  glm::vec3 exit_sphere_center_ = {0, 0, 0};
+  float exit_sphere_radius_ = 0;
   math::Vector3 reset_point_ = math::Vector3(0, 0, 0);
   int32_t timer_length_ = 0;
   int32_t start_delay_ = 0;

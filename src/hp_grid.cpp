@@ -29,7 +29,8 @@ void GW2HPGrid::OnDraw(gui::DrawAPI* api) {
       continue;
     }
 
-    if (!grid.b_sphere.Contains(mumble_link.GetCharPosition())) {
+    if (!(glm::length(grid.b_sphere_center - mumble_link.GetCharPosition()) <
+          grid.b_sphere_radius)) {
       continue;
     }
 
@@ -75,16 +76,16 @@ void GW2HPGrid::LoadGrids() {
     }
 
     if (node.HasAttribute("centerx")) {
-      node.GetAttributeAsFloat("centerx", &gd.b_sphere.Position.x);
+      node.GetAttributeAsFloat("centerx", &gd.b_sphere_center.x);
     }
     if (node.HasAttribute("centery")) {
-      node.GetAttributeAsFloat("centery", &gd.b_sphere.Position.y);
+      node.GetAttributeAsFloat("centery", &gd.b_sphere_center.y);
     }
     if (node.HasAttribute("centerz")) {
-      node.GetAttributeAsFloat("centerz", &gd.b_sphere.Position.z);
+      node.GetAttributeAsFloat("centerz", &gd.b_sphere_center.z);
     }
     if (node.HasAttribute("radius")) {
-      node.GetAttributeAsFloat("radius", &gd.b_sphere.Radius);
+      node.GetAttributeAsFloat("radius", &gd.b_sphere_radius);
     }
 
     for (int32_t y = 0; y < node.GetChildCount("percentage"); y++) {

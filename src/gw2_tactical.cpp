@@ -45,7 +45,6 @@ import time;
 import whiteboard;
 import xml;
 
-using math::Plane;
 using math::Point;
 using math::Rect;
 using math::Size;
@@ -262,10 +261,6 @@ uint32_t DictionaryHash(const POIActivationDataKey& i) {
   return Hash;
 }
 
-float distPointPlane(Vector3 vPoint, Plane plane) {
-  return glm::dot(vPoint, plane.Normal) + plane.D;
-}
-
 float distRayPlane(Vector3 vRayOrigin, Vector3 vnRayVector,
                    Vector3 vnPlaneNormal, float planeD) {
   float cosAlpha = NAN;
@@ -279,10 +274,10 @@ float distRayPlane(Vector3 vRayOrigin, Vector3 vnRayVector,
   return (deltaD / cosAlpha);
 }
 
-bool testfrustum(Vector3 c, Plane planes[4], int skip) {
+bool testfrustum(Vector3 c, const glm::vec3 planes[4], int skip) {
   bool v = c.z > 0;
   for (int x = 0; x < 4; x++) {
-    if (x != skip) v = v && (distPointPlane(c, planes[x]) < 0);
+    if (x != skip) v = v && (glm::dot(c, planes[x]) < 0);
   }
   return v;
 }
@@ -308,11 +303,7 @@ Vector3 GW2TacticalDisplay::ProjectTacticalPos(Vector3 pos, float fov,
   rotm = glm::rotate(glm::mat4(1.0f), yfov, glm::vec3(1, 0, 0));
   fdn = Vector3(rotm * Vector4(0, -1, 0, 0));
 
-  Plane fplanes[4];
-  fplanes[0] = Plane(Vector3(0, 0, 0), fln);
-  fplanes[1] = Plane(Vector3(0, 0, 0), frn);
-  fplanes[2] = Plane(Vector3(0, 0, 0), fun);
-  fplanes[3] = Plane(Vector3(0, 0, 0), fdn);
+  glm::vec3 fplanes[4] = {fln, frn, fun, fdn};
 
   if (!testfrustum(p, fplanes, -1)) {
     Vector3 o = p;
