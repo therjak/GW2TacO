@@ -37,7 +37,6 @@ import xml;
 
 constexpr int32_t kTrailFileVersion = 0;
 
-using math::Matrix4x4;
 using math::Point;
 using math::Rect;
 using math::Vector2;
@@ -62,10 +61,11 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
 
   draw_rect_ = GetClientRect();
 
-  cam_.SetLookAtLH(mumble_link.GetCamPosition(),
-                   mumble_link.GetCamPosition() + mumble_link.GetCamDir(),
-                   Vector3(0, 1, 0));
-  persp_.SetPerspectiveFovLH(
+  cam_ = glm::lookAtLH(
+      mumble_link.GetCamPosition(),
+      mumble_link.GetCamPosition() + mumble_link.GetCamDir(),
+      glm::vec3(0.0f, 1.0f, 0.0f));
+  persp_ = glm::perspectiveLH_ZO(
       mumble_link.GetFov(),
       draw_rect_.Width() / static_cast<float>(draw_rect_.Height()), 0.01f,
       150.0f);
@@ -147,18 +147,8 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
                                        trail_texture_.get());
 
           const_buffer_->Reset();
-          const auto& cam_data = cam_.data();
-          const auto cam_size_x = cam_data[0].size() * sizeof(float);
-          const_buffer_->AddData(cam_data[0].data(), cam_size_x);
-          const_buffer_->AddData(cam_data[1].data(), cam_size_x);
-          const_buffer_->AddData(cam_data[2].data(), cam_size_x);
-          const_buffer_->AddData(cam_data[3].data(), cam_size_x);
-          const auto& persp_data = persp_.data();
-          const auto persp_size_x = persp_data[0].size() * sizeof(float);
-          const_buffer_->AddData(persp_data[0].data(), persp_size_x);
-          const_buffer_->AddData(persp_data[1].data(), persp_size_x);
-          const_buffer_->AddData(persp_data[2].data(), persp_size_x);
-          const_buffer_->AddData(persp_data[3].data(), persp_size_x);
+          const_buffer_->AddData(glm::value_ptr(cam_), sizeof(glm::mat4));
+          const_buffer_->AddData(glm::value_ptr(persp_), sizeof(glm::mat4));
           const auto& char_pos = mumble_link.GetCharPosition();
           const_buffer_->AddData(&char_pos, 12);
           const_buffer_->AddData(&one, 4);
@@ -203,22 +193,20 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
     float mapFade = GetMapFade();
 
     if (mapFade > 0 && showMinimapTrails > 0) {
-      Matrix4x4 camera =
-          mumble_link.mini_map.BuildTransformationMatrix(miniRect, false);
-      // camera *= Matrix4x4().Scaling( Vector3( 2.0f / clientRect.Width(),
-      // -2.0f / clientRect.Height(), 0.0f ) ); camera *=
-      // Matrix4x4().Translation( Vector3( -1.0f, -1.0f, 0.5 ) );
-
-      camera *= Matrix4x4::Translation(-Vector3(
-          static_cast<float>(miniRect.x1), static_cast<float>(miniRect.y1), 0));
-      camera *= Matrix4x4::Scaling(Vector3(
-          clientRect.Width() / static_cast<float>(miniRect.Width()),
-          clientRect.Height() / static_cast<float>(miniRect.Height()), 0));
-      camera *= Matrix4x4::Scaling(Vector3(2.0f / clientRect.Width(),
-                                           -2.0f / clientRect.Height(), 0.0f));
-      camera *= Matrix4x4::Translation(Vector3(-1.0f, 1.0f, 0.5));
-      Matrix4x4 perspective;
-      perspective.SetIdentity();
+      glm::mat4 camera(1.0f);
+      camera = glm::translate(camera, glm::vec3(-1.0f, 1.0f, 0.5f));
+      camera = glm::scale(camera, glm::vec3(2.0f / clientRect.Width(),
+                                            -2.0f / clientRect.Height(), 0.0f));
+      camera = glm::scale(
+          camera,
+          glm::vec3(clientRect.Width() / static_cast<float>(miniRect.Width()),
+                    clientRect.Height() / static_cast<float>(miniRect.Height()),
+                    0.0f));
+      camera = glm::translate(
+          camera, glm::vec3(-static_cast<float>(miniRect.x1),
+                            -static_cast<float>(miniRect.y1), 0.0f));
+      camera *= mumble_link.mini_map.BuildTransformationMatrix(miniRect, false);
+      glm::mat4 perspective(1.0f);
 
       API->SetRenderView(miniRect);
 
@@ -268,15 +256,12 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
 
     if (mumble_link.GetIsMapOpen() && mapFade < 1.0 && showBigmapTrails > 0) {
       miniRect = GetClientRect();
-      Matrix4x4 camera =
-          mumble_link.big_map.BuildTransformationMatrix(miniRect, true);
-
-      camera *= Matrix4x4::Scaling(Vector3(2.0f / clientRect.Width(),
-                                           -2.0f / clientRect.Height(), 0.0f));
-      camera *= Matrix4x4::Translation(Vector3(-1.0f, 1.0f, 0.5));
-      // camera *= Matrix4x4().Scaling( Vector3( 10, 10, 1 ) );
-      Matrix4x4 perspective;
-      perspective.SetIdentity();
+      glm::mat4 camera(1.0f);
+      camera = glm::translate(camera, glm::vec3(-1.0f, 1.0f, 0.5f));
+      camera = glm::scale(camera, glm::vec3(2.0f / clientRect.Width(),
+                                            -2.0f / clientRect.Height(), 0.0f));
+      camera *= mumble_link.big_map.BuildTransformationMatrix(miniRect, true);
+      glm::mat4 perspective(1.0f);
 
       API->SetRenderView(miniRect);
 
@@ -347,7 +332,9 @@ void GW2TrailDisplay::OnDraw(gui::DrawAPI* API) {
 
   if (GetConfigValue("LogTrails")) {
     gui::Font* f = GetFont(GetState());
-    int32_t ypos = math::Lerp(GetClientRect().y1, GetClientRect().y2, 0.25f);
+    int32_t ypos = static_cast<int32_t>(
+        glm::mix(static_cast<float>(GetClientRect().y1),
+                 static_cast<float>(GetClientRect().y2), 0.25f));
 
     std::string_view s = "TacO is logging your trail.";
 
@@ -374,7 +361,7 @@ void GW2TrailDisplay::DoTrailLogging(int32_t map_id, Vector3 charPos) {
     edited_trail_->Reset(map_id);
   }
 
-  float dist = WorldToGameCoords((last_pos - charPos).Length());
+  float dist = WorldToGameCoords(glm::length(last_pos - charPos));
   if (dist < 30) return;
 
   lastMap = map_id;
@@ -771,7 +758,7 @@ void GW2Trail::Build(renderer::Device* d, int32_t map_id, const float* points,
   int vertexCount = 0;
   auto indices = std::make_unique<int32_t[]>((size_t(pointCount) - 1) * 6);
 
-  auto last_pos = Vector3(points);
+  auto last_pos = glm::make_vec3(points);
   Vector3 lastOrt = Vector3(0, 0, 0);
 
   float uvStretch = 0;
@@ -782,28 +769,29 @@ void GW2Trail::Build(renderer::Device* d, int32_t map_id, const float* points,
   float twist = 1;
 
   for (int32_t x = 0; x < pointCount; x++) {
-    auto pos = Vector3(points + x * 3);
+    auto pos = glm::make_vec3(points + x * 3);
 
     if (pos == Vector3(0, 0, 0)) {
       if (x + 1 >= pointCount) break;
-      pos = last_pos = Vector3(points + (x + 1) * 3);
+      pos = last_pos = glm::make_vec3(points + (x + 1) * 3);
       twist = 1;
       lastOrt = Vector3(0, 0, 0);
     }
 
-    Vector3 nextPos = Vector3(points + std::min(pointCount - 1, x + 1) * 3);
+    Vector3 nextPos =
+        glm::make_vec3(points + std::min(pointCount - 1, x + 1) * 3);
 
     if (nextPos == Vector3(0, 0, 0)) nextPos = pos;
 
-    uvStretch += (pos - last_pos).Length() * type_data_.trail_scale_ * 2;
+    uvStretch += glm::length(pos - last_pos) * type_data_.trail_scale_ * 2;
 
     Vector3 dir = nextPos - last_pos;
     dir.y = 0;
-    float dirLen = dir.Length();
+    float dirLen = glm::length(dir);
     dir /= dirLen;
-    Vector3 ort = Vector3::Cross(dir, Vector3(0, 1, 0)).Normalized();
+    Vector3 ort = glm::normalize(glm::cross(dir, Vector3(0, 1, 0)));
 
-    if (lastOrt != Vector3(0, 0, 0) && Vector3::Dot(ort, lastOrt) < 0) {
+    if (lastOrt != Vector3(0, 0, 0) && glm::dot(ort, lastOrt) < 0) {
       twist *= -1;
     }
 
@@ -888,8 +876,8 @@ void GW2Trail::Update() {
 }
 
 void GW2Trail::SetupAndDraw(renderer::ConstantBuffer* const_buffer_,
-                            renderer::Texture* texture, Matrix4x4& cam_,
-                            const Matrix4x4& persp_, float one, bool scaleData,
+                            renderer::Texture* texture, const glm::mat4& cam_,
+                            const glm::mat4& persp_, float one, bool scaleData,
                             int32_t fadeoutBubble, std::array<float, 8>* data,
                             float fadeAlpha, float width, float uvScale,
                             float width2d) {
@@ -904,18 +892,8 @@ void GW2Trail::SetupAndDraw(renderer::ConstantBuffer* const_buffer_,
   (*data)[0] *= type_data_.anim_speed_;
 
   const_buffer_->Reset();
-  const auto& cam_data = cam_.data();
-  const auto cam_size_x = cam_data[0].size() * sizeof(float);
-  const_buffer_->AddData(cam_data[0].data(), cam_size_x);
-  const_buffer_->AddData(cam_data[1].data(), cam_size_x);
-  const_buffer_->AddData(cam_data[2].data(), cam_size_x);
-  const_buffer_->AddData(cam_data[3].data(), cam_size_x);
-  const auto& persp_data = persp_.data();
-  const auto persp_size_x = persp_data[0].size() * sizeof(float);
-  const_buffer_->AddData(persp_data[0].data(), persp_size_x);
-  const_buffer_->AddData(persp_data[1].data(), persp_size_x);
-  const_buffer_->AddData(persp_data[2].data(), persp_size_x);
-  const_buffer_->AddData(persp_data[3].data(), persp_size_x);
+  const_buffer_->AddData(glm::value_ptr(cam_), sizeof(glm::mat4));
+  const_buffer_->AddData(glm::value_ptr(persp_), sizeof(glm::mat4));
   const auto& char_pos = mumble_link.GetCharPosition();
   const_buffer_->AddData(&char_pos, 12);
   const_buffer_->AddData(&one, 4);
@@ -960,8 +938,8 @@ bool GW2Trail::Import(const StreamReaderMemory& f, bool keepPoints) {
   if (keepPoints) {
     positions_.clear();
     for (int32_t x = 0; x < (f.GetLength() - 8) / 12; x++) {
-      positions_.emplace_back(
-          Vector3(&(reinterpret_cast<const float*>(f.GetData() + 8))[x * 3]));
+      positions_.emplace_back(glm::make_vec3(
+          &(reinterpret_cast<const float*>(f.GetData() + 8))[x * 3]));
     }
   }
 

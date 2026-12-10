@@ -116,13 +116,13 @@ void DrawAPI::AddDisplayLine(const Point& _p1, const Point& _p2, float u1,
 
   if (t1 >= t2) return;
 
-  r.p1 = math::Lerp(p1, p2, t1);
-  r.p2 = math::Lerp(p1, p2, t2);
+  r.p1 = Point(glm::mix(Vector2(p1), Vector2(p2), t1));
+  r.p2 = Point(glm::mix(Vector2(p1), Vector2(p2), t2));
 
-  r.u1 = math::Lerp(u1, u2, t1);
-  r.u2 = math::Lerp(u1, u2, t2);
-  r.v1 = math::Lerp(v1, v2, t1);
-  r.v2 = math::Lerp(v1, v2, t2);
+  r.u1 = glm::mix(u1, u2, t1);
+  r.u2 = glm::mix(u1, u2, t2);
+  r.v1 = glm::mix(v1, v2, t1);
+  r.v2 = glm::mix(v1, v2, t2);
 
   r.c1 = Lerp(a, b, t1);
   r.c2 = Lerp(a, b, t2);
@@ -176,10 +176,10 @@ void DrawAPI::AddDisplayRectRotated(const math::Rect& Rect, float u1, float v1,
   const Vector2 BR(static_cast<float>(Pos.x2), static_cast<float>(Pos.y2));
 
   const Vector2 center = (TL + BR) / 2.0f;
-  const auto a = Vector2(TL.x, TL.y).Rotated(center, rotation);
-  const auto b = Vector2(BR.x, TL.y).Rotated(center, rotation);
-  const auto c = Vector2(BR.x, BR.y).Rotated(center, rotation);
-  const auto d = Vector2(TL.x, BR.y).Rotated(center, rotation);
+  const auto a = math::Rotate2D(Vector2(TL.x, TL.y), center, rotation);
+  const auto b = math::Rotate2D(Vector2(BR.x, TL.y), center, rotation);
+  const auto c = math::Rotate2D(Vector2(BR.x, BR.y), center, rotation);
+  const auto d = math::Rotate2D(Vector2(TL.x, BR.y), center, rotation);
 
   display_list_.emplace_back(Vertex{a.x, a.y, u1f, v1f, color});
   display_list_.emplace_back(Vertex{b.x, b.y, u2f, v1f, color});
@@ -189,8 +189,8 @@ void DrawAPI::AddDisplayRectRotated(const math::Rect& Rect, float u1, float v1,
 
 Vertex Lerp(const Vertex& a, const Vertex& b, float t) {
   Vertex r;
-  r.pos = math::Lerp(a.pos, b.pos, t);
-  r.uv = math::Lerp(a.uv, b.uv, t);
+  r.pos = glm::mix(a.pos, b.pos, t);
+  r.uv = glm::mix(a.uv, b.uv, t);
   r.color = Lerp(a.color, b.color, t);
   return r;
 }

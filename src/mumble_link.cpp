@@ -33,7 +33,6 @@ import taco.trail_logger;
 import time;
 import whiteboard;
 
-using math::Matrix4x4;
 using math::Rect;
 using math::Vector2;
 using math::Vector3;
@@ -203,31 +202,32 @@ bool MumbleLink::Update() {
 
   interpolation_ = inter;
 
-  char_position_ = math::Lerp(Vector3(prev_data_.f_avatar_position),
-                              Vector3(last_data_.f_avatar_position), inter);
-  char_eye_ = math::Lerp(Vector3(prev_data_.f_avatar_top),
-                         Vector3(last_data_.f_avatar_top), 1);
-  cam_position_ = math::Lerp(Vector3(prev_data_.f_camera_position),
-                             Vector3(last_data_.f_camera_position), 1);
-  cam_up_ = math::Lerp(Vector3(prev_data_.f_camera_top),
-                       Vector3(last_data_.f_camera_top), 1);
-  cam_dir_ = math::Lerp(Vector3(prev_data_.f_camera_front),
-                        Vector3(last_data_.f_camera_front), inter);
+  char_position_ = glm::mix(glm::make_vec3(prev_data_.f_avatar_position),
+                            glm::make_vec3(last_data_.f_avatar_position),
+                            inter);
+  char_eye_ = glm::mix(glm::make_vec3(prev_data_.f_avatar_top),
+                       glm::make_vec3(last_data_.f_avatar_top), 1.0f);
+  cam_position_ = glm::mix(glm::make_vec3(prev_data_.f_camera_position),
+                           glm::make_vec3(last_data_.f_camera_position), 1.0f);
+  cam_up_ = glm::mix(glm::make_vec3(prev_data_.f_camera_top),
+                     glm::make_vec3(last_data_.f_camera_top), 1.0f);
+  cam_dir_ = glm::mix(glm::make_vec3(prev_data_.f_camera_front),
+                      glm::make_vec3(last_data_.f_camera_front), inter);
 
-  char_pos_changed_ = Vector3(prev_data_.f_avatar_position) !=
-                      Vector3(last_data_.f_avatar_position);
-  char_eye_changed_ =
-      Vector3(prev_data_.f_avatar_top) != Vector3(last_data_.f_avatar_top);
-  cam_pos_changed_ = Vector3(prev_data_.f_camera_position) !=
-                     Vector3(last_data_.f_camera_position);
-  cam_dir_changed_ =
-      Vector3(prev_data_.f_camera_front) != Vector3(last_data_.f_camera_front);
-  cam_up_changed_ =
-      Vector3(prev_data_.f_camera_top) != Vector3(last_data_.f_camera_top);
+  char_pos_changed_ = glm::make_vec3(prev_data_.f_avatar_position) !=
+                      glm::make_vec3(last_data_.f_avatar_position);
+  char_eye_changed_ = glm::make_vec3(prev_data_.f_avatar_top) !=
+                      glm::make_vec3(last_data_.f_avatar_top);
+  cam_pos_changed_ = glm::make_vec3(prev_data_.f_camera_position) !=
+                     glm::make_vec3(last_data_.f_camera_position);
+  cam_dir_changed_ = glm::make_vec3(prev_data_.f_camera_front) !=
+                     glm::make_vec3(last_data_.f_camera_front);
+  cam_up_changed_ = glm::make_vec3(prev_data_.f_camera_top) !=
+                    glm::make_vec3(last_data_.f_camera_top);
 
-  if ((Vector3(last_data_.f_avatar_position) -
-       Vector3(prev_data_.f_avatar_position))
-          .Length() > GameToWorldCoords(2000)) {
+  if (glm::length(glm::make_vec3(last_data_.f_avatar_position) -
+                  glm::make_vec3(prev_data_.f_avatar_position)) >
+      GameToWorldCoords(2000)) {
     FindClosestRouteMarkers(true);
   }
 
@@ -255,7 +255,7 @@ bool MumbleLink::Update() {
     }
   }
 
-  GlobalDoTrailLogging(map_id_, Vector3(last_data_.f_avatar_position));
+  GlobalDoTrailLogging(map_id_, glm::make_vec3(last_data_.f_avatar_position));
 
   int32_t old_ui_size = ui_size_;
 
@@ -370,22 +370,22 @@ bool MumbleLink::Update() {
     }
   }
 
-  Matrix4x4 cam;
-  cam.SetLookAtLH(cam_position_, cam_position_ + cam_dir_, Vector3(0, 1, 0));
+  glm::mat4 cam = glm::lookAtLH(cam_position_, cam_position_ + cam_dir_,
+                                glm::vec3(0.0f, 1.0f, 0.0f));
 
-  Matrix4x4 cami = cam.Inverted();
+  glm::mat4 cami = glm::inverse(cam);
 
   for (int x = 0; x < kAvgCamCounter - 1; x++) {
     cam_char_dist_[x] = cam_char_dist_[x + 1];
   }
-  cam_char_dist_[kAvgCamCounter - 1] = char_position_ * cam;
+  cam_char_dist_[kAvgCamCounter - 1] = cam * Vector4(char_position_, 1.0f);
 
   Vector4 avg_cam_char_dist(0, 0, 0, 0);
 
   for (const auto& x : cam_char_dist_) avg_cam_char_dist += x;
 
   avg_cam_char_dist /= static_cast<float>(kAvgCamCounter);
-  averaged_char_position_ = avg_cam_char_dist * cami;
+  averaged_char_position_ = cami * avg_cam_char_dist;
   averaged_char_position_ /= averaged_char_position_.w;
 
   if (!GetConfigValue("SmoothCharacterPos")) {
@@ -421,33 +421,37 @@ bool MumbleLink::IsValid() {
   return lm_ != nullptr && last_gw2_process_id != 0;
 }
 
-Matrix4x4 CompassData::BuildTransformationMatrix(const Rect& mini_rect,
+glm::mat4 CompassData::BuildTransformationMatrix(const Rect& mini_rect,
                                                  bool ignore_rotation) {
-  Matrix4x4 mini_map_trafo(1 / 0.0254f, 0, 0, 0, 0, 0, 0, 0, 0, 1 / 0.0254f, 0,
-                           0, 0, 0, 0, 1);
-
   Vector2 map_offset =
       Vector2(WorldToGameCoords(mumble_link.GetCharPosition().x),
               WorldToGameCoords(mumble_link.GetCharPosition().z));
 
   float rotation = ignore_rotation ? 0 : compass_rotation;
 
-  mini_map_trafo *=
-      Matrix4x4::Translation(Vector3(-map_offset.x, -map_offset.y, 0.0));
-  mini_map_trafo *= Matrix4x4::Scaling(Vector3(1, -1, 1));
-  mini_map_trafo *= Matrix4x4::Rotation(Vector3(0, 0, 1), rotation);
-  mini_map_trafo *= Matrix4x4::Scaling(Vector3(1, 1, 1) / 24.0f);
+  Vector2 offset = -math::Rotate2D(
+      (Vector2(map_center_x, map_center_y) - Vector2(player_x, player_y)) *
+          GetWindowTooSmallScale(),
+      Vector2(0, 0), rotation);
 
-  Vector2 offset =
-      -((Vector2(map_center_x, map_center_y) - Vector2(player_x, player_y)) *
-        GetWindowTooSmallScale())
-           .Rotated(Vector2(0, 0), rotation);
-  mini_map_trafo *= Matrix4x4::Translation(Vector3(offset.x, offset.y, 0.0));
-  mini_map_trafo *=
-      Matrix4x4::Scaling(Vector3(1, 1, 1) / map_scale * GetUIScale());
-  mini_map_trafo *= Matrix4x4::Translation(
-      Vector3(static_cast<float>(mini_rect.Center().x),
-              static_cast<float>(mini_rect.Center().y), 0.0));
+  glm::mat4 mini_map_trafo(1.0f);
+  mini_map_trafo = glm::translate(
+      mini_map_trafo, glm::vec3(static_cast<float>(mini_rect.Center().x),
+                                static_cast<float>(mini_rect.Center().y), 0.0f));
+  mini_map_trafo =
+      glm::scale(mini_map_trafo, glm::vec3(1.0f) / map_scale * GetUIScale());
+  mini_map_trafo =
+      glm::translate(mini_map_trafo, glm::vec3(offset.x, offset.y, 0.0f));
+  mini_map_trafo = glm::scale(mini_map_trafo, glm::vec3(1.0f / 24.0f));
+  mini_map_trafo =
+      glm::rotate(mini_map_trafo, rotation, glm::vec3(0.0f, 0.0f, 1.0f));
+  mini_map_trafo = glm::scale(mini_map_trafo, glm::vec3(1.0f, -1.0f, 1.0f));
+  mini_map_trafo = glm::translate(
+      mini_map_trafo, glm::vec3(-map_offset.x, -map_offset.y, 0.0f));
+  mini_map_trafo *= glm::mat4(1 / 0.0254f, 0, 0, 0,  //
+                              0, 0, 0, 0,            //
+                              0, 1 / 0.0254f, 0, 0,  //
+                              0, 0, 0, 1);
 
   return mini_map_trafo;
 }

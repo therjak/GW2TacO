@@ -14,7 +14,6 @@ import taco.overlay_config;
 import whiteboard;
 import xml;
 
-using math::Matrix4x4;
 using math::PI;
 using math::Point;
 using math::Rect;
@@ -31,12 +30,11 @@ void GW2RangeDisplay::DrawRangeCircle(gui::DrawAPI* api, float range,
 
   Rect draw_rect = GetClientRect();
 
-  Matrix4x4 cam;
-  cam.SetLookAtLH(mumble_link.GetCamPosition(),
-                  mumble_link.GetCamPosition() + mumble_link.GetCamDir(),
-                  Vector3(0, 1, 0));
-  Matrix4x4 persp;
-  persp.SetPerspectiveFovLH(
+  glm::mat4 cam = glm::lookAtLH(
+      mumble_link.GetCamPosition(),
+      mumble_link.GetCamPosition() + mumble_link.GetCamDir(),
+      glm::vec3(0.0f, 1.0f, 0.0f));
+  glm::mat4 persp = glm::perspectiveLH_ZO(
       mumble_link.GetFov(),
       draw_rect.Width() / static_cast<float>(draw_rect.Height()), 0.01f,
       1000.0f);
@@ -51,21 +49,20 @@ void GW2RangeDisplay::DrawRangeCircle(gui::DrawAPI* api, float range,
   Vector4 cam_space_char = char_pos;
   Vector4 cam_space_eye = char_pos + Vector4(0, 3, 0, 0);
 
-  Vector4 screen_space_char = (cam_space_char * cam) * persp;
+  Vector4 screen_space_char = persp * (cam * cam_space_char);
   screen_space_char /= screen_space_char.w;
-  Vector4 screen_space_eye = (cam_space_eye * cam) * persp;
+  Vector4 screen_space_eye = persp * (cam * cam_space_eye);
   screen_space_eye /= screen_space_eye.w;
 
   auto pos = (Vector3(acp) - mumble_link.GetCamPosition());
   pos.y = 0;
-  bool zoomed_in = pos.Length() < 0.13;
+  bool zoomed_in = glm::length(pos) < 0.13;
 
   Vector4 cam_pos =
       Vector4(mumble_link.GetCamPosition().x, mumble_link.GetCamPosition().y,
               mumble_link.GetCamPosition().z, 1.0f);
-  Vector2 cam_dir =
-      Vector2(cam_space_char.x - cam_pos.x, cam_space_char.z - cam_pos.z)
-          .Normalized();
+  Vector2 cam_dir = glm::normalize(
+      Vector2(cam_space_char.x - cam_pos.x, cam_space_char.z - cam_pos.z));
 
   Vector3 to_char(char_pos - cam_pos);
 
@@ -82,19 +79,19 @@ void GW2RangeDisplay::DrawRangeCircle(gui::DrawAPI* api, float range,
     Vector3 to_point(p1 - cam_pos);
 
     if (!zoomed_in) {
-      a1 = 1 -
-           std::pow(std::max(0.f, cam_dir * Vector2(p1.x, p1.z).Normalized()),
-                    10.0f);
-      a2 = 1 -
-           std::pow(std::max(0.f, cam_dir * Vector2(p2.x, p2.z).Normalized()),
-                    10.0f);
+      a1 = 1 - std::pow(std::max(0.f, glm::dot(cam_dir, glm::normalize(
+                                                            Vector2(p1.x, p1.z)))),
+                        10.0f);
+      a2 = 1 - std::pow(std::max(0.f, glm::dot(cam_dir, glm::normalize(
+                                                            Vector2(p2.x, p2.z)))),
+                        10.0f);
     }
 
     p1 = p1 + char_pos;
     p2 = p2 + char_pos;
 
-    p1 = p1 * cam;
-    p2 = p2 * cam;
+    p1 = cam * p1;
+    p2 = cam * p2;
 
     p1 /= p1.w;
     p2 /= p2.w;
@@ -104,8 +101,8 @@ void GW2RangeDisplay::DrawRangeCircle(gui::DrawAPI* api, float range,
     p1.z = std::max(0.01f, p1.z);
     p2.z = std::max(0.01f, p2.z);
 
-    p1 = p1 * persp;
-    p2 = p2 * persp;
+    p1 = persp * p1;
+    p2 = persp * p2;
     p1 /= p1.w;
     p2 /= p2.w;
 
@@ -123,8 +120,8 @@ void GW2RangeDisplay::DrawRangeCircle(gui::DrawAPI* api, float range,
                                 10.0f));
     }
 
-    p1 = p1 * 0.5 + Vector4(0.5, 0.5, 0.5, 0.0);
-    p2 = p2 * 0.5 + Vector4(0.5, 0.5, 0.5, 0.0);
+    p1 = p1 * 0.5f + Vector4(0.5f, 0.5f, 0.5f, 0.0f);
+    p2 = p2 * 0.5f + Vector4(0.5f, 0.5f, 0.5f, 0.0f);
 
     Point pa = Point(static_cast<int>(p1.x * draw_rect.Width()),
                      static_cast<int>((1 - p1.y) * draw_rect.Height()));

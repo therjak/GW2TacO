@@ -45,7 +45,6 @@ import time;
 import whiteboard;
 import xml;
 
-using math::Matrix4x4;
 using math::Plane;
 using math::Point;
 using math::Rect;
@@ -78,7 +77,7 @@ void FindClosestRouteMarkers(bool force) {
     if (!force && r.activeItem != -1) continue;
 
     if (r.map_id == mumble_link.GetMapID() && r.hasResetPos &&
-        (r.resetPos - mumble_link.GetCharPosition()).Length() < r.resetRad) {
+        glm::length(r.resetPos - mumble_link.GetCharPosition()) < r.resetRad) {
       r.activeItem = 0;
     }
 
@@ -92,7 +91,7 @@ void FindClosestRouteMarkers(bool force) {
         const POI& p = fpoi->second;
         if (!(p.map_id == mumble_link.GetMapID())) continue;
 
-        float dist = (p.position - mumble_link.GetCharPosition()).Length();
+        float dist = glm::length(p.position - mumble_link.GetCharPosition());
         if (dist < closestdist) {
           closestdist = dist;
           closest = y;
@@ -264,7 +263,7 @@ uint32_t DictionaryHash(const POIActivationDataKey& i) {
 }
 
 float distPointPlane(Vector3 vPoint, Plane plane) {
-  return vPoint * plane.Normal + plane.D;
+  return glm::dot(vPoint, plane.Normal) + plane.D;
 }
 
 float distRayPlane(Vector3 vRayOrigin, Vector3 vnRayVector,
@@ -272,10 +271,10 @@ float distRayPlane(Vector3 vRayOrigin, Vector3 vnRayVector,
   float cosAlpha = NAN;
   float deltaD = NAN;
 
-  cosAlpha = vnRayVector * vnPlaneNormal;
+  cosAlpha = glm::dot(vnRayVector, vnPlaneNormal);
   // parallel to the plane (alpha=90)
   if (cosAlpha == 0) return -1.0f;
-  deltaD = planeD - vRayOrigin * vnPlaneNormal;
+  deltaD = planeD - glm::dot(vRayOrigin, vnPlaneNormal);
 
   return (deltaD / cosAlpha);
 }
@@ -291,23 +290,23 @@ bool testfrustum(Vector3 c, Plane planes[4], int skip) {
 Vector3 GW2TacticalDisplay::ProjectTacticalPos(Vector3 pos, float fov,
                                                float asp) {
   Vector3 p = pos;
-  float length = p.Length();
+  float length = glm::length(p);
 
   float yfov = fov / 2.0f;
 
   Vector3 fln, frn, fun, fdn;
-  Matrix4x4 rotm;
+  glm::mat4 rotm(1.0f);
 
   float xfov = std::atan(asp * std::tan(yfov));
 
-  rotm = Matrix4x4::Rotation(Vector3(0, 1, 0), -xfov);
-  fln = Vector3(Vector3(-1, 0, 0) * rotm);
-  rotm = Matrix4x4::Rotation(Vector3(0, 1, 0), xfov);
-  frn = Vector3(Vector3(1, 0, 0) * rotm);
-  rotm = Matrix4x4::Rotation(Vector3(1, 0, 0), -yfov);
-  fun = Vector3(Vector3(0, 1, 0) * rotm);
-  rotm = Matrix4x4::Rotation(Vector3(1, 0, 0), yfov);
-  fdn = Vector3(Vector3(0, -1, 0) * rotm);
+  rotm = glm::rotate(glm::mat4(1.0f), -xfov, glm::vec3(0, 1, 0));
+  fln = Vector3(rotm * Vector4(-1, 0, 0, 0));
+  rotm = glm::rotate(glm::mat4(1.0f), xfov, glm::vec3(0, 1, 0));
+  frn = Vector3(rotm * Vector4(1, 0, 0, 0));
+  rotm = glm::rotate(glm::mat4(1.0f), -yfov, glm::vec3(1, 0, 0));
+  fun = Vector3(rotm * Vector4(0, 1, 0, 0));
+  rotm = glm::rotate(glm::mat4(1.0f), yfov, glm::vec3(1, 0, 0));
+  fdn = Vector3(rotm * Vector4(0, -1, 0, 0));
 
   Plane fplanes[4];
   fplanes[0] = Plane(Vector3(0, 0, 0), fln);
@@ -320,7 +319,7 @@ Vector3 GW2TacticalDisplay::ProjectTacticalPos(Vector3 pos, float fov,
     Vector3 res[4];
     float di[4];
 
-    Vector3 vn = (p - Vector3(0, 0, 1)).Normalized();
+    Vector3 vn = glm::normalize(p - Vector3(0, 0, 1));
     di[0] = distRayPlane(p, vn, fln, 0);
     di[1] = distRayPlane(p, vn, frn, 0);
     di[2] = distRayPlane(p, vn, fun, 0);
@@ -332,7 +331,7 @@ Vector3 GW2TacticalDisplay::ProjectTacticalPos(Vector3 pos, float fov,
       res[x] = o + vn * di[x];
       ok[x] = testfrustum(res[x], fplanes, x);
       if (ok[x]) {
-        di[x] = (o - res[x]).Length();
+        di[x] = glm::length(o - res[x]);
         m = di[x];
         p = res[x];
       }
@@ -346,7 +345,7 @@ Vector3 GW2TacticalDisplay::ProjectTacticalPos(Vector3 pos, float fov,
     }
   }
 
-  return p.Normalized() * length;
+  return glm::normalize(p) * length;
 }
 
 float GetMapFade() {
@@ -416,14 +415,13 @@ void GW2TacticalDisplay::InsertPOI(POI* poi) {
   }
 
   poi->cameraSpacePosition =
-      Vector4(poi->position.x, poi->position.y + poi->type_data_.height_,
-              poi->position.z, 1.0f) *
-      cam;
+      cam * Vector4(poi->position.x, poi->position.y + poi->type_data_.height_,
+                    poi->position.z, 1.0f);
 
   minimapPOIs.push_back(poi);
 
   if (poi->type_data_.fade_far_ >= 0 && poi->type_data_.fade_near_ >= 0) {
-    float dist = WorldToGameCoords(poi->cameraSpacePosition.Length());
+    float dist = WorldToGameCoords(glm::length(poi->cameraSpacePosition));
     if (dist > poi->type_data_.fade_far_) return;
   }
 
@@ -461,7 +459,7 @@ void GW2TacticalDisplay::DrawPOI(gui::DrawAPI* API, const tm& ptm,
       }
     }
 
-    float dist = (poi->position - mumble_link.GetCharPosition()).Length();
+    float dist = glm::length(poi->position - mumble_link.GetCharPosition());
 
     if (!drawCountdown &&
         (poi->type_data_.bits_.auto_trigger_ ||
@@ -489,14 +487,14 @@ void GW2TacticalDisplay::DrawPOI(gui::DrawAPI* API, const tm& ptm,
   }
 
   if (!poi->type_data_.info_.empty()) {
-    if ((poi->position - mumble_link.GetCharPosition()).Length() <=
+    if (glm::length(poi->position - mumble_link.GetCharPosition()) <=
         poi->type_data_.info_range_) {
       *info_text += std::string(poi->type_data_.info_) + "\n";
     }
   }
 
   if (poi->routeMember &&
-      ((poi->position - mumble_link.GetCharPosition()).Length() <=
+      (glm::length(poi->position - mumble_link.GetCharPosition()) <=
        poi->type_data_.trigger_range_)) {
     for (auto& r : Routes) {
       if (r.activeItem < 0) {
@@ -545,7 +543,7 @@ void GW2TacticalDisplay::DrawPOI(gui::DrawAPI* API, const tm& ptm,
 
   if (!TacticalIconsOnEdge && camspace.z <= 0) return;
 
-  float dist = WorldToGameCoords(camspace.Length());
+  float dist = WorldToGameCoords(glm::length(camspace));
   if (poi->type_data_.fade_near_ >= 0 && poi->type_data_.fade_far_ >= 0) {
     float fadeAlpha = 1;
 
@@ -559,13 +557,13 @@ void GW2TacticalDisplay::DrawPOI(gui::DrawAPI* API, const tm& ptm,
     Alpha *= fadeAlpha;
   }
 
-  camspace = camspace * persp;
+  camspace = persp * camspace;
   camspace /= camspace.w;
 
-  screenpos = screenpos * persp;
+  screenpos = persp * screenpos;
   screenpos /= screenpos.w;
 
-  camspacex = camspacex * persp;
+  camspacex = persp * camspacex;
   camspacex /= camspacex.w;
 
   int s = static_cast<int>(std::min<float>(
@@ -575,12 +573,12 @@ void GW2TacticalDisplay::DrawPOI(gui::DrawAPI* API, const tm& ptm,
 
   if (poi->type_data_.behavior_ == POIBehavior::WvwObjective) {
     alphaMultiplier = std::max(
-        0.f, std::min(1.f, std::pow(Vector2(screenpos.x, screenpos.y).Length(),
+        0.f, std::min(1.f, std::pow(glm::length(Vector2(screenpos.x, screenpos.y)),
                                     2.f) +
                                0.3f));
   }
 
-  screenpos = screenpos * 0.5 + Vector4(0.5, 0.5, 0.5, 0.0);
+  screenpos = screenpos * 0.5f + Vector4(0.5f, 0.5f, 0.5f, 0.0f);
 
   Point p = Point(static_cast<int>(screenpos.x * drawrect.Width()),
                   static_cast<int>((1 - screenpos.y) * drawrect.Height()));
@@ -719,7 +717,7 @@ void GW2TacticalDisplay::DrawPOI(gui::DrawAPI* API, const tm& ptm,
 
     if (Alpha * alphaMultiplier > 0) {
       float charDist = WorldToGameCoords(
-          (poi->position - mumble_link.GetCharPosition()).Length());
+          glm::length(poi->position - mumble_link.GetCharPosition()));
 
       std::string txt;
 
@@ -834,10 +832,11 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
 
   drawrect = GetClientRect();
 
-  cam.SetLookAtLH(mumble_link.GetCamPosition(),
-                  mumble_link.GetCamPosition() + mumble_link.GetCamDir(),
-                  Vector3(0, 1, 0));
-  persp.SetPerspectiveFovLH(
+  cam = glm::lookAtLH(
+      mumble_link.GetCamPosition(),
+      mumble_link.GetCamPosition() + mumble_link.GetCamDir(),
+      glm::vec3(0.0f, 1.0f, 0.0f));
+  persp = glm::perspectiveLH_ZO(
       mumble_link.GetFov(),
       drawrect.Width() / static_cast<float>(drawrect.Height()), 0.01f, 1000.0f);
 
@@ -894,7 +893,7 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
 
   for (auto& r : Routes) {
     if (r.hasResetPos && r.map_id == mumble_link.GetMapID() &&
-        (r.resetPos - mumble_link.GetCharPosition()).Length() < r.resetRad) {
+        glm::length(r.resetPos - mumble_link.GetCharPosition()) < r.resetRad) {
       r.activeItem = 0;
     }
   }
@@ -942,7 +941,7 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
   }
 
   if (mapFade > 0 && showMinimapMarkers > 0) {
-    Matrix4x4 miniMapTrafo =
+    glm::mat4 miniMapTrafo =
         mumble_link.mini_map.BuildTransformationMatrix(miniRect, false);
     for (const auto& mmp : minimapPOIs) {
       if (!mmp->type_data_.bits_.mini_map_visible_ && showMinimapMarkers != 2) {
@@ -952,7 +951,7 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
         continue;
       }
 
-      Vector3 poiPos(mmp->position * miniMapTrafo);
+      Vector3 poiPos(miniMapTrafo * Vector4(mmp->position, 1.0f));
       if (!mmp->icon) {
         mmp->icon =
             GetMapIcon(GetApplication(), mmp->icon_file_, mmp->zip_file_,
@@ -965,7 +964,7 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
 
   if (mumble_link.GetIsMapOpen() && mapFade < 1.0 && showBigmapMarkers > 0) {
     miniRect = GetClientRect();
-    Matrix4x4 miniMapTrafo =
+    glm::mat4 miniMapTrafo =
         mumble_link.big_map.BuildTransformationMatrix(miniRect, true);
     for (const auto& mmp : minimapPOIs) {
       if (!mmp->type_data_.bits_.big_map_visible_ && showBigmapMarkers != 2)
@@ -974,7 +973,7 @@ void GW2TacticalDisplay::OnDraw(gui::DrawAPI* API) {
         continue;
       }
 
-      Vector3 poiPos(mmp->position * miniMapTrafo);
+      Vector3 poiPos(miniMapTrafo * Vector4(mmp->position, 1.0f));
       if (!mmp->icon) {
         mmp->icon =
             GetMapIcon(GetApplication(), mmp->icon_file_, mmp->zip_file_,
@@ -1505,7 +1504,7 @@ void AddPOI() {
       continue;
     }
     Vector3 v = poix.second.position - poi.position;
-    if (v.Length() < poix.second.type_data_.trigger_range_ &&
+    if (glm::length(v) < poix.second.type_data_.trigger_range_ &&
         cat == poix.second.category) {
       return;
     }
@@ -1535,7 +1534,7 @@ void DeletePOI() {
       continue;
     }
     Vector3 v = poix.second.position - poi_position;
-    if (v.Length() < poix.second.type_data_.trigger_range_) {
+    if (glm::length(v) < poix.second.type_data_.trigger_range_) {
       mPOIs.erase(poix.first);
       ExportPOIS();
       return;
@@ -1557,7 +1556,7 @@ void UpdatePOI() {
     if (cpoi.map_id != mumble_link.GetMapID()) continue;
 
     Vector3 v = cpoi.position - Vector3(mumble_link.GetCharPosition());
-    if (v.Length() < cpoi.type_data_.trigger_range_) {
+    if (glm::length(v) < cpoi.type_data_.trigger_range_) {
       const auto& str = cpoi.type_data_.toggle_category_;
       if (!str.empty()) {
         GW2TacticalCategory* cat = GetCategory(str);
@@ -1755,7 +1754,7 @@ bool POI::IsVisible(
     }
   }
 
-  if (routeMember && ((position - mumble_link.GetCharPosition()).Length() <=
+  if (routeMember && (glm::length(position - mumble_link.GetCharPosition()) <=
                       type_data_.trigger_range_)) {
     for (const auto& r : Routes) {
       if (r.activeItem < 0) return false;

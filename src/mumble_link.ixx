@@ -43,8 +43,8 @@ export struct CompassData {
   float map_center_x = 0;      // continentCoords
   float map_center_y = 0;      // continentCoords
   float map_scale = 0;         // not even sure TBH :-P
-  math::Matrix4x4 BuildTransformationMatrix(const math::Rect& mini_rect,
-                                            bool ignore_rotation);
+  glm::mat4 BuildTransformationMatrix(const math::Rect& mini_rect,
+                                      bool ignore_rotation);
 };
 
 export struct LinkedMem {

@@ -56,7 +56,7 @@ void GW2MarkerEditor::OnDraw(gui::DrawAPI* api) {
     if (cpoi.External) continue;
 
     Vector3 v = cpoi.position - Vector3(mumble_link.GetCharPosition());
-    if (v.Length() < cpoi.type_data_.trigger_range_) {
+    if (glm::length(v) < cpoi.type_data_.trigger_range_) {
       if (auto_hide) {
         if (hidden_) {
           for (uint32_t z = 0; z < NumChildren(); z++) GetChild(z)->Hide(false);

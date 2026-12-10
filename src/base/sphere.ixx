@@ -18,7 +18,7 @@ class Sphere {
     return std::abs(p.Distance(Position)) < Radius;
   }
   [[nodiscard]] bool Contains(const Vector3& p) const {
-    return (Position - p).Length() < Radius;
+    return glm::length(Position - p) < Radius;
   }
 
   float Radius = 0;

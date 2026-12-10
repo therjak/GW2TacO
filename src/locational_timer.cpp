@@ -51,7 +51,7 @@ void LocationalTimer::Update() {
       is_running_ = false;
     if (!exit_sphere_.Contains(mumble_link.GetCharPosition()))
       is_running_ = false;
-    if ((reset_point_ - mumble_link.GetCharPosition()).Length() < 0.1) {
+    if (glm::length(reset_point_ - mumble_link.GetCharPosition()) < 0.1) {
       is_running_ = false;
     }
   }
@@ -126,8 +126,8 @@ void TimerDisplay::OnDraw(gui::DrawAPI* api) {
   gui::Font* f = GetFont(GetState());
 
   int32_t ypos = static_cast<int32_t>(
-      math::Lerp(static_cast<float>(GetClientRect().y1),
-                 static_cast<float>(GetClientRect().y2), 0.25f));
+      glm::mix(static_cast<float>(GetClientRect().y1),
+               static_cast<float>(GetClientRect().y2), 0.25f));
 
   for (auto& t : LocationalTimers) {
     t.Update();
