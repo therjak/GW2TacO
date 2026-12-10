@@ -1,7 +1,5 @@
 module;
 #include <windows.h>
-// windows header are stupid
-#include <shellapi.h>  // TODO: open web page
 
 #include <algorithm>
 #include <chrono>
@@ -758,9 +756,7 @@ bool GW2TacO::MessageProc(const gui::Message& message) {
         return true;
       }
       if (b->GetID() == "GoToWebsite") {
-        ShellExecute(App->GetHandle(), "open",
-                     "https://github.com/therjak/GW2TacO/", nullptr, nullptr,
-                     SW_SHOW);
+        App->OpenUrl("https://github.com/therjak/GW2TacO/");
         return true;
       }
     } break;

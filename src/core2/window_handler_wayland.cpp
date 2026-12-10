@@ -3,6 +3,7 @@
 #include <linux/input-event-codes.h>
 #include <poll.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -241,7 +242,6 @@ bool WindowHandlerWayland::Initialize(const WindowParameters& window_params) {
     Log_Err("[wayland] Failed to create Wayland surface");
     return false;
   }
-  window_handle_ = reinterpret_cast<HWND>(surface_);
 
   layer_surface_ = zwlr_layer_shell_v1_get_layer_surface(
       layer_shell_, surface_, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
@@ -428,9 +428,7 @@ void WindowHandlerWayland::ToggleFullScreen() {
   // Layer surface on OVERLAY layer is always fullscreen overlay
 }
 
-HWND WindowHandlerWayland::GetHandle() {
-  return reinterpret_cast<HWND>(surface_);
-}
+void* WindowHandlerWayland::GetNativeHandle() { return surface_; }
 
 void WindowHandlerWayland::HandleResize() {
   if (device_) {
@@ -731,8 +729,6 @@ void WindowHandlerWayland::PointerHandleEnter(void* data,
   self->cursor_applied_ = false;
   const int32_t x = wl_fixed_to_int(sx);
   const int32_t y = wl_fixed_to_int(sy);
-  g_cursor_pos.x = x;
-  g_cursor_pos.y = y;
   self->mouse_pos_ = Point(x, y);
   self->UpdateCursor();
   self->WindowProc(WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
@@ -744,6 +740,7 @@ void WindowHandlerWayland::PointerHandleLeave(void* data,
                                               wl_surface* /*surface*/) {
   auto* self = static_cast<WindowHandlerWayland*>(data);
   self->pointer_has_focus_ = false;
+  self->right_button_down_ = false;
   self->cursor_applied_ = false;
 }
 
@@ -754,8 +751,6 @@ void WindowHandlerWayland::PointerHandleMotion(void* data,
   auto* self = static_cast<WindowHandlerWayland*>(data);
   const int32_t x = wl_fixed_to_int(sx);
   const int32_t y = wl_fixed_to_int(sy);
-  g_cursor_pos.x = x;
-  g_cursor_pos.y = y;
   self->mouse_pos_ = Point(x, y);
   self->WindowProc(WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
 }
@@ -778,9 +773,11 @@ void WindowHandlerWayland::PointerHandleButton(
     }
   } else if (button == BTN_RIGHT) {
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+      self->right_button_down_ = true;
       self->right_down_pos_ = self->mouse_pos_;
       self->WindowProc(WM_RBUTTONDOWN, 0, MAKELPARAM(x, y));
     } else {
+      self->right_button_down_ = false;
       self->WindowProc(WM_RBUTTONUP, 0, MAKELPARAM(x, y));
     }
   } else if (button == BTN_MIDDLE) {
@@ -1020,5 +1017,23 @@ void WindowHandlerWayland::DataSourceHandleDndFinished(
 void WindowHandlerWayland::DataSourceHandleAction(void* /*data*/,
                                                   wl_data_source* /*source*/,
                                                   uint32_t /*dnd_action*/) {}
+
+void WindowHandlerWayland::OpenUrl(std::string_view url) {
+  std::string url_str(url);
+  pid_t pid = fork();
+  if (pid == 0) {
+    pid_t grandchild = fork();
+    if (grandchild == 0) {
+      execlp("xdg-open", "xdg-open", url_str.c_str(), nullptr);
+      _exit(1);
+    }
+    _exit(grandchild < 0 ? 1 : 0);
+  } else if (pid > 0) {
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+    }
+  } else {
+    Log_Warn("[wayland] Failed to fork for OpenUrl: {}", std::strerror(errno));
+  }
+}
 
 }  // namespace renderer

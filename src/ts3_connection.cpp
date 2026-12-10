@@ -1,11 +1,15 @@
 module;
-#include <windows.h>
 
+#include <chrono>
 #include <cstdio>
 #include <format>
+#include <mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "src/base/logger.h"
@@ -20,14 +24,22 @@ import time;
 
 TS3Connection::TS3Connection() { InitWinsock(); }
 
-TS3Connection::~TS3Connection() { DeinitWinsock(); }
+TS3Connection::~TS3Connection() {
+  if (worker_.joinable()) {
+    worker_.request_stop();
+    cv_.notify_all();
+    worker_.join();
+  }
+  DeinitWinsock();
+}
 
 bool TS3Connection::TryConnect() {
   if (connection_.IsConnected()) {
     return true;
   }
 
-  handlers_.clear();
+  worker_handlers_.clear();
+  worker_authenticated_ = false;
 
   bool connected = connection_.Connect("localhost", 25639);
   if (!connected) {
@@ -44,7 +56,7 @@ bool TS3Connection::TryConnect() {
 }
 
 void TS3Connection::TryValidateClientID() {
-  for (const auto& handler : handlers_) {
+  for (const auto& handler : worker_handlers_) {
     if (handler.second.connected && handler.second.client_id_invalid) {
       current_handler_id_ = handler.second.id;
       CommandResponse use =
@@ -53,26 +65,26 @@ void TS3Connection::TryValidateClientID() {
         continue;
       }
       CommandResponse whoami = SendCommand("whoami");
-      handlers_[current_handler_id_].connected = whoami.error_code != 1794;
+      worker_handlers_[current_handler_id_].connected = whoami.error_code != 1794;
 
       if (whoami.error_code == 512) {
-        handlers_[current_handler_id_].client_id_invalid = true;
+        worker_handlers_[current_handler_id_].client_id_invalid = true;
       }
 
       if (!whoami.error_code) {
-        handlers_[current_handler_id_].client_id_invalid = false;
+        worker_handlers_[current_handler_id_].client_id_invalid = false;
         current_handler_id_ = current_handler_id_;
         int32_t clid = 0, cid = 0;
         std::sscanf(whoami.lines[0].c_str(), "clid=%d cid=%d", &clid, &cid);
-        handlers_[current_handler_id_].clients[clid].client_id = clid;
-        handlers_[current_handler_id_].clients[clid].channel_id = cid;
-        handlers_[current_handler_id_].my_client_id = clid;
+        worker_handlers_[current_handler_id_].clients[clid].client_id = clid;
+        worker_handlers_[current_handler_id_].clients[clid].channel_id = cid;
+        worker_handlers_[current_handler_id_].my_client_id = clid;
 
         CommandResponse server_name =
             SendCommand("servervariable virtualserver_name");
         if (!server_name.error_code) {
           if (server_name.lines[0].find("virtualserver_name=") == 0) {
-            handlers_[current_handler_id_].name =
+            worker_handlers_[current_handler_id_].name =
                 Unescape(server_name.lines[0].substr(19));
           }
         }
@@ -92,28 +104,55 @@ void TS3Connection::TryValidateClientID() {
 }
 
 void TS3Connection::Tick() {
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    api_key_ = HasConfigString("TS3APIKey") ? GetConfigString("TS3APIKey") : "";
+    if (snapshot_dirty_) {
+      handlers_ = std::move(pending_handlers_);
+      authenticated_ = pending_authenticated_;
+      snapshot_dirty_ = false;
+    }
+  }
+
+  if (!worker_.joinable()) {
+    worker_ = std::jthread(
+        [this](std::stop_token st) { WorkerLoop(std::move(st)); });
+  }
+}
+
+void TS3Connection::WorkerLoop(std::stop_token stop_token) {
+  std::mutex cv_mutex;
+  std::unique_lock<std::mutex> cv_lock(cv_mutex);
+
+  while (!stop_token.stop_requested()) {
+    PollOnce();
+    PublishSnapshot();
+
+    const auto wait_duration = connection_.IsConnected()
+                                   ? std::chrono::milliseconds(50)
+                                   : std::chrono::milliseconds(1000);
+    cv_.wait_for(cv_lock, stop_token, wait_duration,
+                 [&stop_token] { return stop_token.stop_requested(); });
+  }
+}
+
+void TS3Connection::PollOnce() {
   if (!connection_.IsConnected()) {
-    if (GetTime() - last_ping_time_ > 1000) {
-      if (FindWindow(nullptr, "TeamSpeak 3")) {
-        if (!TryConnect()) {
-          return;
-        }
-      } else {
-        last_ping_time_ = GetTime();
-        return;
-      }
+    if (!TryConnect()) {
+      last_ping_time_ = GetTime();
+      return;
     }
   } else {
     TryValidateClientID();
   }
 
-  if (!authenticated_) {
+  if (!worker_authenticated_) {
     if (GetTime() - last_ping_time_ > 1000) {
       InitConnection();
       last_ping_time_ = GetTime();
     }
 
-    if (!authenticated_) {
+    if (!worker_authenticated_) {
       return;
     }
   }
@@ -126,19 +165,31 @@ void TS3Connection::Tick() {
   }
 }
 
+void TS3Connection::PublishSnapshot() {
+  connected_.store(connection_.IsConnected(), std::memory_order_relaxed);
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  pending_handlers_ = worker_handlers_;
+  pending_authenticated_ = worker_authenticated_;
+  snapshot_dirty_ = true;
+}
+
 void TS3Connection::InitConnection() {
-  if (HasConfigString("TS3APIKey")) {
-    std::string api_key = GetConfigString("TS3APIKey");
+  std::string api_key;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    api_key = api_key_;
+  }
+  if (!api_key.empty()) {
     auto response =
         SendCommand("auth apikey=" + api_key);  // 3P9O-GWJ8-1TKI-OY1F-AX0T-BPQK
     if (response.error_code) {
-      authenticated_ = false;
+      worker_authenticated_ = false;
     } else {
-      authenticated_ = true;
+      worker_authenticated_ = true;
     }
   }
 
-  if (!authenticated_) {
+  if (!worker_authenticated_) {
     return;
   }
 
@@ -154,32 +205,32 @@ void TS3Connection::InitConnection() {
       if (schandler.find("schandlerid=") == 0) {
         TS3Schandler handler;
         std::sscanf(schandler.c_str(), "schandlerid=%d", &handler.id);
-        handlers_[handler.id] = handler;
+        worker_handlers_[handler.id] = handler;
         CommandResponse use = SendCommand(std::format("use {:d}", handler.id));
         if (use.error_code) {
           continue;
         }
         CommandResponse whoami = SendCommand("whoami");
-        handlers_[handler.id].connected = whoami.error_code != 1794;
+        worker_handlers_[handler.id].connected = whoami.error_code != 1794;
 
         if (whoami.error_code == 512) {
-          handlers_[handler.id].client_id_invalid = true;
+          worker_handlers_[handler.id].client_id_invalid = true;
         }
 
         if (!whoami.error_code) {
-          handlers_[handler.id].client_id_invalid = false;
+          worker_handlers_[handler.id].client_id_invalid = false;
           current_handler_id_ = handler.id;
           int32_t clid = 0, cid = 0;
           std::sscanf(whoami.lines[0].c_str(), "clid=%d cid=%d", &clid, &cid);
-          handlers_[handler.id].clients[clid].client_id = clid;
-          handlers_[handler.id].clients[clid].channel_id = cid;
-          handlers_[handler.id].my_client_id = clid;
+          worker_handlers_[handler.id].clients[clid].client_id = clid;
+          worker_handlers_[handler.id].clients[clid].channel_id = cid;
+          worker_handlers_[handler.id].my_client_id = clid;
 
           CommandResponse server_name =
               SendCommand("servervariable virtualserver_name");
           if (!server_name.error_code) {
             if (server_name.lines[0].find("virtualserver_name=") == 0) {
-              handlers_[handler.id].name =
+              worker_handlers_[handler.id].name =
                   Unescape(server_name.lines[0].substr(19));
             }
           }
@@ -230,7 +281,7 @@ TS3Connection::CommandResponse TS3Connection::SendCommand(
       }
 
       if (response.error_code == 1796) {
-        authenticated_ = false;
+        worker_authenticated_ = false;
       }
 
       if (msg.size() >= 3) {
@@ -282,12 +333,12 @@ void TS3Connection::ProcessNotification(std::string_view s) {
     }
 
     if (client_id >= 0 && status >= 0) {
-      if (handlers_[schandler_id].clients[client_id].talk_status != status &&
+      if (worker_handlers_[schandler_id].clients[client_id].talk_status != status &&
           status > 0) {
-        handlers_[schandler_id].clients[client_id].last_talk_time = GetTime();
+        worker_handlers_[schandler_id].clients[client_id].last_talk_time = GetTime();
       }
 
-      handlers_[schandler_id].clients[client_id].talk_status = status;
+      worker_handlers_[schandler_id].clients[client_id].talk_status = status;
     }
     return;
   }
@@ -309,11 +360,11 @@ void TS3Connection::ProcessNotification(std::string_view s) {
     }
 
     if (client_id >= 0 && channel_id >= 0) {
-      handlers_[schandler_id].clients[client_id].channel_id = channel_id;
-      if (channel_id == handlers_[schandler_id]
-                            .clients[handlers_[schandler_id].my_client_id]
+      worker_handlers_[schandler_id].clients[client_id].channel_id = channel_id;
+      if (channel_id == worker_handlers_[schandler_id]
+                            .clients[worker_handlers_[schandler_id].my_client_id]
                             .channel_id) {
-        handlers_[schandler_id].clients[client_id].last_talk_time = GetTime();
+        worker_handlers_[schandler_id].clients[client_id].last_talk_time = GetTime();
       }
     }
     return;
@@ -327,19 +378,19 @@ void TS3Connection::ProcessNotification(std::string_view s) {
   if (cmd[0] == "notifyconnectstatuschange") {
     for (size_t x = 1; x < cmd.size(); x++) {
       if (cmd[x].find("status=disconnected") == 0) {
-        handlers_[schandler_id].connected = false;
-        handlers_[schandler_id].channels.clear();
-        handlers_[schandler_id].clients.clear();
+        worker_handlers_[schandler_id].connected = false;
+        worker_handlers_[schandler_id].channels.clear();
+        worker_handlers_[schandler_id].clients.clear();
       }
 
       if (cmd[x].find("status=connecting") == 0) {
-        handlers_[schandler_id].connected = false;
-        handlers_[schandler_id].channels.clear();
-        handlers_[schandler_id].clients.clear();
+        worker_handlers_[schandler_id].connected = false;
+        worker_handlers_[schandler_id].channels.clear();
+        worker_handlers_[schandler_id].clients.clear();
       }
 
       if (cmd[x].find("status=connected") == 0) {
-        handlers_[schandler_id].connected = true;
+        worker_handlers_[schandler_id].connected = true;
         CommandResponse use =
             SendCommand(std::format("use {:d}", schandler_id));
         if (!use.error_code) {
@@ -348,15 +399,15 @@ void TS3Connection::ProcessNotification(std::string_view s) {
           if (!whoami.error_code) {
             int32_t clid = 0, cid = 0;
             std::sscanf(whoami.lines[0].c_str(), "clid=%d cid=%d", &clid, &cid);
-            handlers_[schandler_id].clients[clid].client_id = clid;
-            handlers_[schandler_id].clients[clid].channel_id = cid;
-            handlers_[schandler_id].my_client_id = clid;
+            worker_handlers_[schandler_id].clients[clid].client_id = clid;
+            worker_handlers_[schandler_id].clients[clid].channel_id = cid;
+            worker_handlers_[schandler_id].my_client_id = clid;
           }
           CommandResponse server_name =
               SendCommand("servervariable virtualserver_name");
           if (!server_name.error_code) {
             if (server_name.lines[0].find("virtualserver_name=") == 0) {
-              handlers_[schandler_id].name =
+              worker_handlers_[schandler_id].name =
                   Unescape(server_name.lines[0].substr(19));
             }
           }
@@ -388,7 +439,7 @@ void TS3Connection::ProcessNotification(std::string_view s) {
       }
     }
     if (client_id >= 0) {
-      handlers_[schandler_id].clients.erase(client_id);
+      worker_handlers_[schandler_id].clients.erase(client_id);
     }
     return;
   }
@@ -417,11 +468,11 @@ void TS3Connection::ProcessNotification(std::string_view s) {
       for (size_t x = 1; x < cmd.size(); x++) {
         if (cmd[x].find("client_input_muted=") == 0) {
           std::sscanf(cmd[x].c_str(), "client_input_muted=%d",
-                      &handlers_[schandler_id].clients[client_id].input_muted);
+                      &worker_handlers_[schandler_id].clients[client_id].input_muted);
         }
         if (cmd[x].find("client_output_muted=") == 0) {
           std::sscanf(cmd[x].c_str(), "client_output_muted=%d",
-                      &handlers_[schandler_id].clients[client_id].output_muted);
+                      &worker_handlers_[schandler_id].clients[client_id].output_muted);
         }
       }
     }
@@ -486,7 +537,7 @@ void TS3Connection::ProcessChannelList(std::string_view channeldata,
         continue;
       }
     }
-    handlers_[handler].channels[channel.id] = channel;
+    worker_handlers_[handler].channels[channel.id] = channel;
   }
 }
 
@@ -527,8 +578,8 @@ void TS3Connection::ProcessClientList(std::string_view clientdata,
         continue;
       }
     }
-    handlers_[handler].clients[client.client_id] = client;
-    handlers_[handler].clients[client.client_id].last_talk_time = GetTime();
+    worker_handlers_[handler].clients[client.client_id] = client;
+    worker_handlers_[handler].clients[client.client_id].last_talk_time = GetTime();
   }
 }
 
@@ -588,4 +639,6 @@ std::string TS3Connection::Unescape(std::string_view string) {
   return result + std::string(string);
 }
 
-bool TS3Connection::IsConnected() { return connection_.IsConnected(); }
+bool TS3Connection::IsConnected() {
+  return connected_.load(std::memory_order_relaxed);
+}

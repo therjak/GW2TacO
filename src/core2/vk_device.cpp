@@ -114,7 +114,7 @@ VulkanDevice::~VulkanDevice() {
 
 void VulkanDevice::ResetPrivateResources() {}
 
-bool VulkanDevice::InitAPI(const HWND window_handle, const bool /*full_screen*/,
+bool VulkanDevice::InitAPI(void* window_handle, const bool /*full_screen*/,
                            const int32_t x_res, const int32_t y_res,
                            const int32_t /*sample_count*/,
                            const int32_t /*refresh_rate*/) {
@@ -226,7 +226,7 @@ bool VulkanDevice::InitAPI(const HWND window_handle, const bool /*full_screen*/,
 #ifdef _WIN32
   VkWin32SurfaceCreateInfoKHR surface_info{};
   surface_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-  surface_info.hwnd = window_handle;
+  surface_info.hwnd = static_cast<HWND>(window_handle);
   surface_info.hinstance = GetModuleHandle(nullptr);
   if (vkCreateWin32SurfaceKHR(instance_, &surface_info, nullptr, &surface_) !=
       VK_SUCCESS) {
@@ -519,7 +519,7 @@ bool VulkanDevice::InitAPI(const HWND window_handle, const bool /*full_screen*/,
 bool VulkanDevice::Initialize(WindowHandler* window,
                               const int32_t sample_count) {
   window_ = window;
-  return InitAPI(window_->GetHandle(),
+  return InitAPI(window_->GetNativeHandle(),
                  window_->GetInitParameters()->full_screen_, window_->GetXRes(),
                  window_->GetYRes(), sample_count, 60);
 }
@@ -1066,67 +1066,85 @@ std::unique_ptr<VertexFormat> VulkanDevice::CreateVertexFormat(
 // Shaders — source compilation
 
 std::unique_ptr<VertexShader> VulkanDevice::CreateVertexShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) return {};
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty())
+    return {};
   auto shader = std::make_unique<VkVertexShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
   if (!shader->CompileAndCreate(error)) shader.reset();
   return shader;
 }
 
 std::unique_ptr<PixelShader> VulkanDevice::CreatePixelShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) return {};
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty())
+    return {};
   auto shader = std::make_unique<VkPixelShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
   if (!shader->CompileAndCreate(error)) shader.reset();
   return shader;
 }
 
 std::unique_ptr<GeometryShader> VulkanDevice::CreateGeometryShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) return {};
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty())
+    return {};
   auto shader = std::make_unique<VkGeometryShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
   if (!shader->CompileAndCreate(error)) shader.reset();
   return shader;
 }
 
 std::unique_ptr<DomainShader> VulkanDevice::CreateDomainShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) return {};
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty())
+    return {};
   auto shader = std::make_unique<VkDomainShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
   if (!shader->CompileAndCreate(error)) shader.reset();
   return shader;
 }
 
 std::unique_ptr<HullShader> VulkanDevice::CreateHullShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) return {};
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty())
+    return {};
   auto shader = std::make_unique<VkHullShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
   if (!shader->CompileAndCreate(error)) shader.reset();
   return shader;
 }
 
 std::unique_ptr<ComputeShader> VulkanDevice::CreateComputeShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) return {};
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty())
+    return {};
   auto shader = std::make_unique<VkComputeShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
   if (!shader->CompileAndCreate(error)) shader.reset();
   return shader;
 }

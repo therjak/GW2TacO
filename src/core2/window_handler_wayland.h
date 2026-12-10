@@ -32,7 +32,7 @@ class WindowHandlerWayland : public WindowHandler {
   bool DeviceOk() override;
   void ToggleFullScreen() override;
 
-  HWND GetHandle() override;
+  void* GetNativeHandle() override;
 
   void FinalizeMouseCursor() override;
   void SetWindowTitle(std::string_view title) override;
@@ -48,6 +48,8 @@ class WindowHandlerWayland : public WindowHandler {
   void SetKeyboardInteractivity(bool interactive) override;
   bool GetClipboardText(std::string& out_text) override;
   bool SetClipboardText(std::string_view text) override;
+  bool IsRightMouseButtonDown() const override { return right_button_down_; }
+  void OpenUrl(std::string_view url) override;
 
   // Registry callbacks
   static void RegistryHandleGlobal(void* data, wl_registry* registry,
@@ -175,6 +177,7 @@ class WindowHandlerWayland : public WindowHandler {
   wl_surface* cursor_surface_ = nullptr;
   uint32_t pointer_serial_ = 0;
   bool pointer_has_focus_ = false;
+  bool right_button_down_ = false;
   MouseCursor last_applied_cursor_ = MouseCursor::kArrow;
   bool cursor_applied_ = false;
 

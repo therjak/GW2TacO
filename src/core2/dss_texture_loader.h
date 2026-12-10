@@ -17,7 +17,9 @@
 //--------------------------------------------------------------------------------------
 
 #pragma once
-#include "src/core2/core2_config.h"
+#define _WINSOCKAPI_
+#include <windows.h>
+#include <d3d11.h>
 
 bool CreateDDSTextureFromMemory(
     _In_ ID3D11Device* d3dDevice,

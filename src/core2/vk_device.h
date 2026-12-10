@@ -68,23 +68,23 @@ class VulkanDevice : public Device {
 
   // Shader creation — source compilation
   std::unique_ptr<VertexShader> CreateVertexShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) override;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) override;
   std::unique_ptr<PixelShader> CreatePixelShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) override;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) override;
   std::unique_ptr<GeometryShader> CreateGeometryShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) override;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) override;
   std::unique_ptr<DomainShader> CreateDomainShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) override;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) override;
   std::unique_ptr<HullShader> CreateHullShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) override;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) override;
   std::unique_ptr<ComputeShader> CreateComputeShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) override;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) override;
 
   // Shader creation — pre-compiled blob
   std::unique_ptr<VertexShader> CreateVertexShaderFromBlob(
@@ -158,7 +158,7 @@ class VulkanDevice : public Device {
 
  private:
   void ResetPrivateResources() override;
-  bool InitAPI(const HWND window_handle, const bool full_screen,
+  bool InitAPI(void* window_handle, const bool full_screen,
                const int32_t x_res, const int32_t y_res,
                const int32_t sample_count = 0,
                const int32_t refresh_rate = 60) override;
