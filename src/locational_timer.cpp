@@ -40,7 +40,8 @@ void LocationalTimer::Update() {
   }
 
   if (!is_running_) {
-    if (enter_sphere_.Contains(mumble_link.GetCharPosition())) {
+    if (glm::length(enter_sphere_center_ - mumble_link.GetCharPosition()) <
+        enter_sphere_radius_) {
       is_running_ = true;
       start_time_ = GetTime();
     }
@@ -49,7 +50,8 @@ void LocationalTimer::Update() {
   if (is_running_) {
     if ((GetTime() - start_time_) / 1000.0f > timer_length_)
       is_running_ = false;
-    if (!exit_sphere_.Contains(mumble_link.GetCharPosition()))
+    if (!(glm::length(exit_sphere_center_ - mumble_link.GetCharPosition()) <
+          exit_sphere_radius_))
       is_running_ = false;
     if (glm::length(reset_point_ - mumble_link.GetCharPosition()) < 0.1) {
       is_running_ = false;
@@ -67,29 +69,29 @@ void LocationalTimer::ImportData(const xml::XMLNode& node) {
   }
 
   if (node.HasAttribute("enterspherex")) {
-    node.GetAttributeAsFloat("enterspherex", &enter_sphere_.Position.x);
+    node.GetAttributeAsFloat("enterspherex", &enter_sphere_center_.x);
   }
   if (node.HasAttribute("enterspherey")) {
-    node.GetAttributeAsFloat("enterspherey", &enter_sphere_.Position.y);
+    node.GetAttributeAsFloat("enterspherey", &enter_sphere_center_.y);
   }
   if (node.HasAttribute("enterspherez")) {
-    node.GetAttributeAsFloat("enterspherez", &enter_sphere_.Position.z);
+    node.GetAttributeAsFloat("enterspherez", &enter_sphere_center_.z);
   }
   if (node.HasAttribute("entersphererad")) {
-    node.GetAttributeAsFloat("entersphererad", &enter_sphere_.Radius);
+    node.GetAttributeAsFloat("entersphererad", &enter_sphere_radius_);
   }
 
   if (node.HasAttribute("exitspherex")) {
-    node.GetAttributeAsFloat("exitspherex", &exit_sphere_.Position.x);
+    node.GetAttributeAsFloat("exitspherex", &exit_sphere_center_.x);
   }
   if (node.HasAttribute("exitspherey")) {
-    node.GetAttributeAsFloat("exitspherey", &exit_sphere_.Position.y);
+    node.GetAttributeAsFloat("exitspherey", &exit_sphere_center_.y);
   }
   if (node.HasAttribute("exitspherez")) {
-    node.GetAttributeAsFloat("exitspherez", &exit_sphere_.Position.z);
+    node.GetAttributeAsFloat("exitspherez", &exit_sphere_center_.z);
   }
   if (node.HasAttribute("exitsphererad")) {
-    node.GetAttributeAsFloat("exitsphererad", &exit_sphere_.Radius);
+    node.GetAttributeAsFloat("exitsphererad", &exit_sphere_radius_);
   }
 
   if (node.HasAttribute("resetpointx")) {

@@ -189,24 +189,6 @@ TEST(MathTest, RectOps) {
   EXPECT_EQ(r3, intersect);
 }
 
-TEST(MathTest, PlaneOps) {
-  math::Plane p({0.0f, 1.0f, 0.0f},
-                {0.0f, 1.0f, 0.0f});  // Plane at y=1, normal pointing up
-  EXPECT_FLOAT_EQ(p.Distance({0.0f, 2.0f, 0.0f}), 1.0f);
-  EXPECT_FLOAT_EQ(p.Distance({0.0f, 0.0f, 0.0f}), -1.0f);
-  EXPECT_EQ(p.Side({0.0f, 2.0f, 0.0f}), 1);
-  EXPECT_EQ(p.Side({0.0f, 0.0f, 0.0f}), -1);
-}
-
-TEST(MathTest, SphereOps) {
-  math::Sphere s({0.0f, 0.0f, 0.0f}, 1.0f);
-  EXPECT_TRUE(s.Contains({0.5f, 0.0f, 0.0f}));
-  EXPECT_FALSE(s.Contains({1.5f, 0.0f, 0.0f}));
-
-  math::Plane p({0.0f, 0.5f, 0.0f}, {0.0f, 1.0f, 0.0f});
-  EXPECT_TRUE(s.Intersect(p));
-}
-
 TEST(MathTest, SpecMath) {
   EXPECT_NEAR(math::InvSqrt(4.0f), 0.5f, 0.001f);
   EXPECT_NEAR(math::DeGamma(0.04045f), 0.04045f / 12.92f, 0.00001f);

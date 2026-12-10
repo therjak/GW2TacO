@@ -42,10 +42,8 @@ target_sources(taco_base
             constants.ixx
             math.ixx
             matrix.ixx
-            plane.ixx
             rectangle.ixx
             spec_math.ixx
-            sphere.ixx
             vector.ixx
             time.ixx
 )
