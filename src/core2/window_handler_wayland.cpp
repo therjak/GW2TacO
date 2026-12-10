@@ -740,6 +740,7 @@ void WindowHandlerWayland::PointerHandleLeave(void* data,
                                               wl_surface* /*surface*/) {
   auto* self = static_cast<WindowHandlerWayland*>(data);
   self->pointer_has_focus_ = false;
+  self->right_button_down_ = false;
   self->cursor_applied_ = false;
 }
 
@@ -772,9 +773,11 @@ void WindowHandlerWayland::PointerHandleButton(
     }
   } else if (button == BTN_RIGHT) {
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+      self->right_button_down_ = true;
       self->right_down_pos_ = self->mouse_pos_;
       self->WindowProc(WM_RBUTTONDOWN, 0, MAKELPARAM(x, y));
     } else {
+      self->right_button_down_ = false;
       self->WindowProc(WM_RBUTTONUP, 0, MAKELPARAM(x, y));
     }
   } else if (button == BTN_MIDDLE) {
