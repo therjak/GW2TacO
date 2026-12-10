@@ -428,9 +428,7 @@ void WindowHandlerWayland::ToggleFullScreen() {
   // Layer surface on OVERLAY layer is always fullscreen overlay
 }
 
-HWND WindowHandlerWayland::GetHandle() {
-  return reinterpret_cast<HWND>(surface_);
-}
+void* WindowHandlerWayland::GetNativeHandle() { return surface_; }
 
 void WindowHandlerWayland::HandleResize() {
   if (device_) {
@@ -1020,5 +1018,14 @@ void WindowHandlerWayland::DataSourceHandleDndFinished(
 void WindowHandlerWayland::DataSourceHandleAction(void* /*data*/,
                                                   wl_data_source* /*source*/,
                                                   uint32_t /*dnd_action*/) {}
+
+void WindowHandlerWayland::OpenUrl(std::string_view url) {
+  std::string url_str(url);
+  pid_t pid = fork();
+  if (pid == 0) {
+    execlp("xdg-open", "xdg-open", url_str.c_str(), nullptr);
+    _exit(1);
+  }
+}
 
 }  // namespace renderer

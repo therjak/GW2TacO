@@ -1,7 +1,5 @@
 module;
 
-#include <windows.h>
-
 #include "src/base/color.h"
 
 module taco.mouse_highlight;
@@ -15,12 +13,9 @@ using math::Rect;
 void GW2MouseHighlight::OnDraw(gui::DrawAPI* api) {
   if (!GetConfigValue("MouseHighlightVisible")) return;
 
-  POINT pos;
-  GetCursorPos(&pos);
-  ::ScreenToClient(GetApplication()->GetHandle(), &pos);
-  Point cp(pos.x, pos.y);
+  Point cp = GetApplication()->GetClientMousePos();
 
-  if ((GetKeyState(VK_RBUTTON) & 0x100) != 0) {
+  if (GetApplication()->IsRightMouseButtonDown()) {
     cp = last_pos_;
   } else {
     cp = ScreenToClient(cp);

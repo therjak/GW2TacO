@@ -194,17 +194,7 @@ LRESULT Application::InjectMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 }
 
 void Application::UpdateControlKeyStates() {
-  alt_ = (GetKeyState(VK_MENU) < 0) || (GetAsyncKeyState(VK_MENU) & 0x8000) ||
-         (GetAsyncKeyState(VK_LMENU) & 0x8000) ||
-         (GetAsyncKeyState(VK_RMENU) & 0x8000);
-  ctrl_ = (GetKeyState(VK_CONTROL) < 0) ||
-          (GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
-          (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
-          (GetAsyncKeyState(VK_RCONTROL) & 0x8000);
-  shift_ = (GetKeyState(VK_SHIFT) < 0) ||
-           (GetAsyncKeyState(VK_SHIFT) & 0x8000) ||
-           (GetAsyncKeyState(VK_LSHIFT) & 0x8000) ||
-           (GetAsyncKeyState(VK_RSHIFT) & 0x8000);
+  QueryModifierKeyStates(alt_, ctrl_, shift_);
 }
 
 int32_t Application::GetKeyboardState() {
@@ -213,19 +203,11 @@ int32_t Application::GetKeyboardState() {
 }
 
 int32_t Application::GetInitialKeyboardDelay() {
-  int32_t setting = 0;
-  if (!SystemParametersInfo(SPI_GETKEYBOARDDELAY, 0, &setting, 0)) {
-    return (1 + 1) * 250;  // 1 by default
-  }
-  return (setting + 1) * 250;
+  return GetKeyboardRepeatDelayMs();
 }
 
 int32_t Application::GetKeyboardRepeatTime() {
-  int32_t setting = 0;
-  if (!SystemParametersInfo(SPI_GETKEYBOARDSPEED, 0, &setting, 0)) {
-    return 400 - (31 * 12);  // 31 by default
-  }
-  return 400 - (setting * 12);
+  return GetKeyboardRepeatIntervalMs();
 }
 
 LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
@@ -234,19 +216,15 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
       if (LOWORD(wParam)) UpdateControlKeyStates();
       break;
     case WM_MOUSEMOVE: {
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_MOUSEMOVE, 0, ap.x, ap.y));
     } break;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
       left_ = true;
 
-      ::SetCapture(window_handle_);
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      SetMouseCapture(true);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_LEFTBUTTONDOWN, 0, ap.x, ap.y));
 
       if (uMsg == WM_LBUTTONDBLCLK) {
@@ -260,20 +238,16 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_LBUTTONUP: {
       left_ = false;
-      ::ReleaseCapture();
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      SetMouseCapture(false);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_LEFTBUTTONUP, 0, ap.x, ap.y));
       click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
     } break;
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK: {
       right_ = true;
-      ::SetCapture(window_handle_);
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      SetMouseCapture(true);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_RIGHTBUTTONDOWN, 0, ap.x, ap.y));
 
       if (uMsg == WM_RBUTTONDBLCLK) {
@@ -287,20 +261,16 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_RBUTTONUP: {
       right_ = false;
-      ::ReleaseCapture();
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      SetMouseCapture(false);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_RIGHTBUTTONUP, 0, ap.x, ap.y));
       click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
     } break;
     case WM_MBUTTONDOWN:
     case WM_MBUTTONDBLCLK: {
       middle_ = true;
-      ::SetCapture(window_handle_);
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      SetMouseCapture(true);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_MIDDLEBUTTONDOWN, 0, ap.x, ap.y));
 
       if (uMsg == WM_MBUTTONDBLCLK) {
@@ -314,10 +284,8 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_MBUTTONUP: {
       middle_ = false;
-      ::ReleaseCapture();
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      SetMouseCapture(false);
+      Point ap = GetClientMousePos();
       Send(Message(this, WBM_MIDDLEBUTTONUP, 0, ap.x, ap.y));
       click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
     } break;
@@ -421,9 +389,7 @@ bool Application::HandleMessages() {
   // mouse click repeater
   if (click_repeater_mode_ != MouseClickRepeatMode::WB_MCR_OFF) {
     if (global_timer.GetTime() > next_repeated_click_time_) {
-      POINT ap;
-      GetCursorPos(&ap);
-      ScreenToClient(window_handle_, &ap);
+      Point ap = GetClientMousePos();
 
       switch (click_repeater_mode_) {
         case MouseClickRepeatMode::WB_MCR_LEFT:

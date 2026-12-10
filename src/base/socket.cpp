@@ -42,6 +42,10 @@ int32_t CSocket::WriteStream(std::string_view data) {
 }
 
 int32_t CSocket::Connect(std::string_view Server, const uint32_t Port) {
+  if (Socket != INVALID_SOCKET) {
+    Close();
+  }
+
   int32_t addr = Resolve(Server);
   if (addr == INADDR_NONE) return 0;
 
@@ -55,6 +59,8 @@ int32_t CSocket::Connect(std::string_view Server, const uint32_t Port) {
 
   if (connect(Socket, reinterpret_cast<LPSOCKADDR>(&serverInfo),
               sizeof(sockaddr)) == SOCKET_ERROR) {
+    closesocket(Socket);
+    Socket = INVALID_SOCKET;
     return 0;
   }
 

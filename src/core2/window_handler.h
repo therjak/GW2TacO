@@ -28,25 +28,25 @@ class Device;
 class WindowParameters {
  public:
   WindowParameters();
-  WindowParameters(HINSTANCE h_instance, bool full_screen, int32_t x_res,
-                   int32_t y_res, const TCHAR* window_title,
-                   HICON icon = nullptr, bool maximized = false,
+  WindowParameters(void* h_instance, bool full_screen, int32_t x_res,
+                   int32_t y_res, const char* window_title,
+                   void* icon = nullptr, bool maximized = false,
                    bool resize_disabled = false);
 
   [[nodiscard]] std::unique_ptr<Device> CreateDevice() const;
 
-  HINSTANCE h_instance_ = nullptr;
+  void* h_instance_ = nullptr;
   bool full_screen_ = false;
   int32_t x_res_ = 800;
   int32_t y_res_ = 600;
-  const TCHAR* window_title_ = nullptr;
-  HICON icon_ = nullptr;
+  const char* window_title_ = nullptr;
+  void* icon_ = nullptr;
   bool maximized_ = false;
   bool resize_disabled_ = false;
   DeviceApi api_ = DeviceApi::kDx11;
 
-  DWORD override_window_style_ = 0;
-  DWORD override_window_style_ex_ = 0;
+  uint32_t override_window_style_ = 0;
+  uint32_t override_window_style_ex_ = 0;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -67,7 +67,7 @@ class WindowHandler {
   virtual bool DeviceOk() = 0;
   virtual void ToggleFullScreen() = 0;
 
-  virtual HWND GetHandle() { return window_handle_; }
+  virtual void* GetNativeHandle() { return nullptr; }
 
   virtual int32_t GetXRes();
   virtual int32_t GetYRes();
@@ -90,13 +90,32 @@ class WindowHandler {
   virtual void SetKeyboardInteractivity(bool /*interactive*/) {}
   virtual bool GetClipboardText(std::string& /*out_text*/) { return false; }
   virtual bool SetClipboardText(std::string_view /*text*/) { return false; }
+  virtual void SetMouseCapture(bool /*capture*/) {}
+  virtual math::Point ScreenToClientPoint(math::Point pt) const { return pt; }
+  virtual math::Point GetClientMousePos() const { return mouse_pos_; }
+  virtual void QueryModifierKeyStates(bool& /*alt*/, bool& /*ctrl*/,
+                                      bool& /*shift*/) const {}
+  virtual int32_t GetKeyboardRepeatDelayMs() const { return 500; }
+  virtual int32_t GetKeyboardRepeatIntervalMs() const { return 28; }
+  virtual bool IsRightMouseButtonDown() const { return false; }
+  virtual void OpenUrl(std::string_view /*url*/) {}
+  virtual std::string OpenFileDialog(std::string_view /*title*/,
+                                     std::string_view /*filter_name*/,
+                                     std::string_view /*filter_pattern*/) {
+    return {};
+  }
+  virtual std::string SaveFileDialog(std::string_view /*title*/,
+                                     std::string_view /*filter_name*/,
+                                     std::string_view /*filter_pattern*/,
+                                     std::string_view /*default_ext*/) {
+    return {};
+  }
 
  protected:
   virtual void HandleResize() = 0;
   virtual void HandleAltEnter() = 0;
 
   bool done_ = false;
-  HWND window_handle_ = nullptr;
   std::unique_ptr<Device> device_;
   bool active_ = false;
   bool maximized_ = false;
@@ -132,10 +151,29 @@ class WindowHandlerWin : public WindowHandler {
   bool DeviceOk() override;
   void ToggleFullScreen() override;
 
-  HWND GetHandle() override;
+  void* GetNativeHandle() override { return window_handle_; }
+  HWND GetHandle();
 
   void FinalizeMouseCursor() override;
   void SetWindowTitle(std::string_view title) override;
+  bool GetClipboardText(std::string& out_text) override;
+  bool SetClipboardText(std::string_view text) override;
+  void SetMouseCapture(bool capture) override;
+  math::Point ScreenToClientPoint(math::Point pt) const override;
+  math::Point GetClientMousePos() const override;
+  void QueryModifierKeyStates(bool& alt, bool& ctrl,
+                              bool& shift) const override;
+  int32_t GetKeyboardRepeatDelayMs() const override;
+  int32_t GetKeyboardRepeatIntervalMs() const override;
+  bool IsRightMouseButtonDown() const override;
+  void OpenUrl(std::string_view url) override;
+  std::string OpenFileDialog(std::string_view title,
+                             std::string_view filter_name,
+                             std::string_view filter_pattern) override;
+  std::string SaveFileDialog(std::string_view title,
+                             std::string_view filter_name,
+                             std::string_view filter_pattern,
+                             std::string_view default_ext) override;
 
  protected:
   static LRESULT CALLBACK WndProcProxy(HWND h_wnd, UINT u_msg, WPARAM w_param,

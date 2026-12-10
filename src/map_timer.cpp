@@ -13,7 +13,6 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/win_compat.h"
 
 module taco.map_timer;
 

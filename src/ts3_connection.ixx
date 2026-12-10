@@ -1,6 +1,11 @@
 module;
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -47,11 +52,7 @@ export class TS3Connection {
   TS3Connection();
   virtual ~TS3Connection();
 
-  bool TryConnect();
-  void TryValidateClientID();
   void Tick();
-  void InitConnection();
-  void ProcessNotifications();
   bool IsConnected();
   std::string Unescape(std::string_view string);
 
@@ -59,6 +60,13 @@ export class TS3Connection {
   bool authenticated_ = false;
 
  private:
+  bool TryConnect();
+  void TryValidateClientID();
+  void InitConnection();
+  void ProcessNotifications();
+  void WorkerLoop(std::stop_token stop_token);
+  void PollOnce();
+  void PublishSnapshot();
   CommandResponse SendCommand(std::string_view message);
   void ProcessNotification(std::string_view s);
   void ProcessChannelList(std::string_view channeldata, int32_t handler);
@@ -68,6 +76,19 @@ export class TS3Connection {
   CSocket connection_;
   int32_t current_handler_id_ = 1;
   int32_t last_ping_time_ = 0;
+
+  std::unordered_map<int32_t, TS3Schandler> worker_handlers_;
+  bool worker_authenticated_ = false;
+
+  std::mutex state_mutex_;
+  std::unordered_map<int32_t, TS3Schandler> pending_handlers_;
+  bool pending_authenticated_ = false;
+  bool snapshot_dirty_ = false;
+  std::string api_key_;
+
+  std::atomic<bool> connected_{false};
+  std::condition_variable_any cv_;
+  std::jthread worker_;
 };
 
 export TS3Connection teamspeak_connection;

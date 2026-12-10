@@ -18,6 +18,7 @@
 #include "src/core2/dx11_vertex_buffer.h"
 #include "src/core2/dx11_vertex_format.h"
 #ifdef _WIN32
+#pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "DXGI.lib")
 // #pragma comment(lib,"dcomp.lib")
 #endif
@@ -425,10 +426,11 @@ bool DX11Device::CreateDirectCompositionSwapchain(const HWND window_handle,
   return true;
 }
 
-bool DX11Device::InitAPI(const HWND window_handle, const bool full_screen,
+bool DX11Device::InitAPI(void* window_handle, const bool full_screen,
                          const int32_t x_res, const int32_t y_res,
                          const int32_t sample_count /* =0 */,
                          const int32_t refresh_rate /* =60 */) {
+  auto hwnd = static_cast<HWND>(window_handle);
   auto dcomp = LoadLibrary("dcomp.dll");
 
   if (dcomp) {
@@ -438,10 +440,10 @@ bool DX11Device::InitAPI(const HWND window_handle, const bool full_screen,
   }
 
   if (!dcomp || !DCompositionCreateDeviceFunc) {
-    return CreateClassicSwapChain(window_handle, full_screen, x_res, y_res,
+    return CreateClassicSwapChain(hwnd, full_screen, x_res, y_res,
                                   sample_count, refresh_rate);
   } else {
-    return CreateDirectCompositionSwapchain(window_handle, full_screen, x_res,
+    return CreateDirectCompositionSwapchain(hwnd, full_screen, x_res,
                                             y_res, sample_count, refresh_rate);
   }
 
@@ -453,16 +455,17 @@ bool DX11Device::InitAPI(const HWND window_handle, const bool full_screen,
 bool DX11Device::Initialize(WindowHandler* window, const int32_t sample_count) {
   window_ = window;
 
-  if (!InitAPI(window_->GetHandle(), window_->GetInitParameters()->full_screen_,
+  auto hwnd = static_cast<HWND>(window_->GetNativeHandle());
+  if (!InitAPI(hwnd, window_->GetInitParameters()->full_screen_,
                window_->GetXRes(), window_->GetYRes(), sample_count, 60)) {
     return false;
   }
 
-  ::ShowWindow(window_->GetHandle(), window_->GetInitParameters()->maximized_
-                                         ? SW_SHOWMAXIMIZED
-                                         : SW_SHOWNORMAL);
-  SetForegroundWindow(window_->GetHandle());
-  SetFocus(window_->GetHandle());
+  ::ShowWindow(hwnd, window_->GetInitParameters()->maximized_
+                         ? SW_SHOWMAXIMIZED
+                         : SW_SHOWNORMAL);
+  SetForegroundWindow(hwnd);
+  SetFocus(hwnd);
   return true;
 }
 
@@ -640,15 +643,17 @@ std::unique_ptr<VertexFormat> DX11Device::CreateVertexFormat(
 // shader functions
 
 std::unique_ptr<VertexShader> DX11Device::CreateVertexShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) *error = "";
-  if (!code || !code_size || !entry_function || !shader_version) {
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty()) {
     return {};
   }
 
   auto shader = std::make_unique<DX11VertexShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
 
   if (!shader->CompileAndCreate(error)) {
     shader.reset();
@@ -657,17 +662,19 @@ std::unique_ptr<VertexShader> DX11Device::CreateVertexShader(
 }
 
 std::unique_ptr<PixelShader> DX11Device::CreatePixelShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) {
     *error = "";
   }
-  if (!code || !code_size || !entry_function || !shader_version) {
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty()) {
     return {};
   }
 
   auto shader = std::make_unique<DX11PixelShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
 
   if (!shader->CompileAndCreate(error)) {
     shader.reset();
@@ -694,17 +701,19 @@ std::unique_ptr<PixelShader> DX11Device::CreatePixelShaderFromBlob(
 }
 
 std::unique_ptr<GeometryShader> DX11Device::CreateGeometryShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) {
     *error = "";
   }
-  if (!code || !code_size || !entry_function || !shader_version) {
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty()) {
     return nullptr;
   }
 
   auto shader = std::make_unique<DX11GeometryShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
 
   if (!shader->CompileAndCreate(error)) {
     return nullptr;
@@ -713,17 +722,19 @@ std::unique_ptr<GeometryShader> DX11Device::CreateGeometryShader(
 }
 
 std::unique_ptr<DomainShader> DX11Device::CreateDomainShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) {
     *error = "";
   }
-  if (!code || !code_size || !entry_function || !shader_version) {
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty()) {
     return nullptr;
   }
 
   auto shader = std::make_unique<DX11DomainShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
 
   if (!shader->CompileAndCreate(error)) {
     return nullptr;
@@ -731,20 +742,20 @@ std::unique_ptr<DomainShader> DX11Device::CreateDomainShader(
   return shader;
 }
 
-std::unique_ptr<HullShader> DX11Device::CreateHullShader(LPCSTR code,
-                                                         int32_t code_size,
-                                                         LPCSTR entry_function,
-                                                         LPCSTR shader_version,
-                                                         std::string* error) {
+std::unique_ptr<HullShader> DX11Device::CreateHullShader(
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) {
     *error = "";
   }
-  if (!code || !code_size || !entry_function || !shader_version) {
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty()) {
     return nullptr;
   }
 
   auto shader = std::make_unique<DX11HullShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
 
   if (!shader->CompileAndCreate(error)) {
     return nullptr;
@@ -753,17 +764,19 @@ std::unique_ptr<HullShader> DX11Device::CreateHullShader(LPCSTR code,
 }
 
 std::unique_ptr<ComputeShader> DX11Device::CreateComputeShader(
-    LPCSTR code, int32_t code_size, LPCSTR entry_function,
-    LPCSTR shader_version, std::string* error) {
+    const char* code, int32_t code_size, std::string_view entry_function,
+    std::string_view shader_version, std::string* error) {
   if (error) {
     *error = "";
   }
-  if (!code || !code_size || !entry_function || !shader_version) {
+  if (!code || code_size <= 0 || entry_function.empty() ||
+      shader_version.empty()) {
     return nullptr;
   }
 
   auto shader = std::make_unique<DX11ComputeShader>(this);
-  shader->SetCode(code, entry_function, shader_version);
+  shader->SetCode(std::string_view(code, code_size), entry_function,
+                  shader_version);
 
   if (!shader->CompileAndCreate(error)) {
     return nullptr;

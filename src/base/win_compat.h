@@ -343,48 +343,12 @@ constexpr int SW_SHOWNORMAL = 1;
 constexpr int SW_SHOW = 5;
 constexpr int SW_SHOWMAXIMIZED = 3;
 
-inline POINT g_cursor_pos = {0, 0};
-
-inline BOOL GetCursorPos(POINT* pt) {
-  if (pt) *pt = g_cursor_pos;
-  return TRUE;
-}
-
 inline BOOL ScreenToClient(HWND /*hwnd*/, POINT* /*pt*/) { return TRUE; }
-
-inline HWND SetCapture(HWND hwnd) { return hwnd; }
-inline BOOL ReleaseCapture() { return TRUE; }
 
 inline SHORT GetKeyState(int /*vKey*/) { return 0; }
 inline SHORT GetAsyncKeyState(int /*vKey*/) { return 0; }
 
-inline BOOL SystemParametersInfo(UINT /*uiAction*/, UINT /*uiParam*/,
-                                 void* /*pvParam*/, UINT /*fWinIni*/) {
-  return FALSE;
-}
-
-constexpr UINT CF_TEXT = 1;
-constexpr UINT CF_UNICODETEXT = 13;
-constexpr UINT GMEM_DDESHARE = 0x2000;
-constexpr UINT GHND = 0x0042;
-
 inline DWORD GetLastError() { return 0; }
-
-inline HGLOBAL GlobalAlloc(UINT /*uFlags*/, size_t dwBytes) {
-  return std::malloc(dwBytes);
-}
-inline void* GlobalLock(HGLOBAL hMem) { return hMem; }
-inline BOOL GlobalUnlock(HGLOBAL /*hMem*/) { return TRUE; }
-inline HGLOBAL GlobalFree(HGLOBAL hMem) {
-  std::free(hMem);
-  return nullptr;
-}
-inline BOOL OpenClipboard(HWND /*hWndNewOwner*/) { return FALSE; }
-inline BOOL CloseClipboard() { return TRUE; }
-inline BOOL EmptyClipboard() { return TRUE; }
-inline HANDLE SetClipboardData(UINT /*uFormat*/, HANDLE hMem) { return hMem; }
-inline HANDLE GetClipboardData(UINT /*uFormat*/) { return nullptr; }
-inline BOOL IsClipboardFormatAvailable(UINT /*format*/) { return FALSE; }
 
 inline BOOL CreateDirectory(const char* lpPathName,
                             void* /*lpSecurityAttributes*/) {

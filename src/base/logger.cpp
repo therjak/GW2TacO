@@ -5,7 +5,6 @@
 //
 #include <debugapi.h>
 #else
-#include "src/base/win_compat.h"
 #include <iostream>
 #endif
 

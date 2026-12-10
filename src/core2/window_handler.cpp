@@ -2,6 +2,11 @@
 
 #ifdef _WIN32
 #include <windows.h>
+// windows headers order
+#include <commdlg.h>
+#include <shellapi.h>
+#pragma comment(lib, "Comdlg32.lib")
+#include <filesystem>
 #include "src/core2/dx11_device.h"
 #endif
 
@@ -27,9 +32,9 @@ namespace renderer {
 
 WindowParameters::WindowParameters() = default;
 
-WindowParameters::WindowParameters(HINSTANCE h_instance, bool full_screen,
+WindowParameters::WindowParameters(void* h_instance, bool full_screen,
                                    int32_t x_res, int32_t y_res,
-                                   const TCHAR* title, HICON icon,
+                                   const char* title, void* icon,
                                    bool maximize, bool noresize)
     : h_instance_(h_instance),
       full_screen_(full_screen),
@@ -109,8 +114,8 @@ bool WindowHandlerWin::Initialize(const WindowParameters& window_params) {
   memset(&wc, 0, sizeof(wc));
   wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC | CS_DBLCLKS;
   wc.lpfnWndProc = WndProcProxy;
-  wc.hInstance = window_params.h_instance_;
-  wc.hIcon = window_params.icon_;
+  wc.hInstance = static_cast<HINSTANCE>(window_params.h_instance_);
+  wc.hIcon = static_cast<HICON>(window_params.icon_);
   wc.lpszClassName = "CoRE2";
   RegisterClass(&wc);
 
@@ -139,20 +144,20 @@ bool WindowHandlerWin::Initialize(const WindowParameters& window_params) {
     if (window_params.override_window_style_)
       dw_style_ = window_params.override_window_style_;
     AdjustWindowRect(&window_rect, dw_style_, FALSE);
-    window_handle_ = CreateWindow("CoRE2", window_params.window_title_,
-                                  dw_style_, CW_USEDEFAULT, CW_USEDEFAULT,
-                                  window_rect.right - window_rect.left,
-                                  window_rect.bottom - window_rect.top, nullptr,
-                                  nullptr, window_params.h_instance_, this);
+    window_handle_ = CreateWindow(
+        "CoRE2", window_params.window_title_, dw_style_, CW_USEDEFAULT,
+        CW_USEDEFAULT, window_rect.right - window_rect.left,
+        window_rect.bottom - window_rect.top, nullptr, nullptr,
+        static_cast<HINSTANCE>(window_params.h_instance_), this);
   } else {
     dw_style_ = window_params.override_window_style_;
     AdjustWindowRect(&window_rect, dw_style_, FALSE);
-    window_handle_ =
-        CreateWindowEx(window_params.override_window_style_ex_, "CoRE2",
-                       window_params.window_title_, dw_style_, CW_USEDEFAULT,
-                       CW_USEDEFAULT, window_rect.right - window_rect.left,
-                       window_rect.bottom - window_rect.top, nullptr, nullptr,
-                       window_params.h_instance_, this);
+    window_handle_ = CreateWindowEx(
+        window_params.override_window_style_ex_, "CoRE2",
+        window_params.window_title_, dw_style_, CW_USEDEFAULT, CW_USEDEFAULT,
+        window_rect.right - window_rect.left,
+        window_rect.bottom - window_rect.top, nullptr, nullptr,
+        static_cast<HINSTANCE>(window_params.h_instance_), this);
   }
 
   device_ = window_params.CreateDevice();
@@ -424,6 +429,200 @@ void WindowHandlerWin::FinalizeMouseCursor() {
 
 void WindowHandlerWin::SetWindowTitle(std::string_view title) {
   SetWindowText(window_handle_, title.data());
+}
+
+bool WindowHandlerWin::GetClipboardText(std::string& out_text) {
+  out_text.clear();
+  if (!OpenClipboard(window_handle_)) {
+    return false;
+  }
+  HANDLE handle = GetClipboardData(CF_UNICODETEXT);
+  bool success = false;
+  if (handle) {
+    const auto* buffer = static_cast<const wchar_t*>(GlobalLock(handle));
+    if (buffer) {
+      int len = WideCharToMultiByte(CP_UTF8, 0, buffer, -1, nullptr, 0, nullptr,
+                                    nullptr);
+      if (len > 1) {
+        out_text.resize(static_cast<size_t>(len - 1));
+        WideCharToMultiByte(CP_UTF8, 0, buffer, -1, out_text.data(), len,
+                            nullptr, nullptr);
+      }
+      GlobalUnlock(handle);
+      success = true;
+    }
+  }
+  CloseClipboard();
+  return success;
+}
+
+bool WindowHandlerWin::SetClipboardText(std::string_view text) {
+  std::string normalized;
+  normalized.reserve(text.size());
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) {
+      normalized.push_back('\r');
+    }
+    normalized.push_back(text[i]);
+  }
+
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, normalized.c_str(), -1, nullptr, 0);
+  if (wlen <= 0) {
+    return false;
+  }
+
+  if (!OpenClipboard(window_handle_)) {
+    return false;
+  }
+  EmptyClipboard();
+
+  HGLOBAL clipbuffer =
+      GlobalAlloc(GMEM_MOVEABLE, static_cast<size_t>(wlen) * sizeof(wchar_t));
+  bool success = false;
+  if (clipbuffer) {
+    auto* buffer = static_cast<wchar_t*>(GlobalLock(clipbuffer));
+    if (buffer) {
+      MultiByteToWideChar(CP_UTF8, 0, normalized.c_str(), -1, buffer, wlen);
+      GlobalUnlock(clipbuffer);
+      success = SetClipboardData(CF_UNICODETEXT, clipbuffer) != nullptr;
+    }
+    if (!success) {
+      GlobalFree(clipbuffer);
+    }
+  }
+  CloseClipboard();
+  return success;
+}
+
+void WindowHandlerWin::SetMouseCapture(bool capture) {
+  if (capture) {
+    ::SetCapture(window_handle_);
+  } else {
+    ::ReleaseCapture();
+  }
+}
+
+Point WindowHandlerWin::ScreenToClientPoint(Point pt) const {
+  POINT p{pt.x, pt.y};
+  ::ScreenToClient(window_handle_, &p);
+  return Point(p.x, p.y);
+}
+
+Point WindowHandlerWin::GetClientMousePos() const {
+  POINT p{};
+  GetCursorPos(&p);
+  ::ScreenToClient(window_handle_, &p);
+  return Point(p.x, p.y);
+}
+
+void WindowHandlerWin::QueryModifierKeyStates(bool& alt, bool& ctrl,
+                                              bool& shift) const {
+  alt = (GetKeyState(VK_MENU) < 0) || (GetAsyncKeyState(VK_MENU) & 0x8000) ||
+        (GetAsyncKeyState(VK_LMENU) & 0x8000) ||
+        (GetAsyncKeyState(VK_RMENU) & 0x8000);
+  ctrl = (GetKeyState(VK_CONTROL) < 0) ||
+         (GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+         (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
+         (GetAsyncKeyState(VK_RCONTROL) & 0x8000);
+  shift = (GetKeyState(VK_SHIFT) < 0) ||
+          (GetAsyncKeyState(VK_SHIFT) & 0x8000) ||
+          (GetAsyncKeyState(VK_LSHIFT) & 0x8000) ||
+          (GetAsyncKeyState(VK_RSHIFT) & 0x8000);
+}
+
+int32_t WindowHandlerWin::GetKeyboardRepeatDelayMs() const {
+  int32_t setting = 0;
+  if (!SystemParametersInfo(SPI_GETKEYBOARDDELAY, 0, &setting, 0)) {
+    return (1 + 1) * 250;
+  }
+  return (setting + 1) * 250;
+}
+
+int32_t WindowHandlerWin::GetKeyboardRepeatIntervalMs() const {
+  int32_t setting = 0;
+  if (!SystemParametersInfo(SPI_GETKEYBOARDSPEED, 0, &setting, 0)) {
+    return 400 - (31 * 12);
+  }
+  return 400 - (setting * 12);
+}
+
+bool WindowHandlerWin::IsRightMouseButtonDown() const {
+  return (GetKeyState(VK_RBUTTON) & 0x8000) != 0;
+}
+
+void WindowHandlerWin::OpenUrl(std::string_view url) {
+  std::string url_str(url);
+  ShellExecuteA(window_handle_, "open", url_str.c_str(), nullptr, nullptr,
+                SW_SHOW);
+}
+
+namespace {
+
+std::string RunWinFileDialog(HWND owner, bool save_dialog,
+                             std::string_view title,
+                             std::string_view filter_name,
+                             std::string_view filter_pattern,
+                             std::string_view default_ext) {
+  std::error_code ec;
+  auto saved_cwd = std::filesystem::current_path(ec);
+  std::string initial_dir = saved_cwd.string();
+
+  std::string filter;
+  filter.reserve(filter_name.size() + filter_pattern.size() + 3);
+  filter.append(filter_name);
+  filter.push_back('\0');
+  filter.append(filter_pattern);
+  filter.push_back('\0');
+  filter.push_back('\0');
+
+  std::string title_str(title);
+  std::string ext_str(default_ext);
+  char file_buf[1024] = {};
+
+  OPENFILENAMEA opf = {};
+  opf.lStructSize = sizeof(OPENFILENAMEA);
+  opf.hwndOwner = owner;
+  opf.hInstance = GetModuleHandle(nullptr);
+  opf.lpstrFilter = filter.data();
+  opf.nFilterIndex = 1;
+  opf.lpstrFile = file_buf;
+  opf.nMaxFile = sizeof(file_buf);
+  opf.lpstrInitialDir = initial_dir.empty() ? nullptr : initial_dir.c_str();
+  opf.lpstrTitle = title_str.c_str();
+  opf.lpstrDefExt = ext_str.empty() ? nullptr : ext_str.c_str();
+
+  BOOL ok = FALSE;
+  if (save_dialog) {
+    opf.Flags = (OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NONETWORKBUTTON) &
+                ~OFN_ALLOWMULTISELECT;
+    ok = GetSaveFileNameA(&opf);
+  } else {
+    opf.Flags = (OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NONETWORKBUTTON) &
+                ~OFN_ALLOWMULTISELECT;
+    ok = GetOpenFileNameA(&opf);
+  }
+
+  if (!ec) {
+    std::filesystem::current_path(saved_cwd, ec);
+  }
+  return ok ? std::string(file_buf) : std::string{};
+}
+
+}  // namespace
+
+std::string WindowHandlerWin::OpenFileDialog(std::string_view title,
+                                             std::string_view filter_name,
+                                             std::string_view filter_pattern) {
+  return RunWinFileDialog(window_handle_, false, title, filter_name,
+                          filter_pattern, "");
+}
+
+std::string WindowHandlerWin::SaveFileDialog(std::string_view title,
+                                             std::string_view filter_name,
+                                             std::string_view filter_pattern,
+                                             std::string_view default_ext) {
+  return RunWinFileDialog(window_handle_, true, title, filter_name,
+                          filter_pattern, default_ext);
 }
 #endif  // _WIN32
 

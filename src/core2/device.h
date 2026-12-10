@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -76,27 +77,27 @@ class Device {
   virtual bool SetViewport(const math::Rect& viewport) = 0;
 
   virtual std::unique_ptr<VertexShader> CreateVertexShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) = 0;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) = 0;
   virtual std::unique_ptr<PixelShader> CreatePixelShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) = 0;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) = 0;
   virtual std::unique_ptr<VertexShader> CreateVertexShaderFromBlob(
       uint8_t* code, int32_t code_size) = 0;
   virtual std::unique_ptr<PixelShader> CreatePixelShaderFromBlob(
       uint8_t* code, int32_t code_size) = 0;
   virtual std::unique_ptr<GeometryShader> CreateGeometryShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) = 0;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) = 0;
   virtual std::unique_ptr<DomainShader> CreateDomainShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) = 0;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) = 0;
   virtual std::unique_ptr<HullShader> CreateHullShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) = 0;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) = 0;
   virtual std::unique_ptr<ComputeShader> CreateComputeShader(
-      LPCSTR code, int32_t code_size, LPCSTR entry_function,
-      LPCSTR shader_version, std::string* error = nullptr) = 0;
+      const char* code, int32_t code_size, std::string_view entry_function,
+      std::string_view shader_version, std::string* error = nullptr) = 0;
   virtual std::unique_ptr<VertexShader> CreateVertexShader() = 0;
   virtual std::unique_ptr<PixelShader> CreatePixelShader() = 0;
   virtual std::unique_ptr<GeometryShader> CreateGeometryShader() = 0;
@@ -140,7 +141,7 @@ class Device {
  protected:
   void ResetDevice();
   virtual void ResetPrivateResources() = 0;
-  virtual bool InitAPI(const HWND window_handle, const bool full_screen,
+  virtual bool InitAPI(void* window_handle, const bool full_screen,
                        const int32_t x_res, const int32_t y_res,
                        const int32_t sample_count = 0,
                        const int32_t refresh_rate = 60) = 0;

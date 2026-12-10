@@ -32,7 +32,7 @@ class WindowHandlerWayland : public WindowHandler {
   bool DeviceOk() override;
   void ToggleFullScreen() override;
 
-  HWND GetHandle() override;
+  void* GetNativeHandle() override;
 
   void FinalizeMouseCursor() override;
   void SetWindowTitle(std::string_view title) override;
@@ -48,6 +48,7 @@ class WindowHandlerWayland : public WindowHandler {
   void SetKeyboardInteractivity(bool interactive) override;
   bool GetClipboardText(std::string& out_text) override;
   bool SetClipboardText(std::string_view text) override;
+  void OpenUrl(std::string_view url) override;
 
   // Registry callbacks
   static void RegistryHandleGlobal(void* data, wl_registry* registry,

@@ -1,7 +1,4 @@
 module;
-#include <windows.h>
-// windows header are stupid
-#include <commdlg.h>
 
 #include <algorithm>
 #include <memory>
@@ -30,10 +27,6 @@ import taco.overlay_config;
 import time;
 import whiteboard;
 import xml;
-
-#ifdef _WIN32
-#pragma comment(lib, "Comdlg32.lib")
-#endif
 
 constexpr int32_t kTrailFileVersion = 0;
 
@@ -491,7 +484,7 @@ bool GW2TrailDisplay::Initialize(gui::Widget* Parent,
   trail_depth_stencil_->SetDepthEnable(false);
   trail_depth_stencil_->Update();
 
-  LPCSTR code =
+  const char* code =
       "Texture2D GuiTexture:register(t0);"
       "SamplerState Sampler:register(s0);"
       "cbuffer resdata : register(b0)"
@@ -616,46 +609,11 @@ void GW2TrailDisplay::ExportTrail() {
 
   disable_hooks = true;
 
-  TCHAR dir[1024];
-  if (!GetCurrentDirectory(1024, dir)) memset(dir, 0, sizeof(TCHAR) * 1024);
-  char Filestring[256] = {};
-
-  OPENFILENAME opf = {};
-  opf.hwndOwner = App->GetHandle();
-  opf.lpstrFilter = "GW2 Taco Trail Files\0*.trl\0\0";
-  opf.lpstrCustomFilter = nullptr;
-  opf.nMaxCustFilter = 0L;
-  opf.nFilterIndex = 1L;
-  opf.lpstrFile = Filestring;
-  opf.lpstrFile[0] = '\0';
-  opf.nMaxFile = 256;
-  opf.lpstrFileTitle = nullptr;
-  opf.nMaxFileTitle = 50;
-  opf.lpstrInitialDir = "Data";
-  opf.lpstrTitle = "Save Trail";
-  opf.nFileOffset = 0;
-  opf.nFileExtension = 0;
-  opf.lpstrDefExt = "trl";
-  opf.lpfnHook = nullptr;
-  opf.lCustData = 0;
-  opf.Flags = (OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NONETWORKBUTTON) &
-              ~OFN_ALLOWMULTISELECT;
-  opf.lStructSize = sizeof(OPENFILENAME);
-
-  opf.hInstance = GetModuleHandle(nullptr);
-  opf.pvReserved = nullptr;
-  opf.dwReserved = 0;
-  opf.FlagsEx = 0;
-
-  opf.lpstrInitialDir = dir;
-
-  if (GetSaveFileName(&opf)) {
-    edited_trail_->SaveToFile(opf.lpstrFile);
-  } else {
-    DWORD error = CommDlgExtendedError();
+  std::string path = App->SaveFileDialog("Save Trail", "GW2 Taco Trail Files",
+                                         "*.trl", "trl");
+  if (!path.empty()) {
+    edited_trail_->SaveToFile(path);
   }
-
-  SetCurrentDirectory(dir);
 
   disable_hooks = false;
 }
@@ -663,40 +621,11 @@ void GW2TrailDisplay::ExportTrail() {
 void GW2TrailDisplay::ImportTrail() {
   disable_hooks = true;
 
-  TCHAR dir[1024];
-  if (!GetCurrentDirectory(1024, dir)) memset(dir, 0, sizeof(TCHAR) * 1024);
-  char Filestring[256] = {};
-
-  OPENFILENAME opf = {};
-  opf.hwndOwner = App->GetHandle();
-  opf.lpstrFilter = "GW2 Taco Trail Files\0*.trl\0\0";
-  opf.lpstrCustomFilter = nullptr;
-  opf.nMaxCustFilter = 0L;
-  opf.nFilterIndex = 1L;
-  opf.lpstrFile = Filestring;
-  opf.lpstrFile[0] = '\0';
-  opf.nMaxFile = 256;
-  opf.lpstrFileTitle = nullptr;
-  opf.nMaxFileTitle = 50;
-  opf.lpstrInitialDir = "Data";
-  opf.lpstrTitle = "Import Trail";
-  opf.nFileOffset = 0;
-  opf.nFileExtension = 0;
-  opf.lpstrDefExt = "trl";
-  opf.lpfnHook = nullptr;
-  opf.lCustData = 0;
-  opf.Flags = (OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NONETWORKBUTTON) &
-              ~OFN_ALLOWMULTISELECT;
-  opf.lStructSize = sizeof(OPENFILENAME);
-
-  opf.hInstance = GetModuleHandle(nullptr);
-  opf.pvReserved = nullptr;
-  opf.dwReserved = 0;
-  opf.FlagsEx = 0;
-
-  if (GetOpenFileName(&opf)) {
+  std::string path =
+      App->OpenFileDialog("Import Trail", "GW2 Taco Trail Files", "*.trl");
+  if (!path.empty()) {
     StreamReaderMemory file;
-    if (file.Open(opf.lpstrFile)) {
+    if (file.Open(path)) {
       StartStopTrailRecording(true);
       ClearEditedTrail();
       PauseTrail(true);
@@ -715,8 +644,6 @@ void GW2TrailDisplay::ImportTrail() {
       last_pos = mumble_link.GetCharPosition();
     }
   }
-
-  SetCurrentDirectory(dir);
 
   disable_hooks = false;
 }

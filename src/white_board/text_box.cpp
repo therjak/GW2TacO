@@ -320,43 +320,6 @@ void TextBox::Copy() {
 
   if (strt == end) return;
 
-#ifdef _WIN32
-  if (OpenClipboard(GetApplication()->GetHandle())) {
-    EmptyClipboard();
-
-    auto winnewline = std::make_unique<char[]>(end - strt + 1);
-    memcpy(winnewline.get(), text_.c_str() + strt, (end - strt));
-    winnewline[end - strt] = 0;
-    std::string out(winnewline.get());
-    out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
-    out = std::regex_replace(out, std::regex("\n"), std::string{'\n', '\r'});
-    winnewline.reset();
-
-    HGLOBAL clipbuffer = GlobalAlloc(GMEM_DDESHARE | GHND, (out.size() + 1));
-
-    if (clipbuffer) {
-      auto buffer = static_cast<char*>(GlobalLock(clipbuffer));
-      if (buffer) {
-        memcpy(buffer, out.c_str(), out.size());
-        buffer[out.size()] = 0;
-      }
-
-      GlobalUnlock(clipbuffer);
-
-#ifndef UNICODE
-      SetClipboardData(CF_TEXT, clipbuffer);
-#else
-      SetClipboardData(CF_UNICODETEXT, clipbuffer);
-#endif
-    }
-
-    CloseClipboard();
-
-    higlight_start_time_ = global_timer.GetTime();
-  } else {
-    Log_Warn("[gui] Failed to open clipboard");
-  }
-#else
   std::string out(text_.substr(strt, end - strt));
   out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
   if (GetApplication()->SetClipboardText(out)) {
@@ -364,59 +327,9 @@ void TextBox::Copy() {
   } else {
     Log_Warn("[gui] Failed to set clipboard");
   }
-#endif
 }
 
 void TextBox::Paste() {
-#ifdef _WIN32
-  if (OpenClipboard(GetApplication()->GetHandle())) {
-    HANDLE Handle = GetClipboardData(CF_UNICODETEXT);
-
-    auto buffer = static_cast<wchar_t*>(GlobalLock(Handle));
-    if (buffer) {
-      std::string s;
-#ifndef UNICODE
-      const int32_t len = wcslen(buffer);
-      auto b2 = std::make_unique<char[]>(len + 1);
-      memset(b2.get(), 0, len + 1);
-      for (int32_t x = 0; x < len; x++) {
-        if (buffer[x] >= 0 && buffer[x] <= 255) {
-          b2[x] = static_cast<char>(buffer[x]);
-        } else {
-          b2[x] = '?';
-        }
-      }
-      s = std::string(b2.get());
-#else
-      // s = CString(buffer); // CString might not be available without MFC/ATL
-      // For now, let's assume a similar conversion if UNICODE is defined,
-      // or just use the same logic if CString is not available.
-      // Given the context, let's keep it simple or use what's likely available.
-      int len =
-          WideCharToMultiByte(CP_UTF8, 0, buffer, -1, NULL, 0, NULL, NULL);
-      if (len > 0) {
-        auto b2 = std::make_unique<char[]>(len);
-        WideCharToMultiByte(CP_UTF8, 0, buffer, -1, b2.get(), len, NULL, NULL);
-        s = std::string(b2.get());
-      }
-#endif
-      s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
-
-      RemoveSelectedText();
-      InsertText(cursor_pos_, s, s.size(), cursor_pos_ + s.size());
-      GlobalUnlock(Handle);
-      desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
-    } else {
-      Log_Warn("[gui] Failed to retrieve clipboard data ({:x})",
-               GetLastError());
-    }
-
-    CloseClipboard();
-    OnTextChange();
-  } else {
-    Log_Warn("[gui] Failed to open clipboard");
-  }
-#else
   std::string s;
   if (GetApplication()->GetClipboardText(s)) {
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
@@ -430,7 +343,6 @@ void TextBox::Paste() {
   } else {
     Log_Warn("[gui] Failed to retrieve clipboard data");
   }
-#endif
 }
 
 TextBoxHistoryEntry* TextBox::CreateNewHistoryEntry(bool Remove, int Start,
