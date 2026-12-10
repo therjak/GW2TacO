@@ -3,6 +3,7 @@
 #include <linux/input-event-codes.h>
 #include <poll.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -1018,8 +1019,17 @@ void WindowHandlerWayland::OpenUrl(std::string_view url) {
   std::string url_str(url);
   pid_t pid = fork();
   if (pid == 0) {
-    execlp("xdg-open", "xdg-open", url_str.c_str(), nullptr);
-    _exit(1);
+    pid_t grandchild = fork();
+    if (grandchild == 0) {
+      execlp("xdg-open", "xdg-open", url_str.c_str(), nullptr);
+      _exit(1);
+    }
+    _exit(grandchild < 0 ? 1 : 0);
+  } else if (pid > 0) {
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+    }
+  } else {
+    Log_Warn("[wayland] Failed to fork for OpenUrl: {}", std::strerror(errno));
   }
 }
 
