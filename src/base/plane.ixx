@@ -13,22 +13,22 @@ class Plane {
   constexpr Plane() = default;
   Plane(const Vector3& Point, const Vector3& n) {
     Normal = n;
-    D = -(Normal * Point);
+    D = -glm::dot(Normal, Point);
     Normalize();
   }
   Plane(const Vector3& a, const Vector3& b, const Vector3& c) {
-    Normal = ((b - a) % (c - a)).Normalized();
-    D = -(Normal * a);
+    Normal = glm::normalize(glm::cross(b - a, c - a));
+    D = -glm::dot(Normal, a);
     Normalize();
   }
 
-  [[nodiscard]] constexpr Vector3 Project(const Vector3& v) const {
-    return v - Normal * (Normal * v + D);  // optimized for a normalized plane
+  [[nodiscard]] Vector3 Project(const Vector3& v) const {
+    return v - Normal * (glm::dot(Normal, v) + D);  // optimized for a normalized plane
   }
-  [[nodiscard]] constexpr float Distance(const Vector3& v) const {
-    return Normal * v + D;  // optimized for a normalized plane
+  [[nodiscard]] float Distance(const Vector3& v) const {
+    return glm::dot(Normal, v) + D;  // optimized for a normalized plane
   }
-  [[nodiscard]] constexpr int32_t Side(const Vector3& v) const {
+  [[nodiscard]] int32_t Side(const Vector3& v) const {
     const float f = Distance(v);
     if (f > 0) return 1;
     if (f < 0) return -1;
@@ -40,7 +40,7 @@ class Plane {
 
  private:
   void Normalize() {
-    const float l = Normal.Length();
+    const float l = glm::length(Normal);
     Normal /= l;
     D /= l;
   }

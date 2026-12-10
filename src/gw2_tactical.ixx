@@ -153,8 +153,8 @@ export class GW2TacticalDisplay
 
   bool TacticalIconsOnEdge = false;
   float asp = 0;
-  math::Matrix4x4 cam;
-  math::Matrix4x4 persp;
+  glm::mat4 cam{1.0f};
+  glm::mat4 persp{1.0f};
   math::Rect drawrect;
 
   std::vector<POI*> mapPOIs;

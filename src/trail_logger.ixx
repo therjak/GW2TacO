@@ -43,8 +43,8 @@ export class GW2Trail {
   void Draw();
   void Update();
   void SetupAndDraw(renderer::ConstantBuffer* constBuffer,
-                    renderer::Texture* texture, math::Matrix4x4& cam,
-                    const math::Matrix4x4& persp, float one, bool scaleData,
+                    renderer::Texture* texture, const glm::mat4& cam,
+                    const glm::mat4& persp, float one, bool scaleData,
                     int32_t fadeoutBubble, std::array<float, 8>* data,
                     float fadeAlpha, float width, float uvScale, float width2d);
   void SetCategory(GW2TacticalCategory* t);
@@ -117,8 +117,8 @@ export class GW2TrailDisplay : public gui::GuiType<"gw2Trails", gui::Widget> {
                                   const std::string_view& categoryZip);
 
   float asp_ = 0;
-  math::Matrix4x4 cam_;
-  math::Matrix4x4 persp_;
+  glm::mat4 cam_{1.0f};
+  glm::mat4 persp_{1.0f};
   math::Rect draw_rect_;
 
   std::unique_ptr<renderer::VertexShader> vx_shader_;

@@ -1688,15 +1688,15 @@ void GW2TacO::OnDraw(gui::DrawAPI* API) {
           if (p.map_id == mumble_link.GetMapID() && !p.category) {
             Vector3 d = p.position - center;
 
-            maxdistance3d = std::max(d.Length(), maxdistance3d);
+            maxdistance3d = std::max(glm::length(d), maxdistance3d);
             d.y = 0;
-            maxdistance2d = std::max(d.Length(), maxdistance2d);
+            maxdistance2d = std::max(glm::length(d), maxdistance2d);
           }
         }
 
         float playerdist =
             /*WorldToGameCoords*/ (
-                (center - mumble_link.GetCharPosition()).Length());
+                glm::length(center - mumble_link.GetCharPosition()));
         maxdistance2d = /*WorldToGameCoords*/ (maxdistance2d);
         maxdistance3d = /*WorldToGameCoords*/ (maxdistance3d);
 
@@ -2064,28 +2064,29 @@ void GW2TacO::StoreIconSizes() {
 void GW2TacO::AdjustMenuForWindowTooSmallScale(float scale) {
   if (!iconSizesStored) return;
 
+  auto scale_rect = [scale](const Rect& r) {
+    return Rect(Point(math::Vector2(r.TopLeft()) * scale),
+                Point(math::Vector2(r.BottomRight()) * scale));
+  };
+
   auto taco = dynamic_cast<gui::Button*>(FindChildByID("MenuButton", "button"));
   if (taco) {
-    taco->SetPosition(Rect(tacoIconRect.TopLeft() * scale,
-                           tacoIconRect.BottomRight() * scale));
+    taco->SetPosition(scale_rect(tacoIconRect));
   }
 
   auto menuHover = FindChildByID("MenuHoverBox");
   if (menuHover) {
-    menuHover->SetPosition(Rect(menuHoverRect.TopLeft() * scale,
-                                menuHoverRect.BottomRight() * scale));
+    menuHover->SetPosition(scale_rect(menuHoverRect));
   }
 
   auto tpButton = dynamic_cast<gui::Button*>(
       FindChildByID("TPButton", "clickthroughbutton"));
   if (tpButton) {
-    tpButton->SetPosition(Rect(tpButtonRect.TopLeft() * scale,
-                               tpButtonRect.BottomRight() * scale));
+    tpButton->SetPosition(scale_rect(tpButtonRect));
   }
 
   auto tpHighlight = FindChildByID("RedCircle");
   if (tpHighlight) {
-    tpHighlight->SetPosition(Rect(tpHighlightRect.TopLeft() * scale,
-                                  tpHighlightRect.BottomRight() * scale));
+    tpHighlight->SetPosition(scale_rect(tpHighlightRect));
   }
 }

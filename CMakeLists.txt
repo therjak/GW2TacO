@@ -40,8 +40,14 @@ FetchContent_Declare(
   vulkanmemoryallocator
   URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.1.0.tar.gz
 )
+FetchContent_Declare(
+  glm
+  URL https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
+)
+set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
 
-FetchContent_MakeAvailable(googletest json vulkan_headers volk vulkanmemoryallocator)
+FetchContent_MakeAvailable(googletest json vulkan_headers volk vulkanmemoryallocator glm)
 
 # Force volk to use the fetched headers
 target_include_directories(volk PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
