@@ -1,9 +1,6 @@
 module;
-#include <atomic>
 #include <cassert>
-#include <future>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -11,11 +8,11 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/lock_free_queue.h"
 
 export module taco.map_timer;
 
 import math;
+import taco.api_scheduler;
 import whiteboard;
 import xml;
 
@@ -79,15 +76,16 @@ export class GW2MapTimer : public gui::GuiType<"maptimer", gui::Widget> {
   void SetLayout(const xml::XMLNode& node);
   void UpdateScrollbarData(int ypos, const math::Rect& cl);
 
+  struct MapTimerSnapshot {
+    std::unordered_set<std::string> world_bosses;
+    std::unordered_set<std::string> mapchests;
+  };
+
   int32_t last_ypos_ = -1;
 
-  LockFreeQueue<std::unordered_set<std::string>> boss_queue_;
-  LockFreeQueue<std::unordered_set<std::string>> mapchest_queue_;
-
-  int32_t last_fetch_time_ = 0;
+  std::string active_api_key_;
+  taco::PeriodicData<MapTimerSnapshot> map_timer_data_;
 
   std::unordered_set<std::string> world_bosses_;
   std::unordered_set<std::string> mapchests_;
-
-  std::future<void> fetch_task_;
 };

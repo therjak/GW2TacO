@@ -1,4 +1,6 @@
 module;
+#include <windows.h>
+
 #include <cstdio>
 #include <format>
 #include <string>
@@ -9,10 +11,10 @@ module;
 #include "src/base/logger.h"
 #include "src/base/socket.h"
 #include "src/base/string_format.h"
-#include "src/gw2_tactical.h"
 
 module taco.ts3connection;
 
+import taco.gw2_tactical;
 import taco.overlay_config;
 import time;
 

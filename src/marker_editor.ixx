@@ -5,11 +5,11 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/gw2_tactical.h"
-
 export module taco.marker_editor;
 
 import math;
+import taco.gw2_tactical;
+import taco.tactical_category;
 import whiteboard;
 import xml;
 

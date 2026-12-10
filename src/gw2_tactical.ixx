@@ -1,11 +1,11 @@
-#pragma once
+module;
 #include <objbase.h>
 
-#include <atomic>
 #include <cassert>
-#include <future>
+#include <cstdint>
+#include <cstring>
+#include <ctime>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -14,9 +14,11 @@
 
 #include "src/base/color.h"
 #include "src/base/hasher.h"
-#include "src/base/lock_free_queue.h"
+
+export module taco.gw2_tactical;
 
 import math;
+import taco.api_scheduler;
 import taco.marker_data;
 import taco.poi_behavior;
 import taco.tactical_category;
@@ -24,7 +26,9 @@ import taco.web;
 import whiteboard;
 import xml;
 
-struct POI {
+export using ::GUID;
+
+export struct POI {
   void SetCategory(GW2TacticalCategory* t);
 
   bool IsVisible(
@@ -53,7 +57,7 @@ struct POI {
   GW2TacticalCategory* category = nullptr;
 };
 
-struct POIActivationDataKey {
+export struct POIActivationDataKey {
   POIActivationDataKey() = default;
 
   POIActivationDataKey(GUID g, int inst) : guid(g), uniqueData(inst) {}
@@ -65,20 +69,20 @@ struct POIActivationDataKey {
   int uniqueData = 0;
 };
 
-namespace std {
+export namespace std {
 template <>
 struct hash<POIActivationDataKey> {
   std::size_t operator()(const POIActivationDataKey& guid) const;
 };
 }  // namespace std
 
-struct POIActivationData {
+export struct POIActivationData {
   GUID poiguid{};
   int uniqueData = 0;
   time_t lastUpdateTime = 0;
 };
 
-struct POIRoute {
+export struct POIRoute {
   std::string name;
   bool backwards = true;
   std::vector<GUID> route;
@@ -91,20 +95,31 @@ struct POIRoute {
   int32_t activeItem = -1;
 };
 
-uint32_t DictionaryHash(const GUID& i);
-uint32_t DictionaryHash(const POIActivationDataKey& i);
+export uint32_t DictionaryHash(const GUID& i);
+export uint32_t DictionaryHash(const POIActivationDataKey& i);
 
-typedef std::unordered_map<GUID, POI> POISet;
-extern std::unordered_map<int, POISet> POIs;
+export struct GuidHash {
+  std::size_t operator()(const GUID& guid) const;
+};
 
-extern std::unordered_map<POIActivationDataKey, POIActivationData>
+export struct GuidEqual {
+  bool operator()(const GUID& lhs, const GUID& rhs) const {
+    return std::memcmp(&lhs, &rhs, sizeof(GUID)) == 0;
+  }
+};
+
+export typedef std::unordered_map<GUID, POI, GuidHash, GuidEqual> POISet;
+export extern std::unordered_map<int, POISet> POIs;
+
+export extern std::unordered_map<POIActivationDataKey, POIActivationData>
     ActivationData;
-extern std::vector<POIRoute> Routes;
-extern gui::AtlasHandle DefaultIconHandle;
+export extern std::vector<POIRoute> Routes;
+export extern gui::AtlasHandle DefaultIconHandle;
 
-POISet& GetMapPOIs();
+export POISet& GetMapPOIs();
 
-class GW2TacticalDisplay : public gui::GuiType<"gw2tactical", gui::Widget> {
+export class GW2TacticalDisplay
+    : public gui::GuiType<"gw2tactical", gui::Widget> {
  public:
   GW2TacticalDisplay();
   static inline GW2TacticalDisplay* Create(gui::Widget* Parent,
@@ -146,31 +161,30 @@ class GW2TacticalDisplay : public gui::GuiType<"gw2tactical", gui::Widget> {
   std::vector<POI*> minimapPOIs;
   bool drawWvWNames = false;
 
-  int32_t lastFetchTime = 0;
-
-  LockFreeQueue<std::unordered_map<int32_t, Achievement>> achievements_queue;
+  std::string achievements_api_key_;
+  taco::PeriodicData<std::unordered_map<int32_t, Achievement>>
+      achievements_data_;
   std::unordered_map<int32_t, Achievement> achievements;
-  std::mutex achievements_mtx;
-  std::future<void> fetchTask;
 };
 
-void AddPOI();
-void DeletePOI();
-void UpdatePOI();
-void ImportPOIS();
-void ExportPOIS();
-void ImportPOIActivationData();
+export void AddPOI();
+export void DeletePOI();
+export void UpdatePOI();
+export void ImportPOIS();
+export void ExportPOIS();
+export void ImportPOIActivationData();
 
-void OpenTypeContextMenu(gui::ContextMenu* ctx,
-                         std::vector<GW2TacticalCategory*>& category_list_,
-                         bool AddVisibilityMarkers = false, int32_t BaseID = 0,
-                         bool closeOnClick = false);
-void OpenTypeContextMenu(gui::ContextItem* ctx,
-                         std::vector<GW2TacticalCategory*>& category_list_,
-                         bool AddVisibilityMarkers = false, int32_t BaseID = 0,
-                         bool closeOnClick = false);
+export void OpenTypeContextMenu(
+    gui::ContextMenu* ctx, std::vector<GW2TacticalCategory*>& category_list_,
+    bool AddVisibilityMarkers = false, int32_t BaseID = 0,
+    bool closeOnClick = false);
+export void OpenTypeContextMenu(
+    gui::ContextItem* ctx, std::vector<GW2TacticalCategory*>& category_list_,
+    bool AddVisibilityMarkers = false, int32_t BaseID = 0,
+    bool closeOnClick = false);
 
-float WorldToGameCoords(float world);
-float GameToWorldCoords(float game);
-void FindClosestRouteMarkers(bool force);
-float GetMapFade();
+export float WorldToGameCoords(float world);
+export float GameToWorldCoords(float game);
+export void FindClosestRouteMarkers(bool force);
+export float GetMapFade();
+export void FlushZipDict();

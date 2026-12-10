@@ -1,20 +1,25 @@
 module;
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <format>
-#include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-#include "src/gw2_tactical.h"
+#include "src/base/color.h"
 #include "src/util/png_decompressor.h"
 
 module taco.tp_tracker;
 
 import math;
+import taco.api_scheduler;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.overlay_config;
 import taco.web;
@@ -99,227 +104,252 @@ void TPTracker::OnDraw(gui::DrawAPI* api) {
       GW2::api_key_manager.DisplayStatusText(api, f);
   GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
 
-  if (key && key->Valid() &&
-      (GetTime() - last_fetch_time_ > 150000 || !last_fetch_time_)) {
-    if (!fetch_task_.valid() || fetch_task_.wait_for(std::chrono::seconds(0)) ==
-                                    std::future_status::ready) {
-      last_fetch_time_ = GetTime();
-      fetch_task_ = std::async(std::launch::async, [this, key]() {
-        auto qbuys = key->QueryAPI("/v2/commerce/transactions/current/buys");
-        auto qsells = key->QueryAPI("/v2/commerce/transactions/current/sells");
+  if (key && key->Valid()) {
+    const std::string key_str = key->Key();
+    if (!tp_data_.IsRunning() || active_api_key_ != key_str) {
+      active_api_key_ = key_str;
+      tp_data_.Start(
+          taco::GetApiScheduler(), std::chrono::milliseconds(150000),
+          [api_key = key_str](std::stop_token st) -> std::optional<TPSnapshot> {
+            if (st.stop_requested()) return std::nullopt;
+            TPSnapshot snap;
 
-        std::vector<TransactionItem> incoming = ParseTransactionList(qbuys);
-        std::vector<TransactionItem> outgoing = ParseTransactionList(qsells);
+            auto qbuys =
+                GW2::QueryAPI("/v2/commerce/transactions/current/buys", api_key);
+            if (st.stop_requested()) return std::nullopt;
+            auto qsells = GW2::QueryAPI(
+                "/v2/commerce/transactions/current/sells", api_key);
+            if (st.stop_requested()) return std::nullopt;
 
-        std::vector<int32_t> unknown_items;
-        std::vector<int32_t> price_check_list;
+            snap.buys = ParseTransactionList(qbuys);
+            snap.sells = ParseTransactionList(qsells);
 
-        auto process_items = [&](const std::vector<TransactionItem>& items) {
-          for (const auto& item_data : items) {
-            if (!HasGW2ItemData(item_data.item_id)) {
-              unknown_items.push_back(item_data.item_id);
-            }
+            std::vector<int32_t> unknown_items;
+            std::vector<int32_t> price_check_list;
 
-            if (std::find(price_check_list.begin(), price_check_list.end(),
-                          item_data.item_id) == price_check_list.end()) {
-              price_check_list.push_back(item_data.item_id);
-            }
-          }
-        };
+            auto process_items = [&](const std::vector<TransactionItem>& items) {
+              for (const auto& item_data : items) {
+                if (!HasGW2ItemData(item_data.item_id) &&
+                    std::find(unknown_items.begin(), unknown_items.end(),
+                              item_data.item_id) == unknown_items.end()) {
+                  unknown_items.push_back(item_data.item_id);
+                }
 
-        process_items(incoming);
-        process_items(outgoing);
+                if (std::find(price_check_list.begin(), price_check_list.end(),
+                              item_data.item_id) == price_check_list.end()) {
+                  price_check_list.push_back(item_data.item_id);
+                }
+              }
+            };
 
-        std::string item_ids;
+            process_items(snap.buys);
+            process_items(snap.sells);
 
-        if (!unknown_items.empty()) {
-          for (const auto& i : unknown_items) {
-            item_ids += std::to_string(i) + ',';
-          }
+            if (!unknown_items.empty() && !st.stop_requested()) {
+              std::string item_ids;
+              for (const auto& i : unknown_items) {
+                item_ids += std::to_string(i) + ',';
+              }
 
-          // https://api.guildwars2.com/v2/items?ids=28445,12452
-          auto items =
-              "{\"items\":" + key->QueryAPI("/v2/items?ids=" + item_ids) + "}";
+              auto items =
+                  "{\"items\":" +
+                  GW2::QueryAPI("/v2/items?ids=" + item_ids, api_key) + "}";
 
-          std::vector<GW2ItemData> parsed_items = ParseGW2Items(items);
+              snap.new_items = ParseGW2Items(items);
 
-          for (auto& item_data : parsed_items) {
-            if (!item_data.icon_file.empty()) {
-              if (item_data.icon_file.find("https://render.guildwars2.com/") ==
-                  0) {
-                auto png = FetchHTTPS("render.guildwars2.com",
-                                      item_data.icon_file.substr(29));
+              for (const auto& item_data : snap.new_items) {
+                if (st.stop_requested()) return std::nullopt;
+                if (!item_data.icon_file.empty() &&
+                    item_data.icon_file.find(
+                        "https://render.guildwars2.com/") == 0) {
+                  auto png = FetchHTTPS("render.guildwars2.com",
+                                        item_data.icon_file.substr(29));
 
-                std::unique_ptr<uint8_t[]> image_data = nullptr;
-                int32_t x_res = 0, y_res = 0;
-                if (DecompressPNG((uint8_t*)png.c_str(), png.size(),
-                                  &image_data, &x_res, &y_res)) {
-                  ARGBtoABGR(image_data.get(), x_res, y_res);
-                  Rect area = Rect(0, 0, x_res, y_res);
-                  item_data.icon = GetApplication()->GetAtlas()->AddImage(
-                      image_data.get(), x_res, y_res, area);
+                  std::unique_ptr<uint8_t[]> image_data = nullptr;
+                  int32_t x_res = 0, y_res = 0;
+                  if (DecompressPNG(reinterpret_cast<uint8_t*>(png.data()),
+                                    png.size(), &image_data, &x_res, &y_res)) {
+                    ARGBtoABGR(image_data.get(), x_res, y_res);
+                    DownloadedIcon icon;
+                    icon.item_id = item_data.item_id;
+                    icon.width = x_res;
+                    icon.height = y_res;
+                    const size_t byte_count =
+                        static_cast<size_t>(x_res) * y_res * 4;
+                    icon.pixels.assign(image_data.get(),
+                                       image_data.get() + byte_count);
+                    snap.new_icons.push_back(std::move(icon));
+                  }
                 }
               }
             }
 
-            SetGW2ItemData(item_data);
+            if (!price_check_list.empty() && !st.stop_requested()) {
+              std::string price_ids;
+              for (const auto& i : price_check_list) {
+                price_ids += std::to_string(i) + ',';
+              }
+
+              auto items =
+                  "{\"items\":" +
+                  GW2::QueryAPI("/v2/commerce/prices?ids=" + price_ids,
+                                api_key) +
+                  "}";
+
+              snap.prices = ParseCommercePrices(items);
+            }
+
+            return snap;
+          });
+    }
+  } else if (tp_data_.IsRunning()) {
+    tp_data_.Stop();
+    active_api_key_.clear();
+  }
+
+  if (auto snap = tp_data_.TakeNew()) {
+    for (auto item_data : snap->new_items) {
+      SetGW2ItemData(item_data);
+    }
+    for (const auto& icon : snap->new_icons) {
+      if (!HasGW2ItemData(icon.item_id) || icon.pixels.empty()) continue;
+      GW2ItemData item_data = GetGW2ItemData(icon.item_id);
+      Rect area = Rect(0, 0, icon.width, icon.height);
+      item_data.icon = GetApplication()->GetAtlas()->AddImage(
+          const_cast<uint8_t*>(icon.pixels.data()), icon.width, icon.height,
+          area);
+      SetGW2ItemData(item_data);
+    }
+    for (const auto& price : snap->prices) {
+      if (!HasGW2ItemData(price.id)) continue;
+      if (price.buys.unit_price == 0 && price.sells.unit_price == 0) continue;
+      GW2ItemData item_data = GetGW2ItemData(price.id);
+      item_data.buy_price = price.buys.unit_price;
+      item_data.sell_price = price.sells.unit_price;
+      SetGW2ItemData(item_data);
+    }
+    buys_ = snap->buys;
+    sells_ = snap->sells;
+  }
+
+  int32_t posy = 0;
+  int32_t lh = f->GetLineHeight();
+
+  if (!buys_.empty() && GetConfigValue("TPTrackerShowBuys")) {
+    std::vector<int32_t> showed_already;
+
+    int32_t text_pos_y = posy;
+    int32_t written_count = 0;
+
+    posy += lh + 2;
+
+    for (size_t x = 0; x < buys_.size(); x++) {
+      if (!HasGW2ItemData(buys_[x].item_id)) continue;
+
+      const auto& itemData = GetGW2ItemData(buys_[x].item_id);
+      bool outbid = buys_[x].price < itemData.buy_price;
+
+      if (next_sell_only &&
+          std::find(showed_already.begin(), showed_already.end(),
+                    itemData.item_id) != showed_already.end()) {
+        continue;
+      }
+
+      if (!only_show_outbid || outbid) {
+        int32_t price = buys_[x].price;
+        if (next_sell_only) {
+          for (size_t y = x; y < buys_.size(); y++) {
+            if (buys_[y].item_id == buys_[x].item_id) {
+              price = std::max(buys_[y].price, buys_[x].price);
+            }
           }
         }
 
-        {
-          for (const auto& i : price_check_list) {
-            item_ids += std::to_string(i) + ',';
-          }
-
-          // https://api.guildwars2.com/v2/commerce/prices?ids=19684,19709
-          auto items = "{\"items\":" +
-                       key->QueryAPI(("/v2/commerce/prices?ids=" + item_ids)) +
-                       "}";
-
-          std::vector<CommercePrice> prices = ParseCommercePrices(items);
-          for (const auto& price : prices) {
-            if (!HasGW2ItemData(price.id)) continue;
-            if (price.buys.unit_price == 0 && price.sells.unit_price == 0)
-              continue;
-
-            GW2ItemData itemData = GetGW2ItemData(price.id);
-            itemData.buy_price = price.buys.unit_price;
-            itemData.sell_price = price.sells.unit_price;
-            SetGW2ItemData(itemData);
+        if (itemData.icon) {
+          api->DrawAtlasElement(itemData.icon,
+                                Rect(lh, posy, lh * 2 + 5, posy + lh + 5),
+                                false, false, true, true, Color{0xffffffff});
+        }
+        auto text = itemData.name + " " + ToGold(price);
+        if (buys_[x].quantity > 1) {
+          text = std::format("{:d} ", buys_[x].quantity) + text;
+        }
+        f->Write(api, text, Point(static_cast<int>(lh * 2.5 + 3), posy + 3),
+                 !outbid ? Color{0xffffffff} : Color{0xffee6655});
+        written_count++;
+        posy += lh + 6;
+        if (next_sell_only) {
+          if (std::find(showed_already.begin(), showed_already.end(),
+                        itemData.item_id) == showed_already.end()) {
+            showed_already.push_back(itemData.item_id);
           }
         }
+      }
+    }
+    posy += 2;
 
-        {
-          std::lock_guard<std::mutex> lock_guard(transaction_mtx_);
-          buys_ = incoming;
-          sells_ = outgoing;
-        }
-      });
+    if (written_count) {
+      f->Write(api, DICT(only_show_outbid ? "outbidbuys" : "buylist"),
+               Point(0, text_pos_y), Color{0xffffffff});
+    } else {
+      posy -= lh + 4;
     }
   }
 
-  {
-    std::lock_guard<std::mutex> lock_guard(transaction_mtx_);
+  if (!sells_.empty() && GetConfigValue("TPTrackerShowSells")) {
+    std::vector<int32_t> showed_already;
 
-    int32_t posy = 0;
-    int32_t lh = f->GetLineHeight();
+    int32_t text_pos_y = posy;
+    int32_t written_count = 0;
 
-    if (!buys_.empty() && GetConfigValue("TPTrackerShowBuys")) {
-      std::vector<int32_t> showed_already;
+    posy += lh + 2;
 
-      int32_t text_pos_y = posy;
-      int32_t written_count = 0;
+    for (size_t x = 0; x < sells_.size(); x++) {
+      if (!HasGW2ItemData(sells_[x].item_id)) continue;
+      const auto& itemData = GetGW2ItemData(sells_[x].item_id);
+      bool outbid = sells_[x].price > itemData.sell_price;
 
-      posy += lh + 2;
-
-      for (size_t x = 0; x < buys_.size(); x++) {
-        if (!HasGW2ItemData(buys_[x].item_id)) continue;
-
-        const auto& itemData = GetGW2ItemData(buys_[x].item_id);
-        bool outbid = buys_[x].price < itemData.buy_price;
-
-        if (next_sell_only &&
-            std::find(showed_already.begin(), showed_already.end(),
-                      itemData.item_id) != showed_already.end()) {
-          continue;
-        }
-
-        if (!only_show_outbid || outbid) {
-          int32_t price = buys_[x].price;
-          if (next_sell_only) {
-            for (size_t y = x; y < buys_.size(); y++) {
-              if (buys_[y].item_id == buys_[x].item_id) {
-                price = std::max(buys_[y].price, buys_[x].price);
-              }
-            }
-          }
-
-          if (itemData.icon) {
-            api->DrawAtlasElement(itemData.icon,
-                                  Rect(lh, posy, lh * 2 + 5, posy + lh + 5),
-                                  false, false, true, true, Color{0xffffffff});
-          }
-          auto text = itemData.name + " " + ToGold(price);
-          if (buys_[x].quantity > 1) {
-            text = std::format("{:d} ", buys_[x].quantity) + text;
-          }
-          f->Write(api, text, Point(static_cast<int>(lh * 2.5 + 3), posy + 3),
-                   !outbid ? Color{0xffffffff} : Color{0xffee6655});
-          written_count++;
-          posy += lh + 6;
-          if (next_sell_only) {
-            if (std::find(showed_already.begin(), showed_already.end(),
-                          itemData.item_id) == showed_already.end()) {
-              showed_already.push_back(itemData.item_id);
-            }
-          }
-        }
+      if (next_sell_only &&
+          std::find(showed_already.begin(), showed_already.end(),
+                    itemData.item_id) != showed_already.end()) {
+        continue;
       }
-      posy += 2;
 
-      if (written_count) {
-        f->Write(api, DICT(only_show_outbid ? "outbidbuys" : "buylist"),
-                 Point(0, text_pos_y), Color{0xffffffff});
-      } else {
-        posy -= lh + 4;
+      if (!only_show_outbid || outbid) {
+        int32_t price = sells_[x].price;
+        if (next_sell_only) {
+          for (size_t y = x; y < sells_.size(); y++) {
+            if (sells_[y].item_id == sells_[x].item_id) {
+              price = std::min(sells_[y].price, sells_[x].price);
+            }
+          }
+        }
+
+        if (itemData.icon) {
+          api->DrawAtlasElement(itemData.icon,
+                                Rect(lh, posy, lh * 2 + 5, posy + lh + 5),
+                                false, false, true, true, Color{0xffffffff});
+        }
+        auto text = itemData.name + " " + ToGold(price);
+        if (sells_[x].quantity > 1) {
+          text = std::format("{:d} ", sells_[x].quantity) + text;
+        }
+        f->Write(api, text, Point(static_cast<int>(lh * 2.5 + 3), posy + 3),
+                 !outbid ? Color{0xffffffff} : Color{0xffee6655});
+        written_count++;
+        posy += lh + 6;
+        if (next_sell_only) {
+          if (std::find(showed_already.begin(), showed_already.end(),
+                        itemData.item_id) == showed_already.end()) {
+            showed_already.push_back(itemData.item_id);
+          }
+        }
       }
     }
 
-    if (!sells_.empty() && GetConfigValue("TPTrackerShowSells")) {
-      std::vector<int32_t> showed_already;
-
-      int32_t text_pos_y = posy;
-      int32_t written_count = 0;
-
-      posy += lh + 2;
-
-      for (size_t x = 0; x < sells_.size(); x++) {
-        if (!HasGW2ItemData(sells_[x].item_id)) continue;
-        const auto& itemData = GetGW2ItemData(sells_[x].item_id);
-        bool outbid = sells_[x].price > itemData.sell_price;
-
-        if (next_sell_only &&
-            std::find(showed_already.begin(), showed_already.end(),
-                      itemData.item_id) != showed_already.end()) {
-          continue;
-        }
-
-        if (!only_show_outbid || outbid) {
-          int32_t price = sells_[x].price;
-          if (next_sell_only) {
-            for (size_t y = x; y < sells_.size(); y++) {
-              if (sells_[y].item_id == sells_[x].item_id) {
-                price = std::min(sells_[y].price, sells_[x].price);
-              }
-            }
-          }
-
-          if (itemData.icon) {
-            api->DrawAtlasElement(itemData.icon,
-                                  Rect(lh, posy, lh * 2 + 5, posy + lh + 5),
-                                  false, false, true, true, Color{0xffffffff});
-          }
-          auto text = itemData.name + " " + ToGold(price);
-          if (sells_[x].quantity > 1) {
-            text = std::format("{:d} ", sells_[x].quantity) + text;
-          }
-          f->Write(api, text, Point(static_cast<int>(lh * 2.5 + 3), posy + 3),
-                   !outbid ? Color{0xffffffff} : Color{0xffee6655});
-          written_count++;
-          posy += lh + 6;
-          if (next_sell_only) {
-            if (std::find(showed_already.begin(), showed_already.end(),
-                          itemData.item_id) == showed_already.end()) {
-              showed_already.push_back(itemData.item_id);
-            }
-          }
-        }
-      }
-
-      if (written_count) {
-        f->Write(api, DICT(only_show_outbid ? "outbidsells" : "selllist"),
-                 Point(0, text_pos_y), Color{0xffffffff});
-      }
+    if (written_count) {
+      f->Write(api, DICT(only_show_outbid ? "outbidsells" : "selllist"),
+               Point(0, text_pos_y), Color{0xffffffff});
     }
   }
 

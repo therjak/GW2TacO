@@ -4,22 +4,26 @@ module;
 #include <shellapi.h>  // TODO: open web page
 
 #include <algorithm>
+#include <chrono>
 #include <format>
-#include <future>
 #include <mutex>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/logger.h"
 #include "src/build_count.h"
-#include "src/gw2_tactical.h"
 
 module taco.gw2taco;
 
+import taco.api_scheduler;
 import taco.app;
 import taco.build_info;
 import taco.dungeon_progress;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.map_timer;
 import taco.marker_editor;
@@ -2013,27 +2017,31 @@ void GW2TacO::TurnOffTPLight() {
 }
 
 void GW2TacO::CheckItemPickup() {
-  if (GetTime() - last_pickup_fetch_time_ < 1000 * 60) return;
-
-  if (pickup_fetch_task_.valid() &&
-      pickup_fetch_task_.wait_for(std::chrono::seconds(0)) !=
-          std::future_status::ready)
-    return;
-
-  last_pickup_fetch_time_ = GetTime();
-
-  pickup_fetch_task_ = std::async(std::launch::async, [this]() {
-    auto key = GW2::api_key_manager.GetIdentifiedAPIKey();
-    if (key && key->HasCaps("inventories")) {
-      auto pickupData = key->QueryAPI("/v2/account/inventory");
-      if (pickupData != last_item_pickup_) {
-        if (!last_item_pickup_.empty()) {
-          TurnOnTPLight();
-        }
-        last_item_pickup_ = pickupData;
-      }
+  auto key = GW2::api_key_manager.GetIdentifiedAPIKey();
+  if (key && key->Valid() && key->HasCaps("inventories")) {
+    const std::string key_str = key->Key();
+    if (!pickup_data_.IsRunning() || pickup_api_key_ != key_str) {
+      pickup_api_key_ = key_str;
+      pickup_data_.Start(
+          taco::GetApiScheduler(), std::chrono::milliseconds(60000),
+          [api_key = key_str](std::stop_token st) -> std::optional<std::string> {
+            if (st.stop_requested()) return std::nullopt;
+            return GW2::QueryAPI("/v2/account/inventory", api_key);
+          });
     }
-  });
+  } else if (pickup_data_.IsRunning()) {
+    pickup_data_.Stop();
+    pickup_api_key_.clear();
+  }
+
+  if (auto pickup_data = pickup_data_.TakeNew()) {
+    if (*pickup_data != last_item_pickup_) {
+      if (!last_item_pickup_.empty()) {
+        TurnOnTPLight();
+      }
+      last_item_pickup_ = *pickup_data;
+    }
+  }
 }
 
 void GW2TacO::StoreIconSizes() {

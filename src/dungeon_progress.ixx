@@ -1,20 +1,17 @@
 module;
 #include <atomic>
 #include <cassert>
-#include <future>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "src/base/lock_free_queue.h"
-
 export module taco.dungeon_progress;
 
 import math;
+import taco.api_scheduler;
 import whiteboard;
 import xml;
 
@@ -62,16 +59,17 @@ export class DungeonProgress
                           gui::MessageType type) override;
 
  private:
+  struct DungeonSnapshot {
+    std::unordered_set<std::string> dungeons;
+    std::unordered_set<int32_t> frequenter;
+  };
+
   void OnDraw(gui::DrawAPI* api) override;
 
   math::Point last_pos_;
 
-  LockFreeQueue<std::unordered_set<std::string>> dungeon_queue_;
-  LockFreeQueue<std::unordered_set<int32_t>> dungeon_achievements_queue_;
-
-  std::atomic<bool> being_fetched_ = false;
-  int32_t last_fetch_time_ = 0;
+  std::string active_api_key_;
+  taco::PeriodicData<DungeonSnapshot> dungeon_data_;
 
   std::vector<Dungeon> dungeons_;
-  std::future<void> fetch_task_;
 };

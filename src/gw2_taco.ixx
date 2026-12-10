@@ -1,19 +1,22 @@
 module;
+#include <objbase.h>
+
 #include <cassert>
-#include <future>
 #include <memory>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "src/gw2_tactical.h"
-
 export module taco.gw2taco;
 
+import math;
+import taco.api_scheduler;
+import taco.gw2_tactical;
+import taco.tactical_category;
 import taco.ts3connection;
 import whiteboard;
+import xml;
 
 export enum class TacOKeyAction : int32_t {
   NoAction = 0,
@@ -121,12 +124,12 @@ export class GW2TacO : public gui::GuiType<"GW2TacO", gui::Widget> {
   int32_t last_menu_hover_transition_time_ = 0;
 
   std::string last_item_pickup_;
-  int32_t last_pickup_fetch_time_ = 0;
+  std::string pickup_api_key_;
+  taco::PeriodicData<std::string> pickup_data_;
   bool show_pickup_highlight_ = false;
   float last_scale_value_ = 1.0f;
 
   std::string mouse_tool_tip_;
-  std::future<void> pickup_fetch_task_;
 };
 
 export constexpr std::string_view kUiFileNames[] = {

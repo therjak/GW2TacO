@@ -1,26 +1,28 @@
 module;
+#include <objbase.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <format>
-#include <future>
+#include <stop_token>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <unordered_map>
 #include <vector>
-
-#include "src/gw2_tactical.h"
 
 module taco.wvw;
 
 import math;
+import taco.api_scheduler;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.language;
 import taco.mumble_link;
 import taco.overlay_config;
 import taco.poi_behavior;
+import taco.tactical_category;
 import taco.web;
 import time;
 
@@ -170,16 +172,22 @@ void ParseISO8601(const char* text, time_t& iso_time, char& flag) {
 void LoadWvwObjectives() {
   // https://api.guildwars2.com/v2/wvw/objectives
 
-  static std::future<void> wvw_poll_task = std::async(std::launch::async, []() {
+  static std::atomic<bool> started{false};
+  if (started.exchange(true)) return;
+
+  taco::GetApiScheduler().PostOnce([](std::stop_token st) {
+    if (st.stop_requested()) return;
     std::unordered_map<int, Vector3> wvw_objective_coords;
     std::unordered_map<int, Rect> wvw_continent_rects;
 
     auto wvw_objectives_raw =
         FetchHTTPS("api.guildwars2.com", "/v2/wvw/objectives?ids=all");
+    if (st.stop_requested()) return;
 
     auto objs = ParseWvwObjectives(wvw_objectives_raw);
 
     for (auto& api_obj : objs) {
+      if (st.stop_requested()) return;
       if (api_obj.id.empty()) continue;
 
       int map_id = 0, obj_ident = 0;
@@ -265,23 +273,18 @@ void LoadWvwObjectives() {
       poi.type_data_.behavior_ = POIBehavior::WvwObjective;
       wvw_pois[o.id] = poi;
     }
-    UpdateWvwStatus();
-    wvw_can_be_rendered = true;
+    wvw_can_be_rendered.store(true);
   });
 }
 
 void UpdateWvwStatus() {
+  if (!wvw_can_be_rendered.load()) return;
   if (wvw_map_ids.find(mumble_link.GetMapID()) == wvw_map_ids.end()) return;
 
-  static std::future<void> wvw_update_task;
+  static std::atomic<bool> in_flight{false};
   static std::chrono::steady_clock::time_point last_update_time;
 
-  if (wvw_update_task.valid()) {
-    if (wvw_update_task.wait_for(std::chrono::seconds(0)) !=
-        std::future_status::ready) {
-      return;
-    }
-  }
+  if (in_flight.load()) return;
 
   auto now = std::chrono::steady_clock::now();
   if (std::chrono::duration_cast<std::chrono::milliseconds>(now -
@@ -290,14 +293,26 @@ void UpdateWvwStatus() {
     return;
   }
 
-  wvw_update_task = std::async(std::launch::async, []() {
-    GW2::APIKeyManager::Status status = GW2::api_key_manager.GetStatus();
-    if (status != GW2::APIKeyManager::Status::OK) return;
-    GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
-    if (!key || !key->Valid() || !key->HasCaps("account")) return;
+  GW2::APIKeyManager::Status status = GW2::api_key_manager.GetStatus();
+  if (status != GW2::APIKeyManager::Status::OK) return;
+  GW2::APIKey* key = GW2::api_key_manager.GetIdentifiedAPIKey();
+  if (!key || !key->Valid() || !key->HasCaps("account")) return;
 
-    auto api_path = std::format("/v2/wvw/matches?world={:d}", key->WorldID());
+  const int world_id = key->WorldID();
+  if (in_flight.exchange(true)) return;
+  last_update_time = now;
+
+  const auto id = taco::GetApiScheduler().PostOnce([world_id](std::stop_token st) {
+    struct InFlightGuard {
+      std::atomic<bool>& flag;
+      ~InFlightGuard() { flag.store(false); }
+    } guard{in_flight};
+
+    if (st.stop_requested()) return;
+
+    auto api_path = std::format("/v2/wvw/matches?world={:d}", world_id);
     auto wvw_objective_ids = FetchHTTPS("api.guildwars2.com", api_path);
+    if (st.stop_requested()) return;
 
     WvwMatch match = ParseWvwMatch(wvw_objective_ids);
     if (!match.maps.empty()) {
@@ -326,6 +341,7 @@ void UpdateWvwStatus() {
       wvw_poi_updates.push(updates);
     }
   });
-
-  last_update_time = now;
+  if (id == 0) {
+    in_flight.store(false);
+  }
 }

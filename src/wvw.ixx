@@ -1,15 +1,16 @@
 module;
+#include <atomic>
 #include <ctime>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "src/base/lock_free_queue.h"
-#include "src/gw2_tactical.h"
 
 export module taco.wvw;
 
 import math;
+import taco.gw2_tactical;
 
 export struct WvwObjective {
   std::string id;
@@ -42,5 +43,5 @@ export std::vector<WvwObjective> wvw_objectives;
 
 export void LoadWvwObjectives();
 export void UpdateWvwStatus();
-export bool wvw_can_be_rendered = false;
+export std::atomic<bool> wvw_can_be_rendered{false};
 export std::unordered_map<std::string, POI> wvw_pois;

@@ -1,12 +1,13 @@
 module;
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
-
-#include "src/gw2_tactical.h"
 
 module taco.marker_editor;
 
 import math;
+import taco.gw2_tactical;
 import taco.mumble_link;
 import taco.overlay_config;
 import taco.trail_logger;
@@ -63,7 +64,7 @@ void GW2MarkerEditor::OnDraw(gui::DrawAPI* api) {
         hidden_ = false;
       }
 
-      if (current_poi_ != cpoi.guid) {
+      if (std::memcmp(&current_poi_, &cpoi.guid, sizeof(current_poi_)) != 0) {
         auto* type =
             dynamic_cast<gui::Label*>(FindChildByID("markertype", "label"));
         if (type) {

@@ -8,12 +8,13 @@ module;
 
 #include "src/base/logger.h"
 #include "src/base/timer.h"
-#include "src/gw2_tactical.h"
 
 module taco.overlay_config;
 
 import math;
+import taco.gw2_tactical;
 import taco.gw2taco;
+import taco.tactical_category;
 import xml;
 
 using math::Point;

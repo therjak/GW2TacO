@@ -1,13 +1,15 @@
 module;
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string>
 
-#include "src/gw2_tactical.h"
+#include "src/base/color.h"
 
 module taco.tactical_compass;
 
 import math;
+import taco.gw2_tactical;
 import taco.language;
 import taco.mumble_link;
 import taco.overlay_config;

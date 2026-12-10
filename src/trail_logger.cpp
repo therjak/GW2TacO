@@ -11,6 +11,7 @@ module;
 #include <utility>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/logger.h"
 #include "src/base/stream_reader.h"
 #include "src/base/stream_writer.h"
@@ -18,16 +19,17 @@ module;
 #include "src/core2/enums.h"
 #include "src/core2/texture.h"
 #include "src/core2/vk_shaders.h"
-#include "src/gw2_tactical.h"
 #include "src/util/miniz.h"
 
 module taco.trail_logger;
 
 import taco.app;
+import taco.gw2_tactical;
 import taco.mumble_link;
 import taco.overlay_config;
 import time;
 import whiteboard;
+import xml;
 
 #ifdef _WIN32
 #pragma comment(lib, "Comdlg32.lib")

@@ -21,13 +21,13 @@
 #include <thread>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/base/logger.h"
 #include "src/base/stream_reader.h"
 #include "src/base/stream_writer.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/core2/window_handler.h"
-#include "src/gw2_tactical.h"
 #include "src/resource.h"
 #include "src/util/miniz.h"
 
@@ -36,9 +36,11 @@
 #endif
 
 import math;
+import taco.api_scheduler;
 import taco.app;
 import taco.build_info;
 import taco.gw2;
+import taco.gw2_tactical;
 import taco.gw2taco;
 import taco.hp_grid;
 import taco.language;
@@ -519,8 +521,6 @@ extern "C++" bool DownloadFile(std::string_view url, StreamWriterMemory& mem);
 
 void ImportMarkerPack(gui::Application* App, std::string_view zipFile);
 
-void FlushZipDict();
-
 uint32_t lastSlowEventTime = 0;
 
 BOOL __stdcall gw2WindowFromPIDFunction(HWND hWnd, LPARAM a2) {
@@ -987,6 +987,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
         taco->TickScriptEngine();
         AutoSaveConfig();
         App->Display();
+        taco::GetApiScheduler().SetPeriodicPaused(App->GetRoot()->IsHidden());
         // App->GetDevice()->WaitRetrace();
         frame_triggered = false;
         lastRenderTime = currTime;
@@ -1062,6 +1063,7 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
   trails.clear();
 
   // cleanup
+  taco::GetApiScheduler().Stop();
   App.reset();
 
   localization.reset();

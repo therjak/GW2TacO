@@ -1,12 +1,14 @@
 module;
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
-#include "src/gw2_tactical.h"
+#include "src/base/color.h"
 
 module taco.range_display;
 
 import math;
+import taco.gw2_tactical;
 import taco.mumble_link;
 import taco.overlay_config;
 import whiteboard;
