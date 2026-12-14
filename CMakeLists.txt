@@ -16,7 +16,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(
   googletest
-  URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
+  URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz
 )
 # For Windows: Do not override the settings
 set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
@@ -27,7 +27,7 @@ FetchContent_Declare(
 set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   vulkan_headers
-  URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.3.296.tar.gz
+  URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.371.tar.gz
 )
 FetchContent_Declare(
   volk
@@ -38,11 +38,11 @@ set(VOLK_PULL_IN_VULKAN OFF CACHE BOOL "" FORCE)
 set(VULKAN_HEADERS_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   vulkanmemoryallocator
-  URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.1.0.tar.gz
+  URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz
 )
 FetchContent_Declare(
   glm
-  URL https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
+  URL https://github.com/g-truc/glm/archive/refs/tags/1.0.3.tar.gz
 )
 set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
