@@ -786,12 +786,16 @@ install(
 # Tests
 ################################################################################
 
-add_executable(gw2_tactical_test src/api_scheduler_test.cpp src/web_test.cpp src/core2/vk_device_test.cpp)
+add_executable(gw2_tactical_test src/api_scheduler_test.cpp src/trail_logger_test.cpp src/web_test.cpp src/core2/vk_device_test.cpp)
 target_link_libraries(gw2_tactical_test PRIVATE gtest_main taco)
 if(UNIX AND HAS_NO_DEPENDENT_LIBRARIES)
     target_link_options(gw2_tactical_test PRIVATE -Wl,--no-dependent-libraries)
 endif()
 use_props(gw2_tactical_test "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
+set_target_properties(gw2_tactical_test PROPERTIES
+INTERPROCEDURAL_OPTIMIZATION_RELEASE_MULTIBYTE "TRUE"
+INTERPROCEDURAL_OPTIMIZATION_RELEASE           "TRUE"
+)
 target_compile_definitions(gw2_tactical_test PRIVATE
     ${Common_Definitions}
     "MINIZ_NO_ZLIB_COMPATIBLE_NAMES"
