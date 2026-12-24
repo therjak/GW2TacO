@@ -1,6 +1,8 @@
 module;
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -108,6 +110,9 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
         if (!trail.type_data_.bits_.in_game_visible_ && showIngameTrails != 2) {
           continue;
         }
+        if (trail.category_ && !trail.category_->IsVisible()) {
+          continue;
+        }
 
         renderer::Texture* texture = nullptr;
         if (!trail.texture_) {
@@ -210,6 +215,9 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
             showMinimapTrails != 2) {
           continue;
         }
+        if (trail.category_ && !trail.category_->IsVisible()) {
+          continue;
+        }
 
         float trailWidth = trail.type_data_.mini_map_size_ * 0.5f;
         if (trail.type_data_.bits_.scale_with_zoom_) {
@@ -262,6 +270,9 @@ void GW2TrailDisplay::DrawProxy(gui::DrawAPI* API, bool miniMaprender) {
       for (auto& y : mapTrails) {
         auto& trail = *y.second;
         if (!trail.type_data_.bits_.big_map_visible_ && showBigmapTrails != 2) {
+          continue;
+        }
+        if (trail.category_ && !trail.category_->IsVisible()) {
           continue;
         }
 
@@ -651,6 +662,13 @@ void GW2TrailDisplay::ImportTrail() {
 void GW2Trail::Reset(int32_t _map_id /*= 0 */) {
   map_ = _map_id;
   positions_.clear();
+  trail_mesh_.reset();
+  idx_buf_.reset();
+  length_ = 0;
+  source_file_.clear();
+  source_zip_.clear();
+  keep_points_ = true;
+  mesh_built_ = false;
 }
 
 bool GW2Trail::SaveToFile(std::string_view fname) {
@@ -677,8 +695,12 @@ void GW2Trail::Build(renderer::Device* d, int32_t map_id, const float* points,
 
   trail_mesh_.reset();
   idx_buf_.reset();
+  length_ = 0;
 
-  if (pointCount <= 1) return;
+  if (!d) return;
+  mesh_built_ = true;
+
+  if (pointCount <= 1 || !points) return;
 
   auto vertices = std::make_unique<GW2TrailVertex[]>(size_t(pointCount) * 2);
   memset(vertices.get(), 0, sizeof(GW2TrailVertex) * pointCount * 2);
@@ -787,8 +809,168 @@ void GW2Trail::Build(renderer::Device* d, int32_t map_id, const float* points,
   }
 }
 
+namespace {
+
+std::vector<std::string> CandidateTrailPaths(std::string_view file_name) {
+  std::vector<std::string> paths;
+  std::string raw(file_name);
+  std::string normalized = raw;
+  std::replace(normalized.begin(), normalized.end(), '\\', '/');
+
+  paths.push_back(raw);
+  if (normalized != raw) {
+    paths.push_back(normalized);
+  }
+  paths.push_back("POIs/" + normalized);
+  return paths;
+}
+
+int LocateFileInZip(mz_zip_archive* zip, std::string_view file_name) {
+  std::string name(file_name);
+  int idx = mz_zip_reader_locate_file(zip, name.c_str(), nullptr, 0);
+  if (idx < 0 && name.find('\\') != std::string::npos) {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    idx = mz_zip_reader_locate_file(zip, name.c_str(), nullptr, 0);
+  }
+  if (idx >= 0 && !mz_zip_reader_is_file_a_directory(zip, idx)) {
+    return idx;
+  }
+  return -1;
+}
+
+bool ReadTrailHeaderFromZip(mz_zip_archive* zip, int idx, int32_t* out_map_id) {
+  mz_zip_archive_file_stat stat{};
+  if (!mz_zip_reader_file_stat(zip, idx, &stat) || stat.m_uncomp_size < 8) {
+    return false;
+  }
+
+  mz_zip_reader_extract_iter_state* iter =
+      mz_zip_reader_extract_iter_new(zip, idx, 0);
+  if (!iter) {
+    return false;
+  }
+
+  uint8_t header[8]{};
+  size_t total_read = 0;
+  while (total_read < sizeof(header)) {
+    const size_t n = mz_zip_reader_extract_iter_read(
+        iter, header + total_read, sizeof(header) - total_read);
+    if (n == 0) break;
+    total_read += n;
+  }
+  mz_zip_reader_extract_iter_free(iter);
+
+  if (total_read != sizeof(header)) {
+    return false;
+  }
+
+  std::memcpy(out_map_id, header + 4, sizeof(int32_t));
+  return true;
+}
+
+bool ReadTrailHeaderFromFile(const std::string& path, int32_t* out_map_id) {
+  std::FILE* fp = std::fopen(path.c_str(), "rb");
+  if (!fp) {
+    return false;
+  }
+
+  uint8_t header[8]{};
+  const size_t n = std::fread(header, 1, sizeof(header), fp);
+  std::fclose(fp);
+  if (n != sizeof(header)) {
+    return false;
+  }
+
+  std::memcpy(out_map_id, header + 4, sizeof(int32_t));
+  return true;
+}
+
+bool LoadTrailDataFromZip(std::string_view file_name,
+                          std::string_view zip_file,
+                          StreamReaderMemory* out_reader) {
+  mz_zip_archive* zip = OpenZipFile(zip_file);
+  if (!zip) {
+    return false;
+  }
+
+  const int idx = LocateFileInZip(zip, file_name);
+  if (idx < 0) {
+    return false;
+  }
+
+  mz_zip_archive_file_stat stat{};
+  if (!mz_zip_reader_file_stat(zip, idx, &stat) || stat.m_uncomp_size < 8) {
+    return false;
+  }
+
+  const auto size = static_cast<size_t>(stat.m_uncomp_size);
+  auto data = std::make_unique<uint8_t[]>(size);
+  if (!mz_zip_reader_extract_to_mem(zip, idx, data.get(), size, 0)) {
+    return false;
+  }
+
+  return out_reader->Open(data.get(), static_cast<uint32_t>(size)) != 0;
+}
+
+bool LoadTrailDataFromDisk(std::string_view file_name,
+                           StreamReaderMemory* out_reader) {
+  for (const auto& path : CandidateTrailPaths(file_name)) {
+    if (out_reader->Open(path) && out_reader->GetLength() >= 8) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+bool GW2Trail::EnsureBuilt(renderer::Device* d) {
+  if (mesh_built_) {
+    return trail_mesh_ != nullptr && idx_buf_ != nullptr;
+  }
+  if (!d) {
+    return false;
+  }
+
+  mesh_built_ = true;
+
+  if (!positions_.empty()) {
+    Build(d, map_, reinterpret_cast<const float*>(positions_.data()),
+          static_cast<int>(positions_.size()));
+    if (!keep_points_) {
+      positions_.clear();
+      positions_.shrink_to_fit();
+    }
+    return trail_mesh_ != nullptr && idx_buf_ != nullptr;
+  }
+
+  if (!source_file_.empty()) {
+    StreamReaderMemory f;
+    bool loaded = false;
+    if (!source_zip_.empty()) {
+      loaded = LoadTrailDataFromZip(source_file_, source_zip_, &f);
+    }
+    if (!loaded) {
+      loaded = LoadTrailDataFromDisk(source_file_, &f);
+    }
+    if (!loaded || f.GetLength() < 8) {
+      Log_Err("[GW2TacO] Failed to open trail data file {:s}", source_file_);
+      return false;
+    }
+
+    int32_t map_id = map_;
+    std::memcpy(&map_id, f.GetData() + 4, sizeof(int32_t));
+    Build(d, map_id, reinterpret_cast<const float*>(f.GetData() + 8),
+          static_cast<int>((f.GetLength() - 8) / 12));
+    return trail_mesh_ != nullptr && idx_buf_ != nullptr;
+  }
+
+  return false;
+}
+
 void GW2Trail::Draw() {
-  if (!trail_mesh_ || !idx_buf_) return;
+  if (!EnsureBuilt(dev_ ? dev_ : (App ? App->GetDevice() : nullptr))) return;
+  if (!trail_mesh_ || !idx_buf_ || !dev_) return;
 
   dev_->SetVertexBuffer(trail_mesh_.get(), 0);
   dev_->SetIndexBuffer(idx_buf_.get());
@@ -796,10 +978,17 @@ void GW2Trail::Draw() {
 }
 
 void GW2Trail::Update() {
-  if (!App->GetDevice()) return;
+  if (!App || !App->GetDevice()) return;
+  if (positions_.empty()) {
+    trail_mesh_.reset();
+    idx_buf_.reset();
+    length_ = 0;
+    mesh_built_ = true;
+    return;
+  }
 
-  Build(App->GetDevice(), map_, reinterpret_cast<float*>(&positions_[0]),
-        positions_.size());
+  Build(App->GetDevice(), map_, reinterpret_cast<const float*>(&positions_[0]),
+        static_cast<int>(positions_.size()));
 }
 
 void GW2Trail::SetupAndDraw(renderer::ConstantBuffer* const_buffer_,
@@ -811,6 +1000,8 @@ void GW2Trail::SetupAndDraw(renderer::ConstantBuffer* const_buffer_,
   if (category_ && !category_->IsVisible()) return;
 
   if (map_ != mumble_link.GetMapID()) return;
+
+  if (!App || !EnsureBuilt(App->GetDevice())) return;
 
   App->GetDevice()->SetTexture(renderer::Sampler::kPs0, texture);
 
@@ -862,52 +1053,85 @@ void GW2Trail::SetCategory(GW2TacticalCategory* t) {
 }
 
 bool GW2Trail::Import(const StreamReaderMemory& f, bool keepPoints) {
-  if (keepPoints) {
-    positions_.clear();
-    for (int32_t x = 0; x < (f.GetLength() - 8) / 12; x++) {
-      positions_.emplace_back(glm::make_vec3(
-          &(reinterpret_cast<const float*>(f.GetData() + 8))[x * 3]));
-    }
+  if (f.GetLength() < 8) {
+    return false;
   }
 
-  Build(App->GetDevice(), *reinterpret_cast<const int32_t*>(f.GetData() + 4),
-        reinterpret_cast<const float*>(f.GetData() + 8),
-        static_cast<int32_t>((f.GetLength() - 8) / 12));
+  trail_mesh_.reset();
+  idx_buf_.reset();
+  length_ = 0;
+  source_file_.clear();
+  source_zip_.clear();
+  keep_points_ = keepPoints;
+  mesh_built_ = false;
+
+  std::memcpy(&map_, f.GetData() + 4, sizeof(int32_t));
+
+  positions_.clear();
+  const int32_t point_count = static_cast<int32_t>((f.GetLength() - 8) / 12);
+  positions_.reserve(point_count);
+  const auto* floats = reinterpret_cast<const float*>(f.GetData() + 8);
+  for (int32_t x = 0; x < point_count; x++) {
+    positions_.emplace_back(glm::make_vec3(&floats[x * 3]));
+  }
+
   return true;
 }
 
 bool GW2Trail::Import(std::string_view fileName, std::string_view zipFile,
                       bool keepPoints /*= false */) {
+  if (keepPoints) {
+    StreamReaderMemory f;
+    bool loaded = false;
+    if (!zipFile.empty()) {
+      loaded = LoadTrailDataFromZip(fileName, zipFile, &f);
+    }
+    if (!loaded) {
+      loaded = LoadTrailDataFromDisk(fileName, &f);
+    }
+    if (!loaded) {
+      Log_Err("[GW2TacO] Failed to open trail data file {:s}", fileName);
+      return false;
+    }
+    return Import(f, true);
+  }
+
   if (!zipFile.empty()) {
     mz_zip_archive* zip = OpenZipFile(zipFile);
-
     if (zip) {
-      int idx = mz_zip_reader_locate_file(zip, fileName.data(), nullptr, 0);
-      if (idx >= 0 && !mz_zip_reader_is_file_a_directory(zip, idx)) {
-        mz_zip_archive_file_stat stat;
-        if (mz_zip_reader_file_stat(zip, idx, &stat) &&
-            stat.m_uncomp_size > 0) {
-          auto data = std::make_unique<uint8_t[]>(
-              static_cast<int32_t>(stat.m_uncomp_size));
-
-          if (mz_zip_reader_extract_to_mem(
-                  zip, idx, data.get(),
-                  static_cast<int32_t>(stat.m_uncomp_size), 0)) {
-            StreamReaderMemory f;
-            if (f.Open(data.get(), static_cast<int32_t>(stat.m_uncomp_size))) {
-              if (Import(f, keepPoints)) return true;
-            }
-          }
-        }
+      const int idx = LocateFileInZip(zip, fileName);
+      int32_t map_id = 0;
+      if (idx >= 0 && ReadTrailHeaderFromZip(zip, idx, &map_id)) {
+        trail_mesh_.reset();
+        idx_buf_.reset();
+        length_ = 0;
+        positions_.clear();
+        map_ = map_id;
+        source_file_ = std::string(fileName);
+        source_zip_ = std::string(zipFile);
+        keep_points_ = false;
+        mesh_built_ = false;
+        return true;
       }
     }
   }
 
-  StreamReaderMemory f;
-  if (!f.Open(fileName) && !f.Open("POIs\\" + std::string(fileName))) {
-    Log_Err("[GW2TacO] Failed to open trail data file {:s}", fileName);
-    return false;
+  for (const auto& path : CandidateTrailPaths(fileName)) {
+    int32_t map_id = 0;
+    if (ReadTrailHeaderFromFile(path, &map_id)) {
+      trail_mesh_.reset();
+      idx_buf_.reset();
+      length_ = 0;
+      positions_.clear();
+      map_ = map_id;
+      source_file_ = path;
+      source_zip_.clear();
+      keep_points_ = false;
+      mesh_built_ = false;
+      return true;
+    }
   }
 
-  return Import(f, keepPoints);
+  Log_Err("[GW2TacO] Failed to open trail data file {:s}", fileName);
+  return false;
 }

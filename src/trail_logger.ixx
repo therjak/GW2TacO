@@ -40,6 +40,8 @@ export class GW2Trail {
   virtual ~GW2Trail();
   void Build(renderer::Device* dev, int32_t map_id, const float* points,
              int pointCount);
+  bool EnsureBuilt(renderer::Device* dev);
+  bool IsBuilt() const { return mesh_built_; }
   void Draw();
   void Update();
   void SetupAndDraw(renderer::ConstantBuffer* constBuffer,
@@ -74,6 +76,10 @@ export class GW2Trail {
   bool SaveToFile(std::string_view fname);
 
   std::vector<math::Vector3> positions_;
+  std::string source_file_;
+  std::string source_zip_;
+  bool keep_points_ = false;
+  bool mesh_built_ = false;
 };
 
 export class GW2TrailDisplay : public gui::GuiType<"gw2Trails", gui::Widget> {
