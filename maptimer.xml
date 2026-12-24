@@ -356,6 +356,10 @@
       <Event Name="Shackles of the Ancients" Length="25" Color="80df5b2c" />
       <Event Name="" Length="95" Color="00000000" />
     </Map>
+    <Map Category="voe" Name="Leyspring Hollows" Length="180" Start="120" id="voelh">
+      <Event Name="Depths of Cruelty" Length="30" Color="80df5b2c" />
+      <Event Name="" Length="150" Color="00000000" />
+    </Map>
     <Map Category="conv" Name="Convergences" Length="180" Start="0" id="conv">
       <Event Name="Mount Balrior" Length="10" Color="80d76464" />
       <Event Name="" Length="50" Color="00000000" />
