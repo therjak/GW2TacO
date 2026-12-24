@@ -696,6 +696,7 @@ void GW2Trail::Build(renderer::Device* d, int32_t map_id, const float* points,
   trail_mesh_.reset();
   idx_buf_.reset();
   length_ = 0;
+  mesh_built_ = false;
 
   if (!d) return;
   mesh_built_ = true;
