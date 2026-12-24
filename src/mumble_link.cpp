@@ -332,8 +332,8 @@ bool MumbleLink::Update() {
   last_gw2_process_id = ctx->process_id;
 
   id = ident.find(L"\"name\":");
-  if (id != ident.npos) {
-    int end = ident.substr(id + 8).find(L'\"');
+  if (id != ident.npos && id + 8 <= ident.size()) {
+    auto end = ident.substr(id + 8).find(L'\"');
     if (end != ident.npos) {
       char_name = wstring2string(ident.substr(id + 8, end));
       char_id_hash_ = CalculateHash(char_name);
@@ -343,8 +343,8 @@ bool MumbleLink::Update() {
     }
   } else {
     id = ident.find(L"\"name\": ");
-    if (id >= 0) {
-      int end = ident.substr(id + 9).find(L'\"');
+    if (id != ident.npos && id + 9 <= ident.size()) {
+      auto end = ident.substr(id + 9).find(L'\"');
       if (end != ident.npos) {
         char_name = wstring2string(ident.substr(id + 9, end));
         char_id_hash_ = CalculateHash(char_name);
