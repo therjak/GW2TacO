@@ -331,30 +331,18 @@ bool MumbleLink::Update() {
 
   last_gw2_process_id = ctx->process_id;
 
+  char_name = "";
+  char_id_hash_ = 0;
   id = ident.find(L"\"name\":");
-  if (id != ident.npos && id + 8 <= ident.size()) {
-    auto end = ident.substr(id + 8).find(L'\"');
-    if (end != ident.npos) {
-      char_name = wstring2string(ident.substr(id + 8, end));
-      char_id_hash_ = CalculateHash(char_name);
-    } else {
-      char_name = "";
-      char_id_hash_ = 0;
-    }
-  } else {
-    id = ident.find(L"\"name\": ");
-    if (id != ident.npos && id + 9 <= ident.size()) {
-      auto end = ident.substr(id + 9).find(L'\"');
+  if (id != ident.npos) {
+    auto start = ident.find_first_not_of(L" \t\r\n", id + 7);
+    if (start != ident.npos && ident[start] == L'\"') {
+      ++start;
+      auto end = ident.find(L'\"', start);
       if (end != ident.npos) {
-        char_name = wstring2string(ident.substr(id + 9, end));
+        char_name = wstring2string(ident.substr(start, end - start));
         char_id_hash_ = CalculateHash(char_name);
-      } else {
-        char_name = "";
-        char_id_hash_ = 0;
       }
-    } else {
-      char_name = "";
-      char_id_hash_ = 0;
     }
   }
 
