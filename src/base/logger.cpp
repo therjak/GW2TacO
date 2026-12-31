@@ -48,14 +48,15 @@ void LoggerOutput_File::Process(LOGVERBOSITY v, const std::string& String) {
 
 bool LoggerOutput_File::OpenLogFile(std::string_view Filename,
                                     bool Append /*= true*/) {
+  const std::string path(Filename);
 #ifdef _WIN32
   if (!Append) {
-    return (!fopen_s(&f, Filename.data(), "wt"));
+    return (!fopen_s(&f, path.c_str(), "wt"));
   } else {
-    return (!fopen_s(&f, Filename.data(), "at"));
+    return (!fopen_s(&f, path.c_str(), "at"));
   }
 #else
-  f = std::fopen(Filename.data(), Append ? "a" : "w");
+  f = std::fopen(path.c_str(), Append ? "a" : "w");
   return f != nullptr;
 #endif
 }
