@@ -55,6 +55,7 @@ add_executable(Base_Tests
     file_io_test.cpp
     lock_free_queue_test.cpp
     math_test.cpp
+    ring_buffer_test.cpp
     string_format_test.cpp
 )
 
