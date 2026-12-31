@@ -1,57 +1,71 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <optional>
-
-// A node in our lock-free queue
-template <typename T>
-struct Node {
-  T data;
-  std::atomic<Node<T>*> next;
-
-  explicit Node(const T& val) : data(val), next(nullptr) {}
-};
+#include <utility>
 
 // Simple SPSC Lock-Free Queue
 template <typename T>
 class LockFreeQueue {
  private:
-  // head is owned by the consumer, tail by the producer
-  Node<T>* head;
-  std::atomic<Node<T>*> tail;
+  struct Node {
+    std::optional<T> data;
+    std::atomic<Node*> next{nullptr};
+
+    Node() = default;
+    explicit Node(const T& val) : data(val) {}
+    explicit Node(T&& val) : data(std::move(val)) {}
+  };
+
+  static constexpr size_t kCacheLineSize = 64;
+
+  // head_ is owned by the consumer, tail_ by the producer.
+  alignas(kCacheLineSize) Node* head_;
+  alignas(kCacheLineSize) Node* tail_;
 
  public:
   LockFreeQueue() {
-    Node<T>* dummy = new Node<T>(T{});
-    head = dummy;
-    tail.store(dummy);
+    Node* dummy = new Node();
+    head_ = dummy;
+    tail_ = dummy;
   }
 
   ~LockFreeQueue() {
-    while (Node<T>* current = head) {
-      head = current->next.load();
+    while (Node* current = head_) {
+      head_ = current->next.load(std::memory_order_relaxed);
       delete current;
     }
   }
 
+  LockFreeQueue(const LockFreeQueue&) = delete;
+  LockFreeQueue& operator=(const LockFreeQueue&) = delete;
+  LockFreeQueue(LockFreeQueue&&) = delete;
+  LockFreeQueue& operator=(LockFreeQueue&&) = delete;
+
   void push(const T& value) {
-    Node<T>* new_node = new Node<T>(value);
-    Node<T>* old_tail = tail.load();
-    old_tail->next.store(new_node);
-    tail.store(new_node);
+    Node* new_node = new Node(value);
+    tail_->next.store(new_node, std::memory_order_release);
+    tail_ = new_node;
+  }
+
+  void push(T&& value) {
+    Node* new_node = new Node(std::move(value));
+    tail_->next.store(new_node, std::memory_order_release);
+    tail_ = new_node;
   }
 
   std::optional<T> pop() {
-    Node<T>* next_node = head->next.load();
-
+    Node* next_node = head_->next.load(std::memory_order_acquire);
     if (next_node == nullptr) {
       return std::nullopt;  // Queue is empty
     }
 
-    T result = next_node->data;
+    std::optional<T> result = std::move(next_node->data);
+    next_node->data.reset();
 
-    Node<T>* old_head = head;
-    head = next_node;
+    Node* old_head = head_;
+    head_ = next_node;
     delete old_head;
 
     return result;
