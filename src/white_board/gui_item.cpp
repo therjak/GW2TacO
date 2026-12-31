@@ -704,10 +704,6 @@ Widget::Widget()
       content_offset_(0, 0) {}
 
 Widget::~Widget() {
-  for (auto& c : children_) {
-    c->parent_ = nullptr;
-  }
-
   // Make sure Children is empty before we delete them, as they try to
   // unregister themselfes.
   std::vector<std::unique_ptr<Widget>> c;
@@ -730,6 +726,11 @@ Widget::~Widget() {
     app_->UnRegisterItem(this);
   }
 
+  for (auto& child : c) {
+    if (child) {
+      child->parent_ = nullptr;
+    }
+  }
   c.clear();
 }
 
@@ -738,17 +739,23 @@ void Widget::AddChild(std::unique_ptr<Widget>&& Item) {
 }
 
 void Widget::RemoveChild(const Widget* Item) {
+  if (!Item) return;
   auto it = std::find_if(
       children_.begin(), children_.end(),
       [Item](const std::unique_ptr<Widget>& si) { return si.get() == Item; });
   if (it != children_.end()) {
     std::unique_ptr<Widget> item;
     std::swap(item, *it);
+    item->parent_ = nullptr;
     if (child_in_focus_ == Item) {
       child_in_focus_ = nullptr;
     }
     children_.erase(it);
-    app_->AddToTrash(std::move(item));
+    if (app_) {
+      Widget* raw_item = item.get();
+      app_->AddToTrash(std::move(item));
+      app_->UnRegisterSubtree(raw_item);
+    }
   }
 }
 
@@ -929,7 +936,11 @@ void Widget::SetData(void* data) { data_ = data; }
 
 void* Widget::GetData() { return data_; }
 
-void Widget::MarkForDeletion() { parent_->RemoveChild(this); }
+void Widget::MarkForDeletion() {
+  if (parent_) {
+    parent_->RemoveChild(this);
+  }
+}
 
 ContextMenu* Widget::OpenContextMenu(Point pos) {
   if (!app_) return nullptr;

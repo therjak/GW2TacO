@@ -71,14 +71,17 @@ Application::Application()
 }
 
 Application::~Application() {
+  destroying_ = true;
+  mouse_capture_item_ = nullptr;
+  mouse_item_ = nullptr;
+  root_.reset();
+  CleanTrash();
   items_.clear();
-  trash_.clear();
   fonts_.clear();
   skin_.reset();
   atlas_.reset();
   draw_api_.reset();
   layout_repository_.clear();
-  root_.reset();
 }
 
 bool Application::SendMessageToItem(const Message& message, Widget* Target) {
@@ -428,18 +431,62 @@ void Application::RegisterItem(Widget* Item) {
 }
 
 void Application::UnRegisterItem(Widget* Item) {
-  std::scoped_lock l(trash_mutex_);
-  auto it = std::find_if(
-      trash_.begin(), trash_.end(),
-      [Item](const std::unique_ptr<Widget>& i) { return i.get() == Item; });
-  if (it != trash_.end()) {
-    trash_.erase(it);
+  if (mouse_capture_item_ &&
+      (mouse_capture_item_ == Item ||
+       mouse_capture_item_->FindItemInParentTree(Item))) {
+    ReleaseCapture();
   }
-
-  if (mouse_capture_item_ == Item) ReleaseCapture();
   items_.erase(Item->GetGuid());
 
-  if (Item->GetScreenRect().Contains(mouse_pos_)) UpdateMouseItem();
+  const bool was_mouse_item =
+      mouse_item_ &&
+      (mouse_item_ == Item || mouse_item_->FindItemInParentTree(Item));
+  if (was_mouse_item) {
+    mouse_item_ = nullptr;
+  }
+
+  if (!destroying_ &&
+      (was_mouse_item || Item->GetScreenRect().Contains(mouse_pos_))) {
+    UpdateMouseItem();
+  }
+}
+
+void Application::UnRegisterSubtree(Widget* Item) {
+  if (!Item) return;
+
+  bool was_mouse_item = false;
+  bool contained_mouse = false;
+
+  auto unregister_node = [&](auto&& self, Widget* node) -> void {
+    if (!node) return;
+    if (mouse_capture_item_ &&
+        (mouse_capture_item_ == node ||
+         mouse_capture_item_->FindItemInParentTree(node))) {
+      ReleaseCapture();
+    }
+    items_.erase(node->GetGuid());
+
+    if (mouse_item_ &&
+        (mouse_item_ == node || mouse_item_->FindItemInParentTree(node))) {
+      mouse_item_ = nullptr;
+      was_mouse_item = true;
+    }
+
+    if (node->GetScreenRect().Contains(mouse_pos_)) {
+      contained_mouse = true;
+    }
+
+    const uint32_t count = node->NumChildren();
+    for (uint32_t i = 0; i < count; ++i) {
+      self(self, node->GetChild(i));
+    }
+  };
+
+  unregister_node(unregister_node, Item);
+
+  if (!destroying_ && (was_mouse_item || contained_mouse)) {
+    UpdateMouseItem();
+  }
 }
 
 void Application::SetDone(bool d) { done_ = d; }
@@ -548,12 +595,17 @@ void Application::UpdateMouseItem() {
 }
 
 void Application::CleanTrash() {
-  std::scoped_lock l(trash_mutex_);
-  for (auto i = trash_.size(); i > 0; i--) {
-    auto& t = trash_[i - 1];
-    t.reset();
+  while (true) {
+    std::vector<std::unique_ptr<Widget>> local_trash;
+    {
+      std::scoped_lock l(trash_mutex_);
+      if (trash_.empty()) break;
+      std::swap(local_trash, trash_);
+    }
+    for (auto i = local_trash.size(); i > 0; --i) {
+      local_trash[i - 1].reset();
+    }
   }
-  trash_.clear();
 }
 
 Widget* Application::GetMouseItem() { return mouse_item_; }

@@ -57,6 +57,7 @@ class Application : public renderer::WindowHandlerPlatform {
 
   void RegisterItem(Widget* Item);
   void UnRegisterItem(Widget* Item);
+  void UnRegisterSubtree(Widget* Item);
   Widget* FindItemByGuid(WBGUID Guid, const TCHAR* type = nullptr) const;
 
   template <typename... Args>
@@ -150,7 +151,7 @@ class Application : public renderer::WindowHandlerPlatform {
   Widget* GetItemUnderMouse(const math::Point& Point, MessageType w);
 
   virtual void UpdateMouseItem();
-  virtual void CleanTrash();
+  void CleanTrash();
   virtual void UpdateControlKeyStates();  // update ctrl alt shift states
   virtual int32_t GetKeyboardState();
   bool ProcessGUIXML(Widget* Root, const xml::XMLNode& node);
@@ -181,6 +182,7 @@ class Application : public renderer::WindowHandlerPlatform {
   Font* default_font_;
   bool alt_, ctrl_, shift_, left_, middle_, right_;
   bool vsync_;
+  bool destroying_ = false;
   std::string screen_shot_name_;
   MouseClickRepeatMode click_repeater_mode_;
   int64_t next_repeated_click_time_{};
