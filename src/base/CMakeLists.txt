@@ -54,6 +54,7 @@ target_compile_definitions(taco_base PUBLIC ${Common_Definitions} GLM_FORCE_DEPT
 add_executable(Base_Tests
     file_io_test.cpp
     math_test.cpp
+    string_format_test.cpp
 )
 
 target_link_libraries(Base_Tests

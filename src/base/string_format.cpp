@@ -82,29 +82,39 @@ const std::string B64Encode(const void* data, const size_t& len) {
   return result;
 }
 
-const std::string B64Decode(const void* data, const size_t& len) {
-  if (len == 0) return "";
+std::string B64Decode(const void* data, size_t len) {
+  if (data == nullptr || len == 0) return "";
 
-  auto p = static_cast<const unsigned char*>(data);
-  size_t j = 0, pad1 = len % 4 || p[len - 1] == '=',
-         pad2 = pad1 && (len % 4 > 2 || p[len - 2] != '=');
-  const size_t last = (len - pad1) / 4 << 2;
-  std::string result(last / 4 * 3 + pad1 + pad2, '\0');
-  auto str = result.data();
-
-  for (size_t i = 0; i < last; i += 4) {
-    int n = B64index[p[i]] << 18 | B64index[p[i + 1]] << 12 |
-            B64index[p[i + 2]] << 6 | B64index[p[i + 3]];
-    str[j++] = n >> 16;
-    str[j++] = n >> 8 & 0xFF;
-    str[j++] = n & 0xFF;
+  const auto* p = static_cast<const unsigned char*>(data);
+  while (len > 0 && p[len - 1] == '=') {
+    --len;
   }
-  if (pad1) {
-    int n = B64index[p[last]] << 18 | B64index[p[last + 1]] << 12;
-    str[j++] = n >> 16;
-    if (pad2) {
-      n |= B64index[p[last + 2]] << 6;
-      str[j++] = n >> 8 & 0xFF;
+  if (len < 2) return "";
+
+  const size_t full_groups = len / 4;
+  const size_t rem = len % 4;
+  const size_t extra_bytes = (rem >= 2) ? (rem - 1) : 0;
+  std::string result(full_groups * 3 + extra_bytes, '\0');
+  char* str = result.data();
+  size_t j = 0;
+
+  const size_t last = full_groups * 4;
+  for (size_t i = 0; i < last; i += 4) {
+    const uint32_t n = (static_cast<uint32_t>(B64index[p[i]]) << 18) |
+                       (static_cast<uint32_t>(B64index[p[i + 1]]) << 12) |
+                       (static_cast<uint32_t>(B64index[p[i + 2]]) << 6) |
+                       static_cast<uint32_t>(B64index[p[i + 3]]);
+    str[j++] = static_cast<char>((n >> 16) & 0xFF);
+    str[j++] = static_cast<char>((n >> 8) & 0xFF);
+    str[j++] = static_cast<char>(n & 0xFF);
+  }
+  if (rem >= 2) {
+    uint32_t n = (static_cast<uint32_t>(B64index[p[last]]) << 18) |
+                 (static_cast<uint32_t>(B64index[p[last + 1]]) << 12);
+    str[j++] = static_cast<char>((n >> 16) & 0xFF);
+    if (rem == 3) {
+      n |= static_cast<uint32_t>(B64index[p[last + 2]]) << 6;
+      str[j++] = static_cast<char>((n >> 8) & 0xFF);
     }
   }
   return result;
