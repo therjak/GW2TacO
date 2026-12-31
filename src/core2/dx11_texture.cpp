@@ -6,6 +6,7 @@
 #include <d3d11.h>
 
 #include <algorithm>
+#include <cstring>
 #include <memory>
 #include <string_view>
 
@@ -130,26 +131,33 @@ bool DX11Texture2D::Create(const uint8_t* data, const int32_t size) {
   Release();
 
   int32_t x_res = 0, y_res = 0;
-  auto img = DecompressImage(data, size, &x_res, &y_res);
+  if (size >= 4 && std::memcmp(data, "DDS ", 4) == 0) {
+    if (!CreateDDSTextureFromMemory(
+            d3d_device_, data, size,
+            reinterpret_cast<ID3D11Resource**>(&texture_handle_), &view_)) {
+      return false;
+    }
+    view_created = true;
+  } else {
+    auto img = DecompressImage(data, size, &x_res, &y_res);
 
-  if (!img) {
-    if (!DecompressPNG(data, size, &img, &x_res, &y_res)) {
-      if (!CreateDDSTextureFromMemory(
-              d3d_device_, data, size,
-              reinterpret_cast<ID3D11Resource**>(&texture_handle_), &view_)) {
-        return false;
-      } else {
+    if (!img) {
+      if (!DecompressPNG(data, size, &img, &x_res, &y_res) || !img) {
+        if (!CreateDDSTextureFromMemory(
+                d3d_device_, data, size,
+                reinterpret_cast<ID3D11Resource**>(&texture_handle_),
+                &view_)) {
+          return false;
+        }
         view_created = true;
       }
-    } else {
-      if (!img) return false;
-      ARGBtoABGR(img.get(), x_res, y_res);
     }
-  }
 
-  if (!view_created) {
-    Create(x_res, y_res, img.get());
-    img.reset();
+    if (!view_created) {
+      ARGBtoABGR(img.get(), x_res, y_res);
+      Create(x_res, y_res, img.get());
+      img.reset();
+    }
   }
 
   if (!view_created) {

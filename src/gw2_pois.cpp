@@ -414,18 +414,19 @@ int lastMainLoopTime = 0;
 
 void GetFileName(CHAR pfname[MAX_PATH]) {
 #ifdef _WIN32
-  DWORD dwOwnPID = GetProcessId(GetCurrentProcess());
-
-  HANDLE hSnapShot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  auto processInfo = std::make_unique<PROCESSENTRY32>();
-  processInfo->dwSize = sizeof(PROCESSENTRY32);
-  while (Process32Next(hSnapShot, processInfo.get()) != FALSE) {
-    if (processInfo->th32ProcessID == dwOwnPID) {
-      memcpy(pfname, processInfo->szExeFile, MAX_PATH);
-      break;
+  CHAR full_path[MAX_PATH];
+  DWORD len = GetModuleFileNameA(nullptr, full_path, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) {
+    pfname[0] = '\0';
+    return;
+  }
+  const char* base = full_path;
+  for (const char* p = full_path; *p; ++p) {
+    if (*p == '\\' || *p == '/') {
+      base = p + 1;
     }
   }
-  CloseHandle(hSnapShot);
+  strncpy_s(pfname, MAX_PATH, base, _TRUNCATE);
 #else
   ssize_t len = readlink("/proc/self/exe", pfname, MAX_PATH - 1);
   if (len != -1) {
