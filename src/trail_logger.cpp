@@ -1,10 +1,12 @@
 module;
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -12,8 +14,6 @@ module;
 
 #include "src/base/color.h"
 #include "src/base/logger.h"
-#include "src/base/stream_reader.h"
-#include "src/base/stream_writer.h"
 #include "src/core2/constant_buffer.h"
 #include "src/core2/dx11_shaders.h"
 #include "src/core2/enums.h"
@@ -23,6 +23,7 @@ module;
 
 module taco.trail_logger;
 
+import file_io;
 import taco.app;
 import taco.gw2_tactical;
 import taco.mumble_link;
@@ -40,8 +41,6 @@ using math::Vector3;
 using math::Vector4;
 
 TrailSet& GetMapTrails() { return trails[mumble_link.GetMapID()]; }
-
-StreamWriterFile* TrailLog = nullptr;
 
 int32_t lastMap = -1;
 Vector3 last_pos = Vector3(0, 0, 0);
@@ -440,15 +439,18 @@ renderer::Texture2D* GW2TrailDisplay::GetTexture(
     return GetTexture(s, "", "");
   }
 
-  StreamReaderMemory f;
-  if (!f.Open(s) && !f.Open("POIs\\" + s)) {
+  auto file_data = base::ReadFileBytes(s);
+  if (!file_data) {
+    file_data = base::ReadFileBytes("POIs\\" + s);
+  }
+  if (!file_data) {
     texture_cache_[s] = nullptr;
     Log_Err("[GW2TacO] Failed to open image {:s}", s);
     return trail_texture_.get();
   }
 
   auto texture = App->GetDevice()->CreateTexture2D(
-      f.GetData(), static_cast<int32_t>(f.GetLength()));
+      file_data->data(), static_cast<int32_t>(file_data->size()));
   if (!texture) Log_Err("[GW2TacO] Failed to decompress image {:s}", s);
   texture_cache_[s] = std::move(texture);
   return texture_cache_[s].get();
@@ -462,10 +464,9 @@ bool GW2TrailDisplay::Initialize(gui::Widget* Parent,
 
   const_buffer_ = App->GetDevice()->CreateConstantBuffer();
 
-  StreamReaderMemory tex;
-  if (tex.Open("Data\\trail.png")) {
+  if (auto tex = base::ReadFileBytes("Data\\trail.png"); tex) {
     trail_texture_ = App->GetDevice()->CreateTexture2D(
-        tex.GetData(), static_cast<int32_t>(tex.GetLength()));
+        tex->data(), static_cast<int32_t>(tex->size()));
     if (!trail_texture_) {
       Log_Err("[GW2TacO] Failed to decompress trail texture image!");
     }
@@ -592,8 +593,7 @@ void GW2TrailDisplay::ImportTrail() {
   std::string path =
       App->OpenFileDialog("Import Trail", "GW2 Taco Trail Files", "*.trl");
   if (!path.empty()) {
-    StreamReaderMemory file;
-    if (file.Open(path)) {
+    if (auto file_data = base::ReadFileBytes(path); file_data) {
       StartStopTrailRecording(true);
       ClearEditedTrail();
       PauseTrail(true);
@@ -605,7 +605,7 @@ void GW2TrailDisplay::ImportTrail() {
 
       if (!edited_trail_) {
         edited_trail_ = std::make_unique<GW2Trail>();
-        edited_trail_->Import(file, true);
+        edited_trail_->Import(*file_data, true);
       }
 
       lastMap = mumble_link.GetMapID();
@@ -631,16 +631,16 @@ void GW2Trail::Reset(int32_t _map_id /*= 0 */) {
 bool GW2Trail::SaveToFile(std::string_view fname) {
   if (positions_.empty()) return false;
 
-  StreamWriterFile TrailLog;
-  if (!TrailLog.Open(fname)) return false;
+  const size_t positions_bytes = sizeof(Vector3) * positions_.size();
+  std::vector<uint8_t> buffer(sizeof(uint32_t) * 2 + positions_bytes);
+  const uint32_t version = static_cast<uint32_t>(kTrailFileVersion);
+  const uint32_t map_id = static_cast<uint32_t>(map_);
+  std::memcpy(buffer.data(), &version, sizeof(version));
+  std::memcpy(buffer.data() + sizeof(uint32_t), &map_id, sizeof(map_id));
+  std::memcpy(buffer.data() + sizeof(uint32_t) * 2, positions_.data(),
+              positions_bytes);
 
-  TrailLog.WriteDWord(kTrailFileVersion);
-
-  TrailLog.WriteDWord(map_);
-  TrailLog.Write(std::string_view(reinterpret_cast<const char*>(&positions_[0]),
-                                  sizeof(Vector3) * positions_.size()));
-
-  return true;
+  return base::WriteFileBytes(fname, buffer);
 }
 
 GW2Trail::~GW2Trail() = default;
@@ -845,7 +845,7 @@ bool ReadTrailHeaderFromFile(const std::string& path, int32_t* out_map_id) {
 
 bool LoadTrailDataFromZip(std::string_view file_name,
                           std::string_view zip_file,
-                          StreamReaderMemory* out_reader) {
+                          std::vector<uint8_t>* out_data) {
   mz_zip_archive* zip = OpenZipFile(zip_file);
   if (!zip) {
     return false;
@@ -862,18 +862,20 @@ bool LoadTrailDataFromZip(std::string_view file_name,
   }
 
   const auto size = static_cast<size_t>(stat.m_uncomp_size);
-  auto data = std::make_unique<uint8_t[]>(size);
-  if (!mz_zip_reader_extract_to_mem(zip, idx, data.get(), size, 0)) {
+  std::vector<uint8_t> data(size);
+  if (!mz_zip_reader_extract_to_mem(zip, idx, data.data(), size, 0)) {
     return false;
   }
 
-  return out_reader->Open(data.get(), static_cast<uint32_t>(size)) != 0;
+  *out_data = std::move(data);
+  return true;
 }
 
 bool LoadTrailDataFromDisk(std::string_view file_name,
-                           StreamReaderMemory* out_reader) {
+                           std::vector<uint8_t>* out_data) {
   for (const auto& path : CandidateTrailPaths(file_name)) {
-    if (out_reader->Open(path) && out_reader->GetLength() >= 8) {
+    if (auto data = base::ReadFileBytes(path); data && data->size() >= 8) {
+      *out_data = std::move(*data);
       return true;
     }
   }
@@ -903,23 +905,23 @@ bool GW2Trail::EnsureBuilt(renderer::Device* d) {
   }
 
   if (!source_file_.empty()) {
-    StreamReaderMemory f;
+    std::vector<uint8_t> data;
     bool loaded = false;
     if (!source_zip_.empty()) {
-      loaded = LoadTrailDataFromZip(source_file_, source_zip_, &f);
+      loaded = LoadTrailDataFromZip(source_file_, source_zip_, &data);
     }
     if (!loaded) {
-      loaded = LoadTrailDataFromDisk(source_file_, &f);
+      loaded = LoadTrailDataFromDisk(source_file_, &data);
     }
-    if (!loaded || f.GetLength() < 8) {
+    if (!loaded || data.size() < 8) {
       Log_Err("[GW2TacO] Failed to open trail data file {:s}", source_file_);
       return false;
     }
 
     int32_t map_id = map_;
-    std::memcpy(&map_id, f.GetData() + 4, sizeof(int32_t));
-    Build(d, map_id, reinterpret_cast<const float*>(f.GetData() + 8),
-          static_cast<int>((f.GetLength() - 8) / 12));
+    std::memcpy(&map_id, data.data() + 4, sizeof(int32_t));
+    Build(d, map_id, reinterpret_cast<const float*>(data.data() + 8),
+          static_cast<int>((data.size() - 8) / 12));
     return trail_mesh_ != nullptr && idx_buf_ != nullptr;
   }
 
@@ -1010,8 +1012,8 @@ void GW2Trail::SetCategory(GW2TacticalCategory* t) {
   type_ = t->GetFullTypeName();
 }
 
-bool GW2Trail::Import(const StreamReaderMemory& f, bool keepPoints) {
-  if (f.GetLength() < 8) {
+bool GW2Trail::Import(std::span<const uint8_t> data, bool keepPoints) {
+  if (data.size() < 8) {
     return false;
   }
 
@@ -1023,12 +1025,12 @@ bool GW2Trail::Import(const StreamReaderMemory& f, bool keepPoints) {
   keep_points_ = keepPoints;
   mesh_built_ = false;
 
-  std::memcpy(&map_, f.GetData() + 4, sizeof(int32_t));
+  std::memcpy(&map_, data.data() + 4, sizeof(int32_t));
 
   positions_.clear();
-  const int32_t point_count = static_cast<int32_t>((f.GetLength() - 8) / 12);
+  const int32_t point_count = static_cast<int32_t>((data.size() - 8) / 12);
   positions_.reserve(point_count);
-  const auto* floats = reinterpret_cast<const float*>(f.GetData() + 8);
+  const auto* floats = reinterpret_cast<const float*>(data.data() + 8);
   for (int32_t x = 0; x < point_count; x++) {
     positions_.emplace_back(glm::make_vec3(&floats[x * 3]));
   }
@@ -1039,19 +1041,19 @@ bool GW2Trail::Import(const StreamReaderMemory& f, bool keepPoints) {
 bool GW2Trail::Import(std::string_view fileName, std::string_view zipFile,
                       bool keepPoints /*= false */) {
   if (keepPoints) {
-    StreamReaderMemory f;
+    std::vector<uint8_t> data;
     bool loaded = false;
     if (!zipFile.empty()) {
-      loaded = LoadTrailDataFromZip(fileName, zipFile, &f);
+      loaded = LoadTrailDataFromZip(fileName, zipFile, &data);
     }
     if (!loaded) {
-      loaded = LoadTrailDataFromDisk(fileName, &f);
+      loaded = LoadTrailDataFromDisk(fileName, &data);
     }
     if (!loaded) {
       Log_Err("[GW2TacO] Failed to open trail data file {:s}", fileName);
       return false;
     }
-    return Import(f, true);
+    return Import(data, true);
   }
 
   if (!zipFile.empty()) {

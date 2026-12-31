@@ -1,10 +1,6 @@
-module;
-
-#include "src/base/stream_reader.h"
-#include "src/base/stream_writer.h"
-
 module taco.notepad;
 
+import file_io;
 import math;
 import taco.gw2_tactical;
 import taco.mumble_link;
@@ -28,15 +24,14 @@ bool Notepad::Initialize(Widget* parent, const math::Rect& position) {
 
   SetID("notepad");
 
-  StreamReaderMemory nptext;
-  if (!nptext.Open("notepad.txt")) return false;
+  auto nptext = base::ReadFileString("notepad.txt");
+  if (!nptext) return false;
 
   auto* tb = dynamic_cast<gui::TextBox*>(FindChildByID("notepad", "textbox"));
   if (!tb) return false;
 
   tb->SetForcedMouseTransparency(true);
-  tb->SetText(std::string_view(reinterpret_cast<const char*>(nptext.GetData()),
-                               static_cast<int32_t>(nptext.GetLength())));
+  tb->SetText(*nptext);
   tb->SetCursorPos(0, false);
   return true;
 }
@@ -45,10 +40,7 @@ Notepad::~Notepad() {
   auto* tb = dynamic_cast<gui::TextBox*>(FindChildByID("notepad", "textbox"));
   if (!tb) return;
 
-  StreamWriterFile nptext;
-  if (!nptext.Open("notepad.txt")) return;
-
-  nptext.Write(tb->GetText());
+  base::WriteFileString("notepad.txt", tb->GetText());
 }
 
 gui::Widget* Notepad::Factory(gui::Widget* root, const xml::XMLNode& node,

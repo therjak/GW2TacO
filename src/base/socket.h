@@ -8,26 +8,26 @@ typedef UINT_PTR SOCKET;
 typedef int SOCKET;
 #endif
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
-#include "src/base/stream_reader.h"
-#include "src/base/stream_writer.h"
-
-class CSocket : public StreamReader, public StreamWriter {
+class CSocket {
  public:
   CSocket();
   CSocket(const CSocket&) = delete;
-  ~CSocket() override;
+  virtual ~CSocket();
 
   virtual int32_t Connect(std::string_view Server, const uint32_t Port);
   int32_t ReadFull(void* lpBuf, uint32_t nCount);
+  uint8_t ReadByte();
+  bool Write(std::string_view data);
 
   virtual int32_t Close();
 
   // returns the currently available bytes in the socket
-  [[nodiscard]] int64_t GetLength() const override;
-  [[nodiscard]] int64_t GetOffset() const override;  // is always 0
+  [[nodiscard]] int64_t GetLength() const;
+  [[nodiscard]] int64_t GetOffset() const;  // is always 0
 
   std::string ReadLine();
 
@@ -41,8 +41,8 @@ class CSocket : public StreamReader, public StreamWriter {
   int64_t LastActivity;
   SOCKET Socket;
 
-  int32_t ReadStream(void* lpBuf, uint32_t nCount) override;
-  int32_t WriteStream(std::string_view) override;
+  int32_t ReadStream(void* lpBuf, uint32_t nCount);
+  int32_t WriteStream(std::string_view);
   static uint32_t Resolve(std::string_view Address);
 };
 

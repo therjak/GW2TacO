@@ -1,8 +1,10 @@
 module;
 #include <array>
 #include <cassert>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -10,7 +12,6 @@ module;
 #include <vector>
 
 #include "src/base/hasher.h"
-#include "src/base/stream_reader.h"
 #include "src/core2/device.h"
 
 export module taco.trail_logger;
@@ -51,7 +52,7 @@ export class GW2Trail {
                     float fadeAlpha, float width, float uvScale, float width2d);
   void SetCategory(GW2TacticalCategory* t);
 
-  bool Import(const StreamReaderMemory& file, bool keepPoints = false);
+  bool Import(std::span<const uint8_t> data, bool keepPoints = false);
   bool Import(std::string_view fileName, std::string_view zipFile,
               bool keepPoints = false);
 

@@ -241,6 +241,7 @@ set(Header_Files
 source_group("Header Files" FILES ${Header_Files})
 
 set(Base_Source_Files
+    "src/base/file_io.cpp"
     "src/base/file_list.cpp"
     "src/base/hasher.cpp"
     "src/base/image_decompressor.cpp"
@@ -248,8 +249,6 @@ set(Base_Source_Files
     "src/base/matrix.cpp"
     "src/base/socket.cpp"
     "src/base/spec_math.cpp"
-    "src/base/stream_reader.cpp"
-    "src/base/stream_writer.cpp"
     "src/base/string_format.cpp"
     "src/base/timer.cpp"
     "src/base/vector.cpp"

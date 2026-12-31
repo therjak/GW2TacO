@@ -16,7 +16,7 @@ WSADATA wsaData;
 #pragma comment(lib, "Ws2_32.lib")
 #endif
 
-CSocket::CSocket() : StreamReader(), StreamWriter() {
+CSocket::CSocket() {
   Socket = INVALID_SOCKET;
   LastActivity = GetTickCount64();
 }
@@ -128,12 +128,23 @@ int64_t CSocket::GetOffset() const { return 0; }
 int32_t CSocket::ReadFull(void* data, uint32_t size) {
   int32_t progress = 0;
   while (true) {
-    int32_t n = Read((static_cast<char*>(data)) + progress, size - progress);
+    int32_t n =
+        ReadStream((static_cast<char*>(data)) + progress, size - progress);
     if (n == SOCKET_ERROR) return SOCKET_ERROR;
     progress += n;
     if (progress == size) break;
   }
   return size;
+}
+
+uint8_t CSocket::ReadByte() {
+  uint8_t b = 0;
+  ReadStream(&b, 1);
+  return b;
+}
+
+bool CSocket::Write(std::string_view data) {
+  return WriteStream(data) == static_cast<int32_t>(data.size());
 }
 
 bool CSocket::Peek(void* lpBuf, uint32_t nCount) {
@@ -226,7 +237,7 @@ static int64_t GetCurrentTickCount64() {
   return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-CSocket::CSocket() : StreamReader(), StreamWriter() {
+CSocket::CSocket() {
   Socket = INVALID_SOCKET;
   LastActivity = GetCurrentTickCount64();
 }
@@ -322,6 +333,16 @@ int32_t CSocket::ReadFull(void* data, uint32_t size) {
     total += read;
   }
   return total;
+}
+
+uint8_t CSocket::ReadByte() {
+  uint8_t b = 0;
+  ReadStream(&b, 1);
+  return b;
+}
+
+bool CSocket::Write(std::string_view data) {
+  return WriteStream(data) == static_cast<int32_t>(data.size());
 }
 
 bool CSocket::Peek(void* lpBuf, uint32_t nCount) {

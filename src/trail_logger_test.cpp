@@ -9,7 +9,6 @@
 #include <string_view>
 #include <vector>
 
-#include "src/base/stream_reader.h"
 #include "src/core2/device.h"
 #include "src/core2/enums.h"
 #include "src/core2/index_buffer.h"
@@ -382,12 +381,10 @@ TEST_F(TrailLazyBuildTest, ImportFromZipDefersExtractionAndGpuBuild) {
 TEST_F(TrailLazyBuildTest, ImportFromMemoryStreamDefersBuild) {
   auto bytes = MakeTrailBytes(
       99, {{0.0f, 0.0f, 0.0f}, {3.0f, 0.0f, 0.0f}, {3.0f, 0.0f, 3.0f}});
-  StreamReaderMemory reader;
-  ASSERT_NE(reader.Open(bytes.data(), static_cast<uint32_t>(bytes.size())), 0);
 
   FakeDevice device;
   GW2Trail trail;
-  ASSERT_TRUE(trail.Import(reader, false));
+  ASSERT_TRUE(trail.Import(bytes, false));
   EXPECT_EQ(trail.map_, 99);
   EXPECT_FALSE(trail.IsBuilt());
   EXPECT_EQ(device.vb_creations, 0);
@@ -400,21 +397,13 @@ TEST_F(TrailLazyBuildTest, ImportFromMemoryStreamDefersBuild) {
 
 TEST_F(TrailLazyBuildTest, SinglePointAndTruncatedTrailsHandledGracefully) {
   auto truncated = std::vector<uint8_t>{0, 0, 0, 0};
-  StreamReaderMemory bad_reader;
-  ASSERT_NE(
-      bad_reader.Open(truncated.data(), static_cast<uint32_t>(truncated.size())),
-      0);
   GW2Trail bad_trail;
-  EXPECT_FALSE(bad_trail.Import(bad_reader, false));
+  EXPECT_FALSE(bad_trail.Import(truncated, false));
 
   auto one_point = MakeTrailBytes(42, {{1.0f, 2.0f, 3.0f}});
-  StreamReaderMemory short_reader;
-  ASSERT_NE(short_reader.Open(one_point.data(),
-                              static_cast<uint32_t>(one_point.size())),
-            0);
   FakeDevice device;
   GW2Trail short_trail;
-  ASSERT_TRUE(short_trail.Import(short_reader, false));
+  ASSERT_TRUE(short_trail.Import(one_point, false));
   EXPECT_EQ(short_trail.map_, 42);
   EXPECT_FALSE(short_trail.IsBuilt());
   EXPECT_FALSE(short_trail.EnsureBuilt(&device));

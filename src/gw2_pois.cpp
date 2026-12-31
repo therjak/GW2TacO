@@ -23,8 +23,6 @@
 
 #include "src/base/color.h"
 #include "src/base/logger.h"
-#include "src/base/stream_reader.h"
-#include "src/base/stream_writer.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/core2/window_handler.h"
@@ -517,8 +515,6 @@ bool SetupTacoProtocolHandling() {
   return true;
 #endif
 }
-
-extern "C++" bool DownloadFile(std::string_view url, StreamWriterMemory& mem);
 
 void ImportMarkerPack(gui::Application* App, std::string_view zipFile);
 

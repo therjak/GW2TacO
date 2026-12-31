@@ -3,8 +3,8 @@
 
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
-#include "src/base/stream_writer.h"
 #include "src/core2/dx11_device.h"
 #include "src/core2/texture.h"
 
@@ -67,6 +67,7 @@ class DX11TextureCube : public TextureCube {
 };
 
 HRESULT SaveDDSTexture(_In_ ID3D11DeviceContext* d3d_device_context,
-                       _In_ ID3D11Resource* source, StreamWriter& writer);
+                       _In_ ID3D11Resource* source,
+                       std::vector<uint8_t>& out);
 
 }  // namespace renderer
