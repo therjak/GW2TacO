@@ -213,6 +213,7 @@ set(Header_Files
     "src/core2/dx11_index_buffer.h"
     "src/core2/dx11_render_state.h"
     "src/core2/dx11_shader.h"
+    "src/core2/dx11_shaders.h"
     "src/core2/dx11_texture.h"
     "src/core2/dx11_vertex_buffer.h"
     "src/core2/dx11_vertex_format.h"
