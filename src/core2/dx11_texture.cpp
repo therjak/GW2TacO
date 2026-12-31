@@ -223,9 +223,9 @@ void DX11Texture2D::ExportToImage(std::string_view filename, bool clear_alpha,
                                   ExportImageFormat format, bool degamma) {
   if (!texture_handle_) return;
 
-  StreamWriterMemory writer;
+  std::vector<uint8_t> dds_data;
   const HRESULT result =
-      SaveDDSTexture(d3d_device_context_, texture_handle_, writer);
+      SaveDDSTexture(d3d_device_context_, texture_handle_, dds_data);
   if (result != S_OK) {
     _com_error error(result);
     Log_Err("[core] Failed to export texture to '{:s}' ({:x}: {:s})", filename,
@@ -268,7 +268,7 @@ void DX11Texture2D::ExportToImage(std::string_view filename, bool clear_alpha,
     UINT miscFlags2;
   };
 
-  const uint8_t* data = writer.GetData();
+  const uint8_t* data = dds_data.data();
   DDSHEAD head{};
   memcpy(&head, data, sizeof(DDSHEAD));
   data += head.dwSize + 4;
@@ -889,7 +889,8 @@ constexpr uint32_t MAKEFOURCC(uint8_t ch0, uint8_t ch1, uint8_t ch2,
 }
 
 HRESULT SaveDDSTexture(_In_ ID3D11DeviceContext* d3d_device_context,
-                       _In_ ID3D11Resource* source, StreamWriter& writer) {
+                       _In_ ID3D11Resource* source,
+                       std::vector<uint8_t>& out) {
   constexpr uint32_t DDS_MAGIC = 0x20534444;  // "DDS "
 
   struct DDS_PIXELFORMAT {
@@ -1408,16 +1409,9 @@ HRESULT SaveDDSTexture(_In_ ID3D11DeviceContext* d3d_device_context,
 
   // Write header & pixels
 
-  if (!writer.Write(
-          uint8_view(&fileHeader[0], static_cast<DWORD>(header_size)))) {
-    if (staging) staging->Release();
-    return E_FAIL;
-  }
-  if (!writer.Write(
-          uint8_view(pixels.get(), static_cast<DWORD>(slice_pitch)))) {
-    if (staging) staging->Release();
-    return E_FAIL;
-  }
+  out.reserve(out.size() + header_size + slice_pitch);
+  out.insert(out.end(), fileHeader, fileHeader + header_size);
+  out.insert(out.end(), pixels.get(), pixels.get() + slice_pitch);
 
   if (staging) staging->Release();
   return S_OK;

@@ -4,14 +4,18 @@ module;
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "src/base/color.h"
 #include "src/base/logger.h"
-#include "src/base/stream_reader.h"
 
 module whiteboard;
 
@@ -22,6 +26,47 @@ using math::Rect;
 using math::Size;
 
 namespace gui {
+namespace {
+
+class ByteCursor {
+ public:
+  explicit ByteCursor(std::span<const uint8_t> data) : data_(data) {}
+
+  bool eof() const { return offset_ >= data_.size(); }
+
+  bool ReadByte(uint8_t* out) {
+    if (1 > data_.size() - offset_) return false;
+    *out = data_[offset_++];
+    return true;
+  }
+
+  bool ReadDWord(uint32_t* out) {
+    if (sizeof(uint32_t) > data_.size() - offset_) return false;
+    std::memcpy(out, data_.data() + offset_, sizeof(uint32_t));
+    offset_ += sizeof(uint32_t);
+    return true;
+  }
+
+  bool Read(void* dst, size_t count) {
+    if (count > data_.size() - offset_) return false;
+    std::memcpy(dst, data_.data() + offset_, count);
+    offset_ += count;
+    return true;
+  }
+
+  std::optional<std::span<const uint8_t>> ReadSpan(size_t count) {
+    if (count > data_.size() - offset_) return std::nullopt;
+    auto slice = data_.subspan(offset_, count);
+    offset_ += count;
+    return slice;
+  }
+
+ private:
+  std::span<const uint8_t> data_;
+  size_t offset_ = 0;
+};
+
+}  // namespace
 
 uint32_t DictionaryHash(const KerningPair& i) {
   return i.first_ + (i.second_ << 16);
@@ -82,37 +127,43 @@ bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
 
 #pragma pack(pop)
 
-  StreamReaderMemory m;
-  m.Open(Binary, BinarySize);
+  ByteCursor cursor(
+      std::span<const uint8_t>(Binary, static_cast<size_t>(BinarySize)));
 
-  if (m.ReadByte() != 'B' || m.ReadByte() != 'M' || m.ReadByte() != 'F' ||
-      m.ReadByte() != 3) {
+  uint8_t header[4]{};
+  if (!cursor.Read(header, sizeof(header)) || header[0] != 'B' ||
+      header[1] != 'M' || header[2] != 'F' || header[3] != 3) {
     Log_Err(
         "[gui] Error loading font data: bad fileformat or unsupported version");
     return false;
   }
 
-  while (!m.eof()) {
-    const int32_t BlockType = m.ReadByte();
-    const int32_t BlockSize = m.ReadDWord();
-    auto BlockData = std::make_unique<uint8_t[]>(BlockSize);
+  while (!cursor.eof()) {
+    uint8_t block_type = 0;
+    uint32_t block_size = 0;
+    if (!cursor.ReadByte(&block_type) || !cursor.ReadDWord(&block_size)) {
+      Log_Err("[gui] Error loading font data: unable to read block header");
+      return false;
+    }
 
-    if (m.Read(BlockData.get(), BlockSize) != BlockSize) {
+    const auto block_data = cursor.ReadSpan(block_size);
+    if (!block_data) {
       Log_Err("[gui] Error loading font data: unable to read block data");
       return false;
     }
 
-    switch (BlockType) {
+    switch (block_type) {
       case 1:  // info block, ignored
         break;
       case 2:  // common data
       {
-        if (BlockSize != sizeof(BMCOMMON)) {
+        if (block_data->size() != sizeof(BMCOMMON)) {
           Log_Err(
               "[gui] Error loading font data: common block size doesn't match");
           return false;
         }
-        const BMCOMMON* cmn = reinterpret_cast<BMCOMMON*>(BlockData.get());
+        const auto* cmn =
+            reinterpret_cast<const BMCOMMON*>(block_data->data());
         if (cmn->pages > 1) {
           Log_Err(
               "[gui] Error loading font data: only single page fonts are "
@@ -126,16 +177,16 @@ bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
         break;
       case 4:  // characters
       {
-        if (BlockSize % sizeof(BMCHAR) != 0) {
+        if (block_data->size() % sizeof(BMCHAR) != 0) {
           Log_Err(
               "[gui] Error loading font data: character block size doesn't "
               "match");
           return false;
         }
 
-        const BMCHAR* c = reinterpret_cast<BMCHAR*>(BlockData.get());
+        const auto* c = reinterpret_cast<const BMCHAR*>(block_data->data());
 
-        for (uint32_t x = 0; x < BlockSize / sizeof(BMCHAR); x++) {
+        for (size_t x = 0; x < block_data->size() / sizeof(BMCHAR); x++) {
           if (!enabledGlyphs || enabledGlyphs->empty() ||
               std::find(enabledGlyphs->begin(), enabledGlyphs->end(),
                         c[x].id) != enabledGlyphs->end()) {
@@ -152,17 +203,18 @@ bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
       } break;
       case 5:  // kerning data
       {
-        if (BlockSize % sizeof(BMKERNINGDATA) != 0) {
+        if (block_data->size() % sizeof(BMKERNINGDATA) != 0) {
           Log_Err(
               "[gui] Error loading font data: kerning block size doesn't "
               "match");
           return false;
         }
 
-        const BMKERNINGDATA* k =
-            reinterpret_cast<BMKERNINGDATA*>(BlockData.get());
+        const auto* k =
+            reinterpret_cast<const BMKERNINGDATA*>(block_data->data());
 
-        for (uint32_t x = 0; x < BlockSize / sizeof(BMKERNINGDATA); x++) {
+        for (size_t x = 0; x < block_data->size() / sizeof(BMKERNINGDATA);
+             x++) {
           KerningData d{};
           d.first = k[x].first;
           d.second = k[x].second;
@@ -196,19 +248,28 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
   image_ = std::make_unique<uint8_t[]>(xr * yr * 4);
   memcpy(image_.get(), img, xr * yr * 4);
 
-  StreamReaderMemory m;
-  m.Open(Binary, BinarySize);
-
-  if (m.ReadByte() != 'i' || m.ReadByte() != 'n' || m.ReadByte() != 'f' ||
-      m.ReadByte() != 'o') {
+  const std::string_view text(reinterpret_cast<const char*>(Binary),
+                              static_cast<size_t>(BinarySize));
+  if (text.size() < 4 || text.substr(0, 4) != "info") {
     Log_Err(
         "[gui] Error loading font data: bad fileformat or unsupported version");
     return false;
   }
 
-  std::string s;
-  do {
-    s = m.ReadLine();
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t line_end = text.find('\n', pos);
+    std::string_view line = (line_end == std::string_view::npos)
+                                ? text.substr(pos)
+                                : text.substr(pos, line_end - pos);
+    pos = (line_end == std::string_view::npos) ? text.size() : line_end + 1;
+    std::string s;
+    s.reserve(line.size());
+    for (char ch : line) {
+      if (ch == '\0') break;
+      if (ch != '\r') s.push_back(ch);
+    }
+    if (s.empty()) break;
 
     if (s.find("info") == 0) continue;
 
@@ -278,7 +339,7 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
       kerning_data_.push_back(d);
       continue;
     }
-  } while (s.size() > 0);
+  }
 
   return true;
 }

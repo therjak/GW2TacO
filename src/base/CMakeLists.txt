@@ -2,14 +2,13 @@ add_library(taco_base STATIC)
 
 target_sources(taco_base
     PRIVATE
+        file_io.cpp
         file_list.cpp
         hasher.cpp
         image_decompressor.cpp
         logger.cpp
         socket.cpp
         spec_math.cpp
-        stream_reader.cpp
-        stream_writer.cpp
         string_format.cpp
         timer.cpp
 )
@@ -29,8 +28,6 @@ target_sources(taco_base
             logger.h
             ring_buffer.h
             socket.h
-            stream_reader.h
-            stream_writer.h
             string_format.h
             timer.h
 )
@@ -40,6 +37,7 @@ target_sources(taco_base
         FILE_SET modules TYPE CXX_MODULES
         FILES
             constants.ixx
+            file_io.ixx
             math.ixx
             matrix.ixx
             rectangle.ixx
@@ -54,6 +52,7 @@ use_props(taco_base "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
 target_compile_definitions(taco_base PUBLIC ${Common_Definitions} GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 add_executable(Base_Tests
+    file_io_test.cpp
     math_test.cpp
 )
 

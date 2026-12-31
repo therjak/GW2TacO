@@ -18,8 +18,6 @@ module;
 #include "src/base/file_list.h"
 #include "src/base/logger.h"
 #include "src/base/ring_buffer.h"
-#include "src/base/stream_reader.h"
-#include "src/base/stream_writer.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/core2/enums.h"
@@ -35,6 +33,7 @@ import :gui_item;
 import :label;
 import :text_box;
 import :window;
+import file_io;
 import math;
 import xml;
 
@@ -638,15 +637,13 @@ bool Application::LoadXMLLayout(std::string_view XML) {
 }
 
 bool Application::LoadXMLLayoutFromFile(std::string_view FileName) {
-  StreamReaderMemory f;
-  if (!f.Open(FileName)) {
+  auto content = base::ReadFileString(FileName);
+  if (!content) {
     Log_Err("[gui] Error loading XML Layout: file '{:s}' not found", FileName);
     return false;
   }
 
-  const std::string_view s(reinterpret_cast<const char*>(f.GetData()),
-                           static_cast<int32_t>(f.GetLength()));
-  return LoadXMLLayout(s);
+  return LoadXMLLayout(*content);
 }
 
 bool Application::GenerateGUI(Widget* Root, std::string_view Layout) {
@@ -704,17 +701,13 @@ bool Application::LoadCSS(std::string_view CSS, bool ResetStyleManager) {
 
 bool Application::LoadCSSFromFile(std::string_view FileName,
                                   bool ResetStyleManager) {
-  StreamReaderMemory f;
-  if (!f.Open(FileName)) {
+  auto content = base::ReadFileString(FileName);
+  if (!content) {
     Log_Err("[gui] Error loading CSS: file '{:s}' not found", FileName);
     return false;
   }
 
-  const std::string_view s(reinterpret_cast<const char*>(f.GetData()),
-                           static_cast<int32_t>(f.GetLength()));
-  const bool b = LoadCSS(s, ResetStyleManager);
-
-  return b;
+  return LoadCSS(*content, ResetStyleManager);
 }
 
 Atlas* Application::GetAtlas() { return atlas_.get(); }
@@ -814,15 +807,13 @@ bool Application::LoadSkin(std::string_view XML,
 
 bool Application::LoadSkinFromFile(std::string_view FileName,
                                    std::vector<int>& enabledGlyphs) {
-  StreamReaderMemory f;
-  if (!f.Open(FileName)) {
+  auto content = base::ReadFileString(FileName);
+  if (!content) {
     Log_Err("[gui] Error loading Skin: file '{:s}' not found", FileName);
     return false;
   }
 
-  const std::string_view s(reinterpret_cast<const char*>(f.GetData()),
-                           static_cast<int32_t>(f.GetLength()));
-  const bool b = LoadSkin(s, enabledGlyphs);
+  const bool b = LoadSkin(*content, enabledGlyphs);
   if (b) Log_Nfo("[gui] Successfully loaded Skin '{:s}'", FileName);
 
   return b;

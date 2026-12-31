@@ -19,7 +19,6 @@ module;
 #include "src/base/file_list.h"
 #include "src/base/hasher.h"
 #include "src/base/logger.h"
-#include "src/base/stream_reader.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/util/miniz.h"
@@ -27,6 +26,7 @@ module;
 
 module taco.gw2_tactical;
 
+import file_io;
 import math;
 import taco.api_scheduler;
 import taco.gw2;
@@ -210,15 +210,18 @@ gui::AtlasHandle GetMapIcon(gui::Application* App, std::string_view fname,
     return handle;
   }
 
-  StreamReaderMemory f;
-  if (!f.Open(s) && !f.Open("POIs\\" + s)) {
+  auto file_data = base::ReadFileBytes(s);
+  if (!file_data) {
+    file_data = base::ReadFileBytes("POIs\\" + s);
+  }
+  if (!file_data) {
     Log_Err("[GWTacO] Failed to open image {:s}", s);
     return DefaultIconHandle;
   }
 
   std::unique_ptr<uint8_t[]> imageData;
   int32_t xres = 0, yres = 0;
-  if (!DecompressPNG(f.GetData(), static_cast<int32_t>(f.GetLength()),
+  if (!DecompressPNG(file_data->data(), static_cast<int32_t>(file_data->size()),
                      &imageData, &xres, &yres)) {
     Log_Err("[GWTacO] Failed to decompress png {:s}", s);
     return DefaultIconHandle;
