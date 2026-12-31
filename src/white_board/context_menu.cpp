@@ -213,9 +213,11 @@ bool ContextMenu::MessageProc(const Message& message) {
   switch (message.Get()) {
     case WBM_REPOSITION:
       if (message.GetTarget() == GetGuid()) {
+        Widget* parent = GetParent();
+        if (!parent) return true;
         // push position inside of parent
         Rect p = message.Rectangle();
-        const Rect r = GetParent()->GetClientRect();
+        const Rect r = parent->GetClientRect();
         if (p.x1 < 0) p += Point(-p.x1, 0);
         if (p.y1 < 0) p += Point(0, -p.y1);
         if (p.x2 > r.x2) p -= Point(p.x2 - r.x2, 0);
@@ -339,9 +341,12 @@ void ContextMenu::SpawnSubMenu(int32_t itemidx) {
 
   const Rect newpos = Rect(w.x2 - 1, p.y1, w.x2 + 10, p.y1 + 10);
 
+  Widget* parent = GetParent();
+  if (!parent) return;
+
   // We need to select the parent as we are restricted to draw within the parent
   // rect.
-  auto sm = ContextMenu::Create(GetParent(), newpos, target_);
+  auto sm = ContextMenu::Create(parent, newpos, target_);
   sub_menu_ = sm;
   sub_menu_idx_ = itemidx;
   GetApplication()->ApplyStyle(sub_menu_);
