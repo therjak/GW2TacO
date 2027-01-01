@@ -751,6 +751,10 @@ TEST(GuiItemTest, BorderColorOpacityAndLargeBorderSizesAreSafe) {
   // Border sizes > 127 must not wrap negative.
   widget->SetBorderSizes(200, 150, 180, 130);
   EXPECT_EQ(widget->GetBorderSizes(), Rect(200, 150, 180, 130));
+
+  // Out-of-bounds GetChild returns nullptr safely.
+  EXPECT_EQ(widget->GetChild(0), nullptr);
+  EXPECT_EQ(widget->GetChild(999), nullptr);
 }
 
 }  // namespace
