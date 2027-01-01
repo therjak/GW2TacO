@@ -18,16 +18,16 @@ class Message final {
  public:
   struct reposition {
     math::Rect rectangle;
-    bool moved;
-    bool resized;
+    bool moved = false;
+    bool resized = false;
   };
   struct keyboard {
-    int32_t key;
-    int32_t keyboard_state;
+    int32_t key = 0;
+    int32_t keyboard_state = 0;
   };
   struct menucontext {
-    int32_t item;
-    WBGUID menu;
+    int32_t item = 0;
+    WBGUID menu = 0;
   };
 
   Message();
@@ -90,8 +90,8 @@ class Message final {
   Application* app_;
   MessageType message_;
   WBGUID target_;
-  std::variant<reposition, std::array<int32_t, 2>, int32_t, keyboard,
-               menucontext>
+  std::variant<std::monostate, reposition, std::array<int32_t, 2>, int32_t,
+               keyboard, menucontext>
       data_;
 };
 

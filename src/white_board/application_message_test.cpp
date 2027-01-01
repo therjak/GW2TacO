@@ -6,6 +6,7 @@
 #include <memory>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 import math;
@@ -585,6 +586,37 @@ TEST(ApplicationMessageTest,
 
   const std::vector<int32_t> expected = {1, 2};
   EXPECT_EQ(widget->received(), expected);
+}
+
+TEST(ApplicationMessageTest,
+     DefaultAndPayloadlessMessagesHoldMonostateAndDefaultsAreInitialized) {
+  const Message default_msg;
+  EXPECT_EQ(default_msg.Get(), WBM_NONE);
+  EXPECT_EQ(default_msg.GetTarget(), 0u);
+  EXPECT_THROW((void)default_msg.Moved(), std::bad_variant_access);
+  EXPECT_THROW((void)default_msg.Resized(), std::bad_variant_access);
+  EXPECT_THROW((void)default_msg.Rectangle(), std::bad_variant_access);
+  EXPECT_THROW((void)default_msg.Data(), std::bad_variant_access);
+  EXPECT_THROW((void)default_msg.GetPosition(), std::bad_variant_access);
+  EXPECT_THROW((void)default_msg.Key(), std::bad_variant_access);
+  EXPECT_THROW((void)default_msg.MenuContext(), std::bad_variant_access);
+
+  const Message payloadless(nullptr, WBM_CLOSE, 42);
+  EXPECT_EQ(payloadless.Get(), WBM_CLOSE);
+  EXPECT_EQ(payloadless.GetTarget(), 42u);
+  EXPECT_THROW((void)payloadless.Moved(), std::bad_variant_access);
+  EXPECT_THROW((void)payloadless.Resized(), std::bad_variant_access);
+  EXPECT_THROW((void)payloadless.Rectangle(), std::bad_variant_access);
+
+  const Message::reposition default_reposition{};
+  EXPECT_FALSE(default_reposition.moved);
+  EXPECT_FALSE(default_reposition.resized);
+  const Message::keyboard default_keyboard{};
+  EXPECT_EQ(default_keyboard.key, 0);
+  EXPECT_EQ(default_keyboard.keyboard_state, 0);
+  const Message::menucontext default_menucontext{};
+  EXPECT_EQ(default_menucontext.item, 0);
+  EXPECT_EQ(default_menucontext.menu, 0u);
 }
 
 }  // namespace
