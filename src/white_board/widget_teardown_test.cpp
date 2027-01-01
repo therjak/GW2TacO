@@ -1,0 +1,314 @@
+#include <gtest/gtest.h>
+
+#include <functional>
+#include <memory>
+#include <utility>
+
+import math;
+import whiteboard;
+
+namespace gui {
+namespace {
+
+using math::Point;
+using math::Rect;
+
+class TestApplication : public Application {
+ public:
+  void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
+    SetRoot(Root::Create(bounds));
+  }
+
+  void SetMousePosForTest(Point pos) { mouse_pos_ = pos; }
+
+  void RefreshMouseItem() { Application::UpdateMouseItem(); }
+
+  void FlushTrash() { CleanTrash(); }
+
+  void ResetUpdateMouseItemCount() { update_mouse_item_calls_ = 0; }
+
+  void SetUpdateMouseItemCounter(int* external_counter) {
+    external_update_mouse_item_counter_ = external_counter;
+  }
+
+  int UpdateMouseItemCalls() const { return update_mouse_item_calls_; }
+
+ protected:
+  void UpdateMouseItem() override {
+    ++update_mouse_item_calls_;
+    if (external_update_mouse_item_counter_) {
+      ++(*external_update_mouse_item_counter_);
+    }
+    Application::UpdateMouseItem();
+  }
+
+ private:
+  int update_mouse_item_calls_ = 0;
+  int* external_update_mouse_item_counter_ = nullptr;
+};
+
+class TestWidget : public Widget {
+ public:
+  explicit TestWidget(std::function<void()> on_destroy = {})
+      : on_destroy_(std::move(on_destroy)) {}
+
+  ~TestWidget() override {
+    if (on_destroy_) {
+      on_destroy_();
+    }
+  }
+
+  static TestWidget* CreateChild(Widget* parent, const Rect& pos,
+                                 std::function<void()> on_destroy = {}) {
+    auto widget = std::make_unique<TestWidget>(std::move(on_destroy));
+    widget->Initialize(parent, pos);
+    TestWidget* raw = widget.get();
+    parent->AddChild(std::move(widget));
+    return raw;
+  }
+
+  static std::unique_ptr<TestWidget> CreateOwned(
+      Widget* parent, const Rect& pos, std::function<void()> on_destroy = {}) {
+    auto widget = std::make_unique<TestWidget>(std::move(on_destroy));
+    widget->Initialize(parent, pos);
+    return widget;
+  }
+
+ private:
+  std::function<void()> on_destroy_;
+};
+
+class TestContextMenu : public ContextMenu {
+ public:
+  using ContextMenu::ContextMenu;
+
+  static TestContextMenu* CreateForTest(Widget* parent, const Rect& pos,
+                                        WBGUID target) {
+    auto menu = std::make_unique<TestContextMenu>(target);
+    menu->Initialize(parent, pos);
+    TestContextMenu* raw = menu.get();
+    parent->AddChild(std::move(menu));
+    return raw;
+  }
+
+  void CallSpawnSubMenu(int32_t item_idx) { SpawnSubMenu(item_idx); }
+};
+
+TEST(WidgetTeardownTest, RemoveChildUnregistersSubtreeAndClearsState) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  bool panel_destroyed = false;
+  bool leaf_destroyed = false;
+
+  TestWidget* background =
+      TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestWidget* panel = TestWidget::CreateChild(
+      app.GetRoot(), Rect(0, 0, 200, 200), [&] { panel_destroyed = true; });
+  TestWidget* leaf = TestWidget::CreateChild(panel, Rect(10, 10, 100, 100),
+                                             [&] { leaf_destroyed = true; });
+
+  const WBGUID panel_guid = panel->GetGuid();
+  const WBGUID leaf_guid = leaf->GetGuid();
+  ASSERT_EQ(app.FindItemByGuid(panel_guid), panel);
+  ASSERT_EQ(app.FindItemByGuid(leaf_guid), leaf);
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), leaf);
+
+  app.SetCapture(leaf);
+  ASSERT_EQ(app.GetMouseCaptureItem(), leaf);
+
+  leaf->SetFocus();
+  ASSERT_EQ(app.GetRoot()->GetChildInFocus(), panel);
+
+  panel->MarkForDeletion();
+
+  // Immediately after MarkForDeletion (before CleanTrash), the widget is
+  // detached, trashed, and the entire subtree is unregistered.
+  EXPECT_EQ(panel->GetParent(), nullptr);
+  EXPECT_TRUE(panel->MarkedForDeletion());
+  EXPECT_EQ(app.GetRoot()->GetChildInFocus(), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(panel_guid), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(leaf_guid), nullptr);
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(app.GetMouseItem(), background);
+  EXPECT_FALSE(panel_destroyed);
+  EXPECT_FALSE(leaf_destroyed);
+
+  app.FlushTrash();
+  EXPECT_TRUE(panel_destroyed);
+  EXPECT_TRUE(leaf_destroyed);
+}
+
+TEST(WidgetTeardownTest, RemoveChildHandlesNullAndNullApp) {
+  TestApplication app;
+  app.InitHeadlessRoot();
+
+  // Removing nullptr is a safe no-op.
+  app.GetRoot()->RemoveChild(nullptr);
+
+  // Removing a child from a parent without an Application destroys it directly.
+  auto orphan_parent = TestWidget::CreateOwned(nullptr, Rect(0, 0, 100, 100));
+  bool child_destroyed = false;
+  TestWidget* child = TestWidget::CreateChild(
+      orphan_parent.get(), Rect(0, 0, 50, 50), [&] { child_destroyed = true; });
+  ASSERT_EQ(orphan_parent->GetApplication(), nullptr);
+
+  orphan_parent->RemoveChild(child);
+  EXPECT_TRUE(child_destroyed);
+  EXPECT_EQ(orphan_parent->NumChildren(), 0u);
+}
+
+TEST(WidgetTeardownTest, MarkForDeletionIsSafeWhenDetachedOrCalledTwice) {
+  TestApplication app;
+  app.InitHeadlessRoot();
+
+  // Calling MarkForDeletion on a detached widget is a safe no-op.
+  auto detached = TestWidget::CreateOwned(nullptr, Rect(0, 0, 50, 50));
+  detached->MarkForDeletion();
+
+  // Calling MarkForDeletion twice on a child is safe because RemoveChild nulls
+  // parent_.
+  bool destroyed = false;
+  TestWidget* child = TestWidget::CreateChild(
+      app.GetRoot(), Rect(0, 0, 50, 50), [&] { destroyed = true; });
+  child->MarkForDeletion();
+  EXPECT_EQ(child->GetParent(), nullptr);
+  child->MarkForDeletion();
+
+  app.FlushTrash();
+  EXPECT_TRUE(destroyed);
+}
+
+TEST(WidgetTeardownTest, UnRegisterSubtreeHandlesNull) {
+  TestApplication app;
+  app.InitHeadlessRoot();
+  app.UnRegisterSubtree(nullptr);
+}
+
+TEST(WidgetTeardownTest, CleanTrashDrainsReentrantAdditions) {
+  TestApplication app;
+  app.InitHeadlessRoot();
+
+  bool second_destroyed = false;
+  TestWidget* second = TestWidget::CreateChild(
+      app.GetRoot(), Rect(0, 0, 100, 100), [&] { second_destroyed = true; });
+
+  bool first_destroyed = false;
+  TestWidget* first =
+      TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100), [&] {
+        first_destroyed = true;
+        second->MarkForDeletion();
+      });
+
+  first->MarkForDeletion();
+  EXPECT_FALSE(first_destroyed);
+  EXPECT_FALSE(second_destroyed);
+
+  app.FlushTrash();
+  EXPECT_TRUE(first_destroyed);
+  EXPECT_TRUE(second_destroyed);
+}
+
+TEST(WidgetTeardownTest,
+     WidgetDestructorClearsDescendantMouseAndCaptureBeforeNullingChildParents) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  TestWidget* background =
+      TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+
+  // Create a container owned directly (not via RemoveChild) with a child under
+  // it so ~Widget() itself runs UnRegisterItem(container).
+  auto container =
+      TestWidget::CreateOwned(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestWidget* leaf = TestWidget::CreateChild(container.get(), Rect(0, 0, 200, 200));
+
+  const WBGUID container_guid = container->GetGuid();
+  const WBGUID leaf_guid = leaf->GetGuid();
+
+  // Point mouse_capture_item_ to the descendant leaf.
+  app.SetCapture(leaf);
+  ASSERT_EQ(app.GetMouseCaptureItem(), leaf);
+
+  // Destroy container directly. ~Widget() must unregister container before
+  // nulling leaf->parent_, so FindItemInParentTree(container) matches leaf.
+  container.reset();
+
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(container_guid), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(leaf_guid), nullptr);
+  EXPECT_NE(app.GetMouseItem(), leaf);
+  EXPECT_EQ(app.FindItemByGuid(background->GetGuid()), background);
+}
+
+TEST(WidgetTeardownTest,
+     ApplicationDestructorTearsDownRootAndTrashWithoutUpdatingMouseItem) {
+  bool live_destroyed = false;
+  bool reentrant_trashed_destroyed = false;
+  bool already_trashed_destroyed = false;
+  int update_calls_during_destroy = 0;
+
+  {
+    TestApplication app;
+    app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+    TestWidget* already_trashed =
+        TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100),
+                                [&] { already_trashed_destroyed = true; });
+    already_trashed->MarkForDeletion();
+
+    TestWidget* reentrant_target =
+        TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100),
+                                [&] { reentrant_trashed_destroyed = true; });
+
+    TestWidget* live =
+        TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200), [&] {
+          live_destroyed = true;
+          reentrant_target->MarkForDeletion();
+        });
+
+    app.SetMousePosForTest(Point(50, 50));
+    app.RefreshMouseItem();
+    ASSERT_EQ(app.GetMouseItem(), live);
+    app.SetCapture(live);
+
+    app.ResetUpdateMouseItemCount();
+    app.SetUpdateMouseItemCounter(&update_calls_during_destroy);
+  }
+
+  EXPECT_TRUE(live_destroyed);
+  EXPECT_TRUE(reentrant_trashed_destroyed);
+  EXPECT_TRUE(already_trashed_destroyed);
+  EXPECT_EQ(update_calls_during_destroy, 0);
+}
+
+TEST(WidgetTeardownTest, ContextMenuRepositionAndSubMenuSafeWhenDetached) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  TestContextMenu* menu =
+      TestContextMenu::CreateForTest(app.GetRoot(), Rect(10, 10, 100, 100), 0);
+  ContextItem* item = menu->AddItem("Parent Item", 1);
+  item->AddItem("Sub Item", 2);
+
+  static_cast<Widget*>(menu)->MarkForDeletion();
+  ASSERT_EQ(menu->GetParent(), nullptr);
+  ASSERT_TRUE(menu->MarkedForDeletion());
+
+  // WBM_REPOSITION on a detached ContextMenu should return true without
+  // dereferencing a null parent.
+  Message reposition(&app, WBM_REPOSITION, menu->GetGuid(),
+                     Rect(20, 20, 120, 120), true, false);
+  EXPECT_TRUE(static_cast<Widget*>(menu)->MessageProc(reposition));
+
+  // SpawnSubMenu on a detached ContextMenu should safely no-op.
+  menu->CallSpawnSubMenu(0);
+
+  app.FlushTrash();
+}
+
+}  // namespace
+}  // namespace gui

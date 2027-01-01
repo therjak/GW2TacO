@@ -64,11 +64,13 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
                   const std::vector<std::string>& pseudo) override;
   virtual ContextItem* GetItem(int32_t ID);
 
+ protected:
+  void SpawnSubMenu(int32_t itemidx);
+
  private:
   bool MessageProc(const Message& message) override;
   virtual void ResizeToContentSize();
   void OnDraw(DrawAPI* API) override;
-  void SpawnSubMenu(int32_t itemidx);
   math::Rect GetItemRect(int32_t idx);
   void MarkParentForDeletion();
   bool MouseInContextHierarchy();

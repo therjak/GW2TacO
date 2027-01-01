@@ -140,6 +140,12 @@ class Application : public renderer::WindowHandlerPlatform {
 
  protected:
   LRESULT WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
+  virtual void UpdateMouseItem();
+  void CleanTrash();
+  void SetRoot(std::unique_ptr<Root> root) {
+    root_ = std::move(root);
+    if (root_) root_->SetApplication(this);
+  }
 
   std::unique_ptr<DrawAPI> draw_api_;
 
@@ -150,8 +156,6 @@ class Application : public renderer::WindowHandlerPlatform {
   void ProcessMessage(Message& message);
   Widget* GetItemUnderMouse(const math::Point& Point, MessageType w);
 
-  virtual void UpdateMouseItem();
-  void CleanTrash();
   virtual void UpdateControlKeyStates();  // update ctrl alt shift states
   virtual int32_t GetKeyboardState();
   bool ProcessGUIXML(Widget* Root, const xml::XMLNode& node);
