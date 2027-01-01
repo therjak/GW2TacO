@@ -46,10 +46,10 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
   ContextMenu(WBGUID Target);
   static inline ContextMenu* Create(Widget* Parent, const math::Rect& Pos,
                                     WBGUID Target) {
+    if (!Parent) return nullptr;
     auto p = std::make_unique<ContextMenu>(Target);
-    p->Initialize(Parent, Pos);
+    if (!p->Initialize(Parent, Pos)) return nullptr;
     ContextMenu* r = p.get();
-    assert(Parent);
     Parent->AddChild(std::move(p));
     return r;
   }

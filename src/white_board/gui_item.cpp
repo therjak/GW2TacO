@@ -489,6 +489,7 @@ void Widget::DrawBorder(DrawAPI* API) {
 
 void Widget::DrawBorder(DrawAPI* API, const Rect& r,
                         CssPropertyBatch& cssProps) {
+  if (!API) return;
   const Rect crop = API->GetCropRect();
 
   const Color color =

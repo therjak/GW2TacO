@@ -36,10 +36,10 @@ class Box : public GuiType<"box", Widget> {
  public:
   Box();
   static inline Box* Create(Widget* Parent, const math::Rect& Pos) {
+    if (!Parent) return nullptr;
     auto p = std::make_unique<Box>();
-    p->Initialize(Parent, Pos);
+    if (!p->Initialize(Parent, Pos)) return nullptr;
     Box* r = p.get();
-    assert(Parent);
     Parent->AddChild(std::move(p));
     return r;
   }

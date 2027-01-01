@@ -52,10 +52,10 @@ class Window : public GuiType<"window", Widget> {
   static inline Window* Create(Widget* Parent, const math::Rect& Pos,
                                const TCHAR* txt = "",
                                uint32_t style = WB_WINDOW_DEFAULT) {
+    if (!Parent) return nullptr;
     auto p = std::make_unique<Window>(txt, style);
-    p->Initialize(Parent, Pos);
+    if (!p->Initialize(Parent, Pos)) return nullptr;
     Window* r = p.get();
-    assert(Parent);
     Parent->AddChild(std::move(p));
     return r;
   }

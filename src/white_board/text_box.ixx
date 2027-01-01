@@ -51,11 +51,11 @@ class TextBox : public GuiType<"textbox", Widget> {
   static inline TextBox* Create(Widget* Parent, const math::Rect& Pos,
                                 int32_t flags = WB_TEXTBOX_SINGLELINE,
                                 std::string_view txt = "") {
+    if (!Parent) return nullptr;
     auto p = std::make_unique<TextBox>(flags);
-    p->Initialize(Parent, Pos);
+    if (!p->Initialize(Parent, Pos)) return nullptr;
     p->SetTextInternal(txt, false, true);
     TextBox* r = p.get();
-    assert(Parent);
     Parent->AddChild(std::move(p));
     return r;
   }
