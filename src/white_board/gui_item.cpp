@@ -1827,16 +1827,16 @@ bool Widget::InterpretDisplayString(CssPropertyBatch& props,
     std::string v(value);
     std::sscanf(v.c_str(), "%f", &dw);
 
-    const int32_t o =
-        static_cast<int32_t>(std::max(0.f, std::min(255.f, dw * 255)));
+    const uint32_t o =
+        static_cast<uint32_t>(std::clamp(dw * 255.0f, 0.0f, 255.0f));
 
     VisualStyleApplicator(props.display_descriptor_, WB_ITEM_OPACITY,
-                          o * 0x01010101, pseudo);
+                          static_cast<int32_t>(o * 0x01010101u), pseudo);
     return true;
   }
 
   // quick check for scrollbar related stuff
-  if (prop[0] == 's') {
+  if (prop.starts_with("scrollbar-")) {
     SkinElementId id = 0;
 
     if (prop == "scrollbar-up") {
@@ -2076,7 +2076,7 @@ bool Widget::ApplyStyle(std::string_view prop, std::string_view value,
   }
 
   // quick check for scrollbar related stuff
-  if (prop[0] == 's') {
+  if (prop.starts_with("scrollbar-")) {
     int32_t dw = 0;
 
     if (prop == "scrollbar-size") {
