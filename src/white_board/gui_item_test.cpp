@@ -448,5 +448,30 @@ TEST(GuiItemTest, ConcurrentWidgetConstructionProducesUniqueGuids) {
             static_cast<size_t>(kThreads * kWidgetsPerThread));
 }
 
+TEST(GuiItemTest, VariadicFindItemByGuidsAndFindChildByIDsSupportZeroAndMultiArgs) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto panel_owner = std::make_unique<TestDerivedPanel>();
+  panel_owner->SetID("panel_id");
+  panel_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestDerivedPanel* panel = panel_owner.get();
+  app.GetRoot()->AddChild(std::move(panel_owner));
+
+  const WBGUID guid = panel->GetGuid();
+
+  // Zero variadic type arguments must compile and match any type.
+  EXPECT_EQ(app.FindItemByGuids(guid), panel);
+  EXPECT_EQ(app.GetRoot()->FindChildByIDs("panel_id"), panel);
+
+  // Single and multiple type arguments match inherited types and reject misses.
+  EXPECT_EQ(app.FindItemByGuids(guid, "button", "basepanel"), panel);
+  EXPECT_EQ(app.FindItemByGuids(guid, "button", "label"), nullptr);
+  EXPECT_EQ(app.GetRoot()->FindChildByIDs("panel_id", "button", "derivedpanel"),
+            panel);
+  EXPECT_EQ(app.GetRoot()->FindChildByIDs("panel_id", "button", "label"),
+            nullptr);
+}
+
 }  // namespace
 }  // namespace gui

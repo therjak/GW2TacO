@@ -282,17 +282,13 @@ class Widget : public CSS {
 
   template <typename... Args>
   Widget* FindChildByIDs(std::string_view value, Args... args) {
-    int len = sizeof...(Args);
-    const TCHAR* vals[] = {args...};
-
-    if (!len) return FindChildByID(value);
-
-    for (int x = 0; x < len; x++) {
-      auto child = FindChildByID(value, vals[x]);
-      if (child) return child;
+    if constexpr (sizeof...(Args) == 0) {
+      return FindChildByID(value);
+    } else {
+      Widget* child = nullptr;
+      ((child = FindChildByID(value, args), child != nullptr) || ...);
+      return child;
     }
-
-    return nullptr;
   }
 
   Widget* FindParentByID(std::string_view value,
