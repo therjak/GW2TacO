@@ -7,6 +7,7 @@ module;
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -80,16 +81,33 @@ FontDescription::FontDescription() = default;
 
 FontDescription::~FontDescription() = default;
 
+namespace {
+
+bool ComputeRgbaBufferSize(int32_t width, int32_t height, size_t* out_size) {
+  if (width <= 0 || height <= 0) return false;
+  const uint64_t pixels =
+      static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+  if (pixels > std::numeric_limits<size_t>::max() / 4) return false;
+  *out_size = static_cast<size_t>(pixels * 4);
+  return true;
+}
+
+}  // namespace
+
 bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
                                        const uint8_t* img, int32_t xr,
                                        int32_t yr,
                                        std::vector<int>* enabledGlyphs) {
-  if (!img || !Binary || BinarySize <= 0 || xr <= 0 || yr <= 0) return false;
+  size_t byte_size = 0;
+  if (!img || !Binary || BinarySize <= 0 ||
+      !ComputeRgbaBufferSize(xr, yr, &byte_size)) {
+    return false;
+  }
 
   x_res_ = xr;
   y_res_ = yr;
-  image_ = std::make_unique<uint8_t[]>(xr * yr * 4);
-  memcpy(image_.get(), img, xr * yr * 4);
+  image_ = std::make_unique<uint8_t[]>(byte_size);
+  memcpy(image_.get(), img, byte_size);
 
 #pragma pack(push, 1)
 
@@ -241,12 +259,16 @@ bool ReadInt(const std::string& s, const std::string& val, int32_t* result) {
 bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
                                      const uint8_t* img, int32_t xr, int32_t yr,
                                      std::vector<int>* enabledGlyphs) {
-  if (!img || !Binary || BinarySize <= 0 || xr <= 0 || yr <= 0) return false;
+  size_t byte_size = 0;
+  if (!img || !Binary || BinarySize <= 0 ||
+      !ComputeRgbaBufferSize(xr, yr, &byte_size)) {
+    return false;
+  }
 
   x_res_ = xr;
   y_res_ = yr;
-  image_ = std::make_unique<uint8_t[]>(xr * yr * 4);
-  memcpy(image_.get(), img, xr * yr * 4);
+  image_ = std::make_unique<uint8_t[]>(byte_size);
+  memcpy(image_.get(), img, byte_size);
 
   const std::string_view text(reinterpret_cast<const char*>(Binary),
                               static_cast<size_t>(BinarySize));
@@ -593,7 +615,13 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
   alphabet_ = std::make_unique<Symbol[]>(alphabet_size_);
 
   for (const auto& abc : Description->alphabet_) {
-    if (abc.uv.Area() > 0) {
+    if (abc.uv.Width() > 0 && abc.uv.Height() > 0) {
+      if (abc.uv.x1 < 0 || abc.uv.y1 < 0 || abc.uv.x2 > Description->x_res_ ||
+          abc.uv.y2 > Description->y_res_) {
+        Log_Err("[gui] Font glyph UV out of bounds while creating font!");
+        return false;
+      }
+
       const AtlasHandle h =
           atlas_->AddImage(Description->image_.get(), Description->x_res_,
                            Description->y_res_, abc.uv);
@@ -605,11 +633,13 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
 
       Rect content = Rect(abc.uv.x2, abc.uv.y2, abc.uv.x1, abc.uv.y1);
       bool hadContent = false;
+      const size_t stride = static_cast<size_t>(Description->x_res_);
 
       for (int j = abc.uv.y1; j < abc.uv.y2; j++) {
+        const size_t row = static_cast<size_t>(j) * stride;
         for (int i = abc.uv.x1; i < abc.uv.x2; i++) {
           const uint8_t* c =
-              &Description->image_[(j * Description->x_res_ + i) * 4];
+              &Description->image_[(row + static_cast<size_t>(i)) * 4];
 
           if (c[3] > 10) {
             hadContent = true;
