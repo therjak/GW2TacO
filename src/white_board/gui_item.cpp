@@ -1,5 +1,6 @@
 module;
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -1580,26 +1581,26 @@ bool Widget::InterpretPositionString(CssPropertyBatch& props,
 std::vector<std::string> Widget::ExplodeValueWithoutSplittingParameters(
     std::string_view String) {
   std::vector<std::string> aOut;
-  int nPrevious = 0;
-
-  unsigned int x = 0;
+  size_t x = 0;
   int32_t bracketcnt = 0;
 
   while (x < String.size()) {
     while (x < String.size() &&
-           isspace(static_cast<unsigned char>(String[x]))) {
-      x++;
+           std::isspace(static_cast<unsigned char>(String[x]))) {
+      ++x;
     }
+    if (x >= String.size()) break;
 
-    if (String[x] == '(') bracketcnt++;
-    if (String[x] == ')' && bracketcnt) bracketcnt--;
-
-    nPrevious = x;
+    const size_t nPrevious = x;
     while (x < String.size() &&
-           (bracketcnt || (!isspace(static_cast<unsigned char>(String[x]))))) {
-      if (String[x] == '(') bracketcnt++;
-      if (String[x] == ')' && bracketcnt) bracketcnt--;
-      x++;
+           (bracketcnt > 0 ||
+            !std::isspace(static_cast<unsigned char>(String[x])))) {
+      if (String[x] == '(') {
+        ++bracketcnt;
+      } else if (String[x] == ')' && bracketcnt > 0) {
+        --bracketcnt;
+      }
+      ++x;
     }
 
     aOut.emplace_back(String.substr(nPrevious, x - nPrevious));
