@@ -432,6 +432,7 @@ int32_t TextBox::GetCursorY() {
 int32_t TextBox::GetCursorXinPixels() {
   const ItemState i = GetState();
   Font* Font = GetFont(i);
+  if (!Font) return 0;
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
   const int32_t TabWidth = Font->GetWidth(' ') * 4;
@@ -838,10 +839,37 @@ bool TextBox::MessageProc(const Message& message) {
 
       if (message.Key() == VK_RETURN) Key = '\n';
 
+      // Encode Unicode codepoint as UTF-8 into an explicit-length buffer.
+      if (Key <= 0 || Key > 0x10FFFF || (Key >= 0xD800 && Key <= 0xDFFF)) {
+        return true;
+      }
+      const uint32_t cp = static_cast<uint32_t>(Key);
+      char utf8[4];
+      int32_t utf8_len = 0;
+      if (cp <= 0x7Fu) {
+        utf8[0] = static_cast<char>(cp);
+        utf8_len = 1;
+      } else if (cp <= 0x7FFu) {
+        utf8[0] = static_cast<char>(0xC0u | (cp >> 6));
+        utf8[1] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        utf8_len = 2;
+      } else if (cp <= 0xFFFFu) {
+        utf8[0] = static_cast<char>(0xE0u | (cp >> 12));
+        utf8[1] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        utf8[2] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        utf8_len = 3;
+      } else {
+        utf8[0] = static_cast<char>(0xF0u | (cp >> 18));
+        utf8[1] = static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
+        utf8[2] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        utf8[3] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        utf8_len = 4;
+      }
+
       // insert character
       RemoveSelectedText();
-      InsertText(cursor_pos_, reinterpret_cast<TCHAR*>(&Key), 1,
-                 cursor_pos_ + 1);
+      InsertText(cursor_pos_, std::string_view(utf8, utf8_len), utf8_len,
+                 cursor_pos_ + utf8_len);
 
       PostCharInsertion(cursor_pos_, message.Key());
 
@@ -933,15 +961,21 @@ void TextBox::OnTextChange(bool nonHumanInteraction /* = false*/) {
 
 void TextBox::InsertText(int32_t Position, std::string_view txt, int32_t Length,
                          int32_t CursorPosAfter, bool ChangeHistory) {
+  const size_t insert_len =
+      Length > 0 ? std::min<size_t>(static_cast<size_t>(Length), txt.size())
+                 : 0;
+  const std::string_view slice = txt.substr(0, insert_len);
+
   if (ChangeHistory) {
-    TextBoxHistoryEntry* e = CreateNewHistoryEntry(false, Position, Length);
+    TextBoxHistoryEntry* e =
+        CreateNewHistoryEntry(false, Position, static_cast<int32_t>(insert_len));
     e->cursor_pos_before_ = cursor_pos_;
     e->selection_start_before_ = selection_start_;
     e->selection_end_before_ = selection_end_;
-    e->data_ = std::string(txt.substr(0, Length));
+    e->data_ = std::string(slice);
   }
 
-  text_.insert(Position, txt);
+  text_.insert(Position, slice);
 
   SetCursorPos(CursorPosAfter, false);
 }
