@@ -154,6 +154,7 @@ class Application : public renderer::WindowHandlerPlatform {
   std::unique_ptr<DrawAPI> draw_api_;
 
  private:
+  Widget* ResolveItem(WBGUID guid) const;
   bool Initialize();
   void ReleaseOSMouseCapture();
   bool GenerateGUIFromXML(Widget* Root, xml::XMLDocument* doc);
@@ -179,8 +180,8 @@ class Application : public renderer::WindowHandlerPlatform {
   std::vector<Message> message_buffer_;
   std::vector<std::unique_ptr<Widget>> trash_;
 
-  Widget* mouse_capture_item_;
-  Widget* mouse_item_;
+  WBGUID mouse_capture_item_guid_ = 0;
+  WBGUID mouse_item_guid_ = 0;
 
   std::unique_ptr<Skin> skin_;
   std::unordered_map<std::string, std::unique_ptr<Font>> fonts_;
