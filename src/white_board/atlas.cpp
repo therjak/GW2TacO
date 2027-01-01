@@ -303,6 +303,10 @@ bool Atlas::Optimize(bool DebugMode) {
 void Atlas::DeleteImage(const AtlasHandle h) {
   std::lock_guard<std::mutex> lockGuard(mtx_);
 
+  if (white_pixel_ && h == white_pixel_->GetHandle()) {
+    return;
+  }
+
   // Detach from node, dictionary, and cache before erasing from image_storage_
   // so no node or cache entry can reference a freed AtlasImage.
   AtlasNode* n = GetNodeCached(h);
