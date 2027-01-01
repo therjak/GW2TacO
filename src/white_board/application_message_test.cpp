@@ -439,5 +439,36 @@ TEST(ApplicationMessageTest, ParseScreenshotIndexMatchesPrefixAndIgnoresFormatCh
             7);
 }
 
+TEST(ApplicationMessageTest,
+     GenerateGUIFromXMLParsesSignedPosAndSizeAndIgnoresMalformed) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadXMLLayout(R"(
+    <guidescriptor>
+      <gui id="test_layout">
+        <button id="b1" pos="10,20" size="100,40" />
+        <button id="b2" pos="-5,6,55,66" />
+        <button id="b3" pos="bad" size="nope" />
+      </gui>
+    </guidescriptor>
+  )"));
+  ASSERT_TRUE(app.GenerateGUI(app.GetRoot(), "test_layout"));
+  app.DispatchPendingMessages();
+
+  Widget* b1 = app.GetRoot()->FindChildByID("b1");
+  ASSERT_NE(b1, nullptr);
+  EXPECT_EQ(b1->GetPosition(), Rect(10, 20, 110, 60));
+
+  Widget* b2 = app.GetRoot()->FindChildByID("b2");
+  ASSERT_NE(b2, nullptr);
+  EXPECT_EQ(b2->GetPosition(), Rect(-5, 6, 55, 66));
+
+  // Malformed pos/size must not clobber the default flowed position with (0,0).
+  Widget* b3 = app.GetRoot()->FindChildByID("b3");
+  ASSERT_NE(b3, nullptr);
+  EXPECT_EQ(b3->GetPosition(), Rect(-5, 68, 15, 88));
+}
+
 }  // namespace
 }  // namespace gui

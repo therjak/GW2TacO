@@ -976,28 +976,36 @@ bool Application::ProcessGUIXML(Widget* Root, const xml::XMLNode& node) {
 
 bool Application::GenerateGUIFromXMLNode(Widget* Root, const xml::XMLNode& node,
                                          Rect* Pos) {
-  Widget* NewItem = GenerateUIItem(Root, node, *Pos);
-  if (!NewItem) return false;
+  Rect item_pos = *Pos;
 
   if (node.HasAttribute("pos")) {
     const auto& pos = node.GetAttribute("pos");
     if (std::count(pos.begin(), pos.end(), ',') == 3) {
-      std::sscanf(node.GetAttribute("pos").c_str(), "%d,%d,%d,%d", &Pos->x1,
-                  &Pos->y1, &Pos->x2, &Pos->y2);
+      int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+      if (std::sscanf(pos.c_str(), "%d,%d,%d,%d", &x1, &y1, &x2, &y2) == 4) {
+        item_pos.x1 = x1;
+        item_pos.y1 = y1;
+        item_pos.x2 = x2;
+        item_pos.y2 = y2;
+      }
     } else {
-      uint32_t x = 0, y = 0;
-      std::sscanf(node.GetAttribute("pos").c_str(), "%d,%d", &x, &y);
-      Pos->MoveTo(x, y);
+      int32_t x = 0, y = 0;
+      if (std::sscanf(pos.c_str(), "%d,%d", &x, &y) == 2) {
+        item_pos.MoveTo(x, y);
+      }
     }
-    NewItem->SetPosition(*Pos);
   }
 
   if (node.HasAttribute("size")) {
-    uint32_t x = 0, y = 0;
-    std::sscanf(node.GetAttribute("size").c_str(), "%d,%d", &x, &y);
-    Pos->SetSize(x, y);
-    NewItem->SetPosition(*Pos);
+    int32_t x = 0, y = 0;
+    if (std::sscanf(node.GetAttribute("size").c_str(), "%d,%d", &x, &y) == 2) {
+      item_pos.SetSize(x, y);
+    }
   }
+
+  Widget* NewItem = GenerateUIItem(Root, node, item_pos);
+  if (!NewItem) return false;
+  *Pos = item_pos;
 
   if (node.HasAttribute("id")) NewItem->SetID(node.GetAttribute("id"));
 
