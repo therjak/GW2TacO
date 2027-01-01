@@ -494,13 +494,19 @@ TextBoxHistoryEntry* TextBox::CreateNewHistoryEntry(bool Remove, int Start,
     history_.pop_back();
   }
 
+  const int32_t text_len = static_cast<int32_t>(text_.size());
+  const int32_t clamped_start = std::clamp<int32_t>(Start, 0, text_len);
+  const int32_t clamped_len =
+      std::clamp<int32_t>(Length, 0, text_len - clamped_start);
+
   auto entry = std::make_unique<TextBoxHistoryEntry>();
   entry->remove_ = Remove;
-  entry->start_position_ = Start;
-  entry->data_ = text_.substr(Start, Length);
+  entry->start_position_ = clamped_start;
+  entry->data_ = text_.substr(static_cast<size_t>(clamped_start),
+                              static_cast<size_t>(clamped_len));
   history_.emplace_back(std::move(entry));
 
-  history_position_ = history_.size();
+  history_position_ = static_cast<uint32_t>(history_.size());
 
   return history_.back().get();
 }
@@ -1157,6 +1163,7 @@ void TextBox::OnTextChange(bool nonHumanInteraction /* = false*/) {
 
 void TextBox::InsertText(int32_t Position, std::string_view txt, int32_t Length,
                          int32_t CursorPosAfter, bool ChangeHistory) {
+  const int32_t pos = Utf8ClampToBoundary(text_, Position);
   const size_t insert_len =
       Length > 0 ? std::min<size_t>(static_cast<size_t>(Length), txt.size())
                  : 0;
@@ -1164,29 +1171,37 @@ void TextBox::InsertText(int32_t Position, std::string_view txt, int32_t Length,
 
   if (ChangeHistory) {
     TextBoxHistoryEntry* e =
-        CreateNewHistoryEntry(false, Position, static_cast<int32_t>(insert_len));
+        CreateNewHistoryEntry(false, pos, static_cast<int32_t>(insert_len));
     e->cursor_pos_before_ = cursor_pos_;
     e->selection_start_before_ = selection_start_;
     e->selection_end_before_ = selection_end_;
     e->data_ = std::string(slice);
   }
 
-  text_.insert(Position, slice);
+  text_.insert(static_cast<size_t>(pos), slice);
 
   SetCursorPos(CursorPosAfter, false);
 }
 
 void TextBox::RemoveText(int32_t Position, int32_t Length,
                          int32_t CursorPosAfter, bool ChangeHistory) {
+  const int32_t text_len = static_cast<int32_t>(text_.size());
+  const int32_t pos = std::clamp<int32_t>(Position, 0, text_len);
+  const int32_t len = std::clamp<int32_t>(Length, 0, text_len - pos);
+
+  if (len == 0) {
+    SetCursorPos(CursorPosAfter, false);
+    return;
+  }
+
   if (ChangeHistory) {
-    TextBoxHistoryEntry* e = CreateNewHistoryEntry(true, Position, Length);
+    TextBoxHistoryEntry* e = CreateNewHistoryEntry(true, pos, len);
     e->cursor_pos_before_ = cursor_pos_;
     e->selection_start_before_ = selection_start_;
     e->selection_end_before_ = selection_end_;
-    e->data_ = text_.substr(Position, Length);
   }
 
-  text_.erase(Position, Length);
+  text_.erase(static_cast<size_t>(pos), static_cast<size_t>(len));
 
   SetCursorPos(CursorPosAfter, false);
 }

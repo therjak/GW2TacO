@@ -48,6 +48,9 @@ class TestTextBox : public TextBox {
                       int32_t cursor_after) {
     InsertText(pos, text, length, cursor_after);
   }
+  void CallRemoveText(int32_t pos, int32_t length, int32_t cursor_after) {
+    RemoveText(pos, length, cursor_after);
+  }
 };
 
 TEST(TextBoxTest, SelectWordAtStartAndEndOfStringSelectsFullWordWithoutOOB) {
@@ -462,6 +465,35 @@ TEST(TextBoxTest,
   EXPECT_TRUE(box->DispatchMessage(
       Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xDE00, 0})));
   EXPECT_EQ(box->GetText(), "\xF0\x9F\x98\x80!");
+}
+
+TEST(TextBoxTest, InsertTextAndRemoveTextClampOutOfRangeBoundsSafely) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "hello");
+
+  // Negative and past-end insert positions clamp to [0, size] without throwing.
+  box->CallInsertText(-10, "A", 1, 1);
+  EXPECT_EQ(box->GetText(), "Ahello");
+
+  box->CallInsertText(999, "Z", 1, 999);
+  EXPECT_EQ(box->GetText(), "AhelloZ");
+
+  // Negative length in RemoveText must be a no-op (must not erase to end).
+  box->CallRemoveText(1, -5, 1);
+  EXPECT_EQ(box->GetText(), "AhelloZ");
+
+  // Past-end position in RemoveText must be a no-op without throwing.
+  box->CallRemoveText(999, 5, 0);
+  EXPECT_EQ(box->GetText(), "AhelloZ");
+
+  // Negative position clamps to 0; oversized length clamps to remaining size.
+  box->CallRemoveText(-5, 1, 0);
+  EXPECT_EQ(box->GetText(), "helloZ");
+
+  box->CallRemoveText(5, 100, 5);
+  EXPECT_EQ(box->GetText(), "hello");
 }
 
 }  // namespace
