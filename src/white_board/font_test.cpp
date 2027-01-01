@@ -327,5 +327,48 @@ TEST(FontTest, XHeightAndMedianUseVerticalContentBounds) {
   EXPECT_EQ(font.GetCenterHeight(0, 40), 10);
 }
 
+TEST(FontTest, GetWidthFirstCharHackOnlyAppliesToFirstCharPerLine) {
+  constexpr int32_t kRes = 32;
+  std::vector<uint8_t> image(kRes * kRes * 4, 0);
+  // Paint opaque pixels for 'A' (id=65) inside UV [0, 10) x [0, 10) at
+  // x in [3, 7], y in [1, 8]: calculated_content_rect.x1 = 3, x2 = 7.
+  for (int32_t y = 1; y <= 8; ++y) {
+    for (int32_t x = 3; x <= 7; ++x) {
+      const size_t idx = static_cast<size_t>((y * kRes + x) * 4);
+      image[idx + 0] = 255;
+      image[idx + 1] = 255;
+      image[idx + 2] = 255;
+      image[idx + 3] = 255;
+    }
+  }
+
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=0 y=0 width=10 height=10 xoffset=0 yoffset=0 xadvance=10\n";
+
+  FontDescription desc;
+  ASSERT_TRUE(desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                                  static_cast<int32_t>(fnt.size()),
+                                  image.data(), kRes, kRes));
+
+  Atlas atlas(64, 64);
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc));
+
+  // Without firstCharHack (AdvanceLastChar=false):
+  // 'A' -> 7; "AAA" -> 10 + 10 + 7 = 27.
+  EXPECT_EQ(font.GetWidth("AAA", false, TextTransform::WBTT_NONE, true, false),
+            27);
+
+  // With firstCharHack=true (AdvanceLastChar=false):
+  // Subtracts x1 (3) ONLY for the first character on each line: 27 - 3 = 24.
+  EXPECT_EQ(font.GetWidth("AAA", false, TextTransform::WBTT_NONE, true, true),
+            24);
+  EXPECT_EQ(
+      font.GetWidth("AA\nAAA", false, TextTransform::WBTT_NONE, true, true),
+      24);
+}
+
 }  // namespace
 }  // namespace gui

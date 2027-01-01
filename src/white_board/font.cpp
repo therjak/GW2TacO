@@ -555,7 +555,7 @@ int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
   int32_t xp = 0;
   int32_t maxXp = 0;
 
-  constexpr bool firstChar = true;
+  bool firstChar = true;
 
   while (*Text) {
     const uint16_t Char = ApplyTextTransformUtf8(t.c_str(), Text, Transform);
@@ -563,6 +563,7 @@ int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
     if (Char == '\n') {
       maxXp = std::max(xp, maxXp);
       xp = 0;
+      firstChar = true;
       continue;
     }
 
@@ -573,6 +574,7 @@ int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
         xp -= sym->calculated_content_rect.x1;
       }
     }
+    firstChar = false;
 
     if (AdvanceLastChar) {
       xp += GetWidth(Char);
