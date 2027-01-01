@@ -36,6 +36,7 @@ FetchContent_Declare(
 )
 set(VOLK_PULL_IN_VULKAN OFF CACHE BOOL "" FORCE)
 set(VULKAN_HEADERS_INSTALL OFF CACHE BOOL "" FORCE)
+set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   vulkanmemoryallocator
   URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz
