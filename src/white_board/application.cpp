@@ -115,6 +115,7 @@ void Application::ProcessMessage(Message& message) {
       const Point msg_pos = Point(message.GetPosition());
       if (msg_pos != mouse_pos_ || message.Get() == WBM_MOUSEMOVE) {
         mouse_pos_ = msg_pos;
+        hover_dirty_ = false;
         UpdateMouseItem();
       }
     }
@@ -423,38 +424,68 @@ void Application::SetFocusedItem(Widget* item) {
   input_router_.SetFocusedItemGuid(item->GetGuid());
 }
 
-bool Application::HandleMessages() {
-  // as this function is called once every frame, it's the best place to update
-  // the timer as well
+void Application::PollInputRepeat() {
   global_timer.Update();
 
-  // mouse click repeater
   const MessageType repeat_msg = input_router_.PollClickRepeat(
       static_cast<int64_t>(global_timer.GetTime()), GetKeyboardRepeatTime());
   if (repeat_msg != WBM_NONE) {
     const Point ap = GetClientMousePos();
     Send(Message(this, repeat_msg, 0, ap.x, ap.y));
   }
+}
 
+bool Application::HandleMessages() {
+  // Phase 1: Update timer and enqueue any due click-repeat message.
+  PollInputRepeat();
+
+  // Phase 2: Drain OS events into the message queue.
   if (!WindowHandlerPlatform::HandleMessages()) return false;
 
-  // handle gui messages here
+  // Phase 3: Dispatch queued messages and reconcile deferred hover state.
   ProcessPendingMessages();
+
+  // Phase 4: Sweep widgets marked for deletion.
+  CleanTrash();
   return true;
 }
 
+void Application::RequestHoverUpdate() {
+  if (destroying_) return;
+  if (dispatch_depth_ > 0) {
+    hover_dirty_ = true;
+    return;
+  }
+  hover_dirty_ = false;
+  UpdateMouseItem();
+}
+
 void Application::ProcessPendingMessages() {
-  constexpr int kMaxMessagePasses = 16;
-  for (int pass = 0; pass < kMaxMessagePasses; ++pass) {
-    std::vector<Message> batch;
-    {
-      std::scoped_lock l(message_buffer_mutex_);
-      if (message_buffer_.empty()) break;
-      std::swap(batch, message_buffer_);
+  struct DispatchDepthGuard {
+    int32_t& depth;
+    explicit DispatchDepthGuard(int32_t& d) : depth(d) { ++depth; }
+    ~DispatchDepthGuard() { --depth; }
+  };
+
+  {
+    DispatchDepthGuard guard(dispatch_depth_);
+    constexpr int kMaxMessagePasses = 16;
+    for (int pass = 0; pass < kMaxMessagePasses; ++pass) {
+      std::vector<Message> batch;
+      {
+        std::scoped_lock l(message_buffer_mutex_);
+        if (message_buffer_.empty()) break;
+        std::swap(batch, message_buffer_);
+      }
+      for (Message& msg : batch) {
+        ProcessMessage(msg);
+      }
     }
-    for (Message& msg : batch) {
-      ProcessMessage(msg);
-    }
+  }
+
+  if (dispatch_depth_ == 0 && hover_dirty_ && !destroying_) {
+    hover_dirty_ = false;
+    UpdateMouseItem();
   }
 }
 
@@ -462,7 +493,7 @@ void Application::RegisterItem(Widget* Item) {
   if (!Item) return;
   items_[Item->GetGuid()] = Item;
 
-  if (Item->GetScreenRect().Contains(mouse_pos_)) UpdateMouseItem();
+  if (Item->GetScreenRect().Contains(mouse_pos_)) RequestHoverUpdate();
 }
 
 void Application::UnRegisterItem(Widget* Item) {
@@ -504,7 +535,7 @@ void Application::UnRegisterItem(Widget* Item) {
   // GetScreenRect(), as UnRegisterItem() is invoked from ~Widget().
   if (!destroying_ &&
       (was_mouse_item || Item->screen_rect_.Contains(mouse_pos_))) {
-    UpdateMouseItem();
+    RequestHoverUpdate();
   }
 }
 
@@ -573,7 +604,7 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
   }
 
   if (!destroying_ && (was_mouse_item || (any_erased && contained_mouse))) {
-    UpdateMouseItem();
+    RequestHoverUpdate();
   }
 }
 

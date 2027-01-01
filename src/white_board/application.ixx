@@ -142,6 +142,7 @@ class Application : public renderer::WindowHandlerPlatform {
  protected:
   LRESULT WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
   virtual void UpdateMouseItem();
+  void RequestHoverUpdate();
   void ProcessPendingMessages();
   void RecordFrameTime(int32_t frame_time_ms);
   void CleanTrash();
@@ -156,6 +157,7 @@ class Application : public renderer::WindowHandlerPlatform {
  private:
   Widget* ResolveItem(WBGUID guid) const;
   bool Initialize();
+  void PollInputRepeat();
   void ReleaseOSMouseCapture();
   bool GenerateGUIFromXML(Widget* Root, xml::XMLDocument* doc);
   bool SendMessageToItem(const Message& Message, Widget* Target);
@@ -190,6 +192,8 @@ class Application : public renderer::WindowHandlerPlatform {
   Font* default_font_;
   bool vsync_;
   bool destroying_ = false;
+  bool hover_dirty_ = false;
+  int32_t dispatch_depth_ = 0;
   bool screenshot_requested_ = false;
   std::string screen_shot_name_;
   std::unordered_map<std::string, std::unique_ptr<xml::XMLDocument>>
