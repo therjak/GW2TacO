@@ -651,6 +651,34 @@ TEST(ApplicationMessageTest,
   EXPECT_TRUE(b2->HasClass("z"));
 }
 
+TEST(ApplicationMessageTest,
+     RegisterNullUIFactoryCallbackUnregistersAndDoesNotCrash) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadXMLLayout(R"(
+    <guidescriptor>
+      <gui id="null_factory_gui">
+        <customwidget id="c1" />
+      </gui>
+    </guidescriptor>
+  )"));
+
+  // Registering nullptr for a tag must not crash during GenerateGUI.
+  app.RegisterUIFactoryCallback("customwidget", nullptr);
+  EXPECT_FALSE(app.GenerateGUI(app.GetRoot(), "null_factory_gui"));
+  EXPECT_EQ(app.GetRoot()->FindChildByID("c1"), nullptr);
+
+  // Registering a valid factory works, and re-registering nullptr unregisters
+  // it cleanly.
+  app.RegisterUIFactoryCallback("customwidget", Button::Factory);
+  EXPECT_TRUE(app.GenerateGUI(app.GetRoot(), "null_factory_gui"));
+  EXPECT_NE(app.GetRoot()->FindChildByID("c1"), nullptr);
+
+  app.RegisterUIFactoryCallback("customwidget", nullptr);
+  EXPECT_FALSE(app.GenerateGUI(app.GetRoot(), "null_factory_gui"));
+}
+
 TEST(ApplicationMessageTest, NullSafeApplicationAndRootOperationsDoNotCrash) {
   TestApplication app;
 
