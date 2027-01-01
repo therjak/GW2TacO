@@ -34,11 +34,14 @@ using math::Vector4;
 void DrawAPI::AddDisplayRect(
     const math::Rect& Rect, float u1, float v1, float u2, float v2,
     Color color /*, const Color c2, const Color c3, const Color c4*/) {
-  if (!opacity_) return;
+  if (!opacity_ || Rect.Width() <= 0 || Rect.Height() <= 0) return;
 
   const math::Rect rect = Rect + offset_;
 
   if (!crop_rect_.Intersects(rect)) return;
+
+  const math::Rect Pos = crop_rect_.GetIntersection(rect);
+  if (Pos.Width() <= 0 || Pos.Height() <= 0) return;
 
   if (draw_mode_ != DrawMode::WBD_RECTANGLES) RenderDisplayList();
   draw_mode_ = DrawMode::WBD_RECTANGLES;
@@ -47,8 +50,6 @@ void DrawAPI::AddDisplayRect(
   float v1f = v1;
   float u2f = u2;
   float v2f = v2;
-
-  const math::Rect Pos = crop_rect_.GetIntersection(rect);
 
   // need to cull UV
   if (Pos != rect) {
@@ -81,6 +82,8 @@ void DrawAPI::AddDisplayRect(
 
 void DrawAPI::AddDisplayLine(const Point& _p1, const Point& _p2, float u1,
                              float v1, float u2, float v2, Color a, Color b) {
+  if (!opacity_) return;
+
   DisplayLine r;
 
   const Point p1 = _p1 + offset_;
@@ -124,6 +127,9 @@ void DrawAPI::AddDisplayLine(const Point& _p1, const Point& _p2, float u1,
   r.v1 = glm::mix(v1, v2, t1);
   r.v2 = glm::mix(v1, v2, t2);
 
+  a.A() = static_cast<uint8_t>((a.A() * opacity_) / 255);
+  b.A() = static_cast<uint8_t>((b.A() * opacity_) / 255);
+
   r.c1 = Lerp(a, b, t1);
   r.c2 = Lerp(a, b, t2);
 
@@ -136,44 +142,13 @@ void DrawAPI::AddDisplayLine(const Point& _p1, const Point& _p2, float u1,
 void DrawAPI::AddDisplayRectRotated(const math::Rect& Rect, float u1, float v1,
                                     float u2, float v2, Color color,
                                     float rotation) {
-  if (!opacity_) return;
+  if (!opacity_ || Rect.Width() <= 0 || Rect.Height() <= 0) return;
+  if (crop_rect_.Width() <= 0 || crop_rect_.Height() <= 0) return;
 
   const math::Rect rect = Rect + offset_;
 
-  if (!crop_rect_.Intersects(rect)) return;
-
-  if (draw_mode_ != DrawMode::WBD_RECTANGLES) RenderDisplayList();
-  draw_mode_ = DrawMode::WBD_RECTANGLES;
-
-  float u1f = u1;
-  float v1f = v1;
-  float u2f = u2;
-  float v2f = v2;
-
-  const math::Rect Pos = crop_rect_.GetIntersection(rect);
-
-  // need to cull UV
-  if (Pos != rect) {
-    const auto xs = static_cast<float>(rect.Width());
-    const auto ys = static_cast<float>(rect.Height());
-    const float us = u2 - u1;
-    const float vs = v2 - v1;
-
-    const float x1f = (Pos.x1 - rect.x1) / xs;
-    const float y1f = (Pos.y1 - rect.y1) / ys;
-    const float x2f = (Pos.x2 - rect.x1) / xs;
-    const float y2f = (Pos.y2 - rect.y1) / ys;
-
-    u1f = us * x1f + u1;
-    v1f = vs * y1f + v1;
-    u2f = us * x2f + u1;
-    v2f = vs * y2f + v1;
-  }
-
-  color.A() = (color.A() * opacity_) / 255;
-
-  const Vector2 TL(static_cast<float>(Pos.x1), static_cast<float>(Pos.y1));
-  const Vector2 BR(static_cast<float>(Pos.x2), static_cast<float>(Pos.y2));
+  const Vector2 TL(static_cast<float>(rect.x1), static_cast<float>(rect.y1));
+  const Vector2 BR(static_cast<float>(rect.x2), static_cast<float>(rect.y2));
 
   const Vector2 center = (TL + BR) / 2.0f;
   const auto a = math::Rotate2D(Vector2(TL.x, TL.y), center, rotation);
@@ -181,10 +156,57 @@ void DrawAPI::AddDisplayRectRotated(const math::Rect& Rect, float u1, float v1,
   const auto c = math::Rotate2D(Vector2(BR.x, BR.y), center, rotation);
   const auto d = math::Rotate2D(Vector2(TL.x, BR.y), center, rotation);
 
-  display_list_.emplace_back(Vertex{a.x, a.y, u1f, v1f, color});
-  display_list_.emplace_back(Vertex{b.x, b.y, u2f, v1f, color});
-  display_list_.emplace_back(Vertex{c.x, c.y, u2f, v2f, color});
-  display_list_.emplace_back(Vertex{d.x, d.y, u1f, v2f, color});
+  const float min_x = std::min({a.x, b.x, c.x, d.x});
+  const float max_x = std::max({a.x, b.x, c.x, d.x});
+  const float min_y = std::min({a.y, b.y, c.y, d.y});
+  const float max_y = std::max({a.y, b.y, c.y, d.y});
+
+  const float crop_x1 = static_cast<float>(crop_rect_.x1);
+  const float crop_y1 = static_cast<float>(crop_rect_.y1);
+  const float crop_x2 = static_cast<float>(crop_rect_.x2);
+  const float crop_y2 = static_cast<float>(crop_rect_.y2);
+
+  if (max_x <= crop_x1 || min_x >= crop_x2 || max_y <= crop_y1 ||
+      min_y >= crop_y2) {
+    return;
+  }
+
+  color.A() = static_cast<uint8_t>((color.A() * opacity_) / 255);
+
+  if (min_x >= crop_x1 && max_x <= crop_x2 && min_y >= crop_y1 &&
+      max_y <= crop_y2) {
+    if (draw_mode_ != DrawMode::WBD_RECTANGLES) RenderDisplayList();
+    draw_mode_ = DrawMode::WBD_RECTANGLES;
+
+    display_list_.emplace_back(Vertex{a.x, a.y, u1, v1, color});
+    display_list_.emplace_back(Vertex{b.x, b.y, u2, v1, color});
+    display_list_.emplace_back(Vertex{c.x, c.y, u2, v2, color});
+    display_list_.emplace_back(Vertex{d.x, d.y, u1, v2, color});
+    return;
+  }
+
+  std::array<Vertex, kMaxClippedTriangleVertices> Vertices;
+  int32_t VertexCount = 4;
+  Vertices[0] = Vertex{a.x, a.y, u1, v1, color};
+  Vertices[1] = Vertex{b.x, b.y, u2, v1, color};
+  Vertices[2] = Vertex{c.x, c.y, u2, v2, color};
+  Vertices[3] = Vertex{d.x, d.y, u1, v2, color};
+
+  ClipTriX(crop_rect_.x1, true, Vertices, VertexCount);
+  ClipTriY(crop_rect_.y1, true, Vertices, VertexCount);
+  ClipTriX(crop_rect_.x2, false, Vertices, VertexCount);
+  ClipTriY(crop_rect_.y2, false, Vertices, VertexCount);
+
+  if (VertexCount < 3) return;
+
+  if (draw_mode_ != DrawMode::WBD_TRIANGLES) RenderDisplayList();
+  draw_mode_ = DrawMode::WBD_TRIANGLES;
+
+  for (int32_t x = 2; x < VertexCount; x++) {
+    display_list_.emplace_back(Vertices[0]);
+    display_list_.emplace_back(Vertices[x - 1]);
+    display_list_.emplace_back(Vertices[x]);
+  }
 }
 
 Vertex Lerp(const Vertex& a, const Vertex& b, float t) {
@@ -287,6 +309,8 @@ void DrawAPI::AddDisplayTri(const Point& _p1, const Point& _p2,
                             const Point& _p3, float u1, float v1, float u2,
                             float v2, float u3, float v3, Color a, Color b,
                             Color c) {
+  if (!opacity_) return;
+
   Point p1 = _p1 + offset_;
   Point p2 = _p2 + offset_;
   Point p3 = _p3 + offset_;
@@ -302,6 +326,10 @@ void DrawAPI::AddDisplayTri(const Point& _p1, const Point& _p2,
 
   if (draw_mode_ != DrawMode::WBD_TRIANGLES) RenderDisplayList();
   draw_mode_ = DrawMode::WBD_TRIANGLES;
+
+  a.A() = static_cast<uint8_t>((a.A() * opacity_) / 255);
+  b.A() = static_cast<uint8_t>((b.A() * opacity_) / 255);
+  c.A() = static_cast<uint8_t>((c.A() * opacity_) / 255);
 
   // Clipping a triangle against 4 half-planes can produce up to 7 vertices.
   std::array<Vertex, kMaxClippedTriangleVertices> Vertices;
