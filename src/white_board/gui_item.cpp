@@ -447,8 +447,10 @@ void Widget::MarkLayoutDirty() {
 void LayoutWidgetTree(Widget* root) {
   if (!root || !root->IsLayoutDirty()) return;
 
-  auto layout_node = [](this auto&& self, Widget* node,
-                        bool parent_origin_changed) -> void {
+  Application* hover_app = nullptr;
+
+  auto layout_node = [&](this auto&& self, Widget* node,
+                         bool parent_origin_changed) -> void {
     if (!node || node->MarkedForDeletion()) return;
     if (!node->layout_dirty_ && !node->subtree_layout_dirty_ &&
         !parent_origin_changed) {
@@ -480,7 +482,7 @@ void LayoutWidgetTree(Widget* root) {
       const Point mouse_pos = node->GetMousePos();
       if (prev_screen_rect.Contains(mouse_pos) !=
           node->screen_rect_.Contains(mouse_pos)) {
-        node->app_->RequestHoverUpdate();
+        hover_app = node->app_;
       }
     }
 
@@ -495,6 +497,9 @@ void LayoutWidgetTree(Widget* root) {
   };
 
   layout_node(root, false);
+  if (hover_app) {
+    hover_app->RequestHoverUpdate();
+  }
 }
 
 void RenderWidgetTree(Widget* root, DrawAPI* api) {
