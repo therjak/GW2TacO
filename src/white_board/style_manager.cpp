@@ -33,14 +33,14 @@ void StyleManager::ParseDeclarations(std::string_view s,
 bool StyleManager::ParseStyleData(std::string_view s) {
   size_t nPos = 0;
   std::string style(s);
-  while ((nPos = style.find("/*")) != std::string::npos) {
-    size_t nEnd = style.find("*/", nPos);
+  while ((nPos = style.find("/*", nPos)) != std::string::npos) {
+    const size_t nEnd = style.find("*/", nPos + 2);
     if (nEnd == std::string::npos) {
       style.erase(nPos);
       break;
     }
 
-    style = style.substr(0, nPos) + style.substr(nEnd + 2);
+    style.erase(nPos, nEnd + 2 - nPos);
   }
 
   auto rules = Split(style, "}");
