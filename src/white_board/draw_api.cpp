@@ -2,6 +2,8 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -1065,23 +1067,51 @@ void DrawAPI::SetPixelShader(std::unique_ptr<renderer::PixelShader>&& shader) {
 
 void DrawAPI::SetOpacity(uint8_t o) { opacity_ = o; }
 
+namespace {
+
+int32_t ClampFloatToInt32(float value) {
+  const double clamped = std::clamp(
+      static_cast<double>(value),
+      static_cast<double>(std::numeric_limits<int32_t>::min()),
+      static_cast<double>(std::numeric_limits<int32_t>::max()));
+  return static_cast<int32_t>(clamped);
+}
+
+}  // namespace
+
 void ZoomToMouseCenter(Point& Offset, int32_t& Zoom, int32_t NewZoom,
                        Point ZoomCenter) {
+  if (Zoom == 0) {
+    Zoom = NewZoom;
+    return;
+  }
+
   const float dz = NewZoom / static_cast<float>(Zoom);
 
   const Vector2 v = Vector2(static_cast<float>(ZoomCenter.x),
                             static_cast<float>(ZoomCenter.y)) *
-                    (1 - dz);
-  Offset += Point(static_cast<int32_t>(v.x), static_cast<int32_t>(v.y));
+                    (1.0f - dz);
+  if (std::isfinite(v.x) && std::isfinite(v.y)) {
+    Offset += Point(ClampFloatToInt32(v.x), ClampFloatToInt32(v.y));
+  }
 
   Zoom = NewZoom;
 }
 
 void ZoomToMouseCenter(Point& Offset, float& Zoom, float NewZoom, Point Pos) {
+  if (!std::isfinite(Zoom) || Zoom == 0.0f || !std::isfinite(NewZoom)) {
+    Zoom = NewZoom;
+    return;
+  }
+
   const float dz = NewZoom / Zoom;
 
-  Offset.x = static_cast<int32_t>(Pos.x + Offset.x - Pos.x * dz);
-  Offset.y = static_cast<int32_t>(Pos.y + Offset.y - Pos.y * dz);
+  const float nx = Pos.x + Offset.x - Pos.x * dz;
+  const float ny = Pos.y + Offset.y - Pos.y * dz;
+  if (std::isfinite(nx) && std::isfinite(ny)) {
+    Offset.x = ClampFloatToInt32(nx);
+    Offset.y = ClampFloatToInt32(ny);
+  }
 
   Zoom = NewZoom;
 }
