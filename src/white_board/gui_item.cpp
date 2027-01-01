@@ -116,11 +116,12 @@ CssPropertyBatch::CssPropertyBatch()
       text_align_y_(TextAlignmentY::WBTA_CENTERY) {}
 
 Font* CssPropertyBatch::GetFont(Application* app, ItemState State) {
-  if (fonts_.find(State) != fonts_.end()) {
-    return app->GetFont(fonts_[State]);
+  if (!app) return nullptr;
+  if (auto it = fonts_.find(State); it != fonts_.end()) {
+    return app->GetFont(it->second);
   }
-  if (fonts_.find(WB_STATE_NORMAL) != fonts_.end()) {
-    return app->GetFont(fonts_[WB_STATE_NORMAL]);
+  if (auto it = fonts_.find(WB_STATE_NORMAL); it != fonts_.end()) {
+    return app->GetFont(it->second);
   }
   return app->GetDefaultFont();
 }

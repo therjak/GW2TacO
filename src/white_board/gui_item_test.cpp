@@ -517,6 +517,11 @@ TEST(GuiItemTest, DetachedWidgetWithoutApplicationAndNullAddChildAreSafe) {
   EXPECT_EQ(detached.GetDisplayDescriptor().GetValue(WB_STATE_NORMAL,
                                                      WB_ITEM_BACKGROUNDIMAGE),
             -1);
+  EXPECT_EQ(detached.GetFont(WB_STATE_NORMAL), nullptr);
+  EXPECT_EQ(detached.GetFont(WB_STATE_HOVER), nullptr);
+  detached.ApplyStyle("font", "default", {});
+  EXPECT_EQ(detached.GetFont(WB_STATE_NORMAL), nullptr);
+  EXPECT_EQ(detached.GetFont(WB_STATE_HOVER), nullptr);
 }
 
 }  // namespace
