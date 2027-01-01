@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <windows.h>
 
 #include <cstdint>
 #include <memory>
@@ -21,6 +22,12 @@ class TestApplication : public Application {
   }
 
   void DispatchPendingMessages() { ProcessPendingMessages(); }
+
+  void SetMouseCapture(bool capture) override { os_capture_ = capture; }
+  bool os_capture() const { return os_capture_; }
+
+ private:
+  bool os_capture_ = false;
 };
 
 class ReentrantSenderWidget : public Widget {
@@ -283,6 +290,57 @@ TEST(ApplicationMessageTest,
   EXPECT_EQ(app.GetMouseItem(), nullptr);
   EXPECT_EQ(child_b->leave_count(), 1);
   EXPECT_EQ(container->leave_count(), 1);
+}
+
+TEST(ApplicationMessageTest,
+     MultiButtonCaptureAndCaptureLossMessagesResetStateCleanly) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<HoverRecorderWidget>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  Widget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  // Releasing one button while another is held must keep OS capture active.
+  app.InjectMessage(WM_LBUTTONDOWN, 0, 0);
+  app.InjectMessage(WM_RBUTTONDOWN, 0, 0);
+  EXPECT_TRUE(app.os_capture());
+  EXPECT_TRUE(app.GetLeftButtonState());
+  EXPECT_TRUE(app.GetRightButtonState());
+
+  app.InjectMessage(WM_LBUTTONUP, 0, 0);
+  EXPECT_FALSE(app.GetLeftButtonState());
+  EXPECT_TRUE(app.GetRightButtonState());
+  EXPECT_TRUE(app.os_capture());
+
+  app.InjectMessage(WM_RBUTTONUP, 0, 0);
+  EXPECT_FALSE(app.GetRightButtonState());
+  EXPECT_FALSE(app.os_capture());
+
+  // WM_CAPTURECHANGED clears held button state and widget mouse capture.
+  app.InjectMessage(WM_LBUTTONDOWN, 0, 0);
+  app.SetCapture(widget);
+  ASSERT_EQ(app.GetMouseCaptureItem(), widget);
+  app.InjectMessage(WM_CAPTURECHANGED, 0, 0);
+  EXPECT_FALSE(app.GetLeftButtonState());
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+
+  // WM_CANCELMODE clears button state, widget capture, and OS capture.
+  app.InjectMessage(WM_MBUTTONDOWN, 0, 0);
+  app.SetCapture(widget);
+  app.InjectMessage(WM_CANCELMODE, 0, 0);
+  EXPECT_FALSE(app.GetMiddleButtonState());
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_FALSE(app.os_capture());
+
+  // WM_ACTIVATE deactivation (LOWORD(wParam) == 0) clears capture and buttons.
+  app.InjectMessage(WM_RBUTTONDOWN, 0, 0);
+  app.SetCapture(widget);
+  app.InjectMessage(WM_ACTIVATE, 0, 0);
+  EXPECT_FALSE(app.GetRightButtonState());
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_FALSE(app.os_capture());
 }
 
 }  // namespace
