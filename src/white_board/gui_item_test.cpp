@@ -329,5 +329,30 @@ TEST(GuiItemTest, SetFocusClearsChildFocusOrdersEventsAndClearFocusWorks) {
   EXPECT_EQ(events[0], "parent:lost");
 }
 
+TEST(GuiItemTest, StyleManagerStripsUnclosedAndSlashStarSlashCommentsSafely) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // 1. /*/ must not prematurely close a comment (border: 9px is still inside
+  //    the comment).
+  // 2. Unclosed /* at EOF must be stripped without throwing std::out_of_range.
+  ASSERT_TRUE(app.LoadCSS(R"(
+    /* normal comment */
+    basepanel { border: 2px; }
+    /*/ basepanel { border: 9px; } */
+    /* unclosed comment at end of file
+    basepanel { border: 7px; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(2, 2, 2, 2));
+}
+
 }  // namespace
 }  // namespace gui
