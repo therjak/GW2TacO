@@ -233,11 +233,13 @@ bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
 
         for (size_t x = 0; x < block_data->size() / sizeof(BMKERNINGDATA);
              x++) {
-          KerningData d{};
-          d.first = k[x].first;
-          d.second = k[x].second;
-          d.amount = k[x].amount;
-          kerning_data_.push_back(d);
+          if (k[x].first <= 0xffff && k[x].second <= 0xffff) {
+            KerningData d{};
+            d.first = static_cast<uint16_t>(k[x].first);
+            d.second = static_cast<uint16_t>(k[x].second);
+            d.amount = k[x].amount;
+            kerning_data_.push_back(d);
+          }
         }
       } break;
 
@@ -291,7 +293,7 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
       if (ch == '\0') break;
       if (ch != '\r') s.push_back(ch);
     }
-    if (s.empty()) break;
+    if (s.empty()) continue;
 
     if (s.find("info") == 0) continue;
 
@@ -309,10 +311,10 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
       if (s.find("chars") == 0) continue;
 
       SymbolInput r;
+      int32_t id = 0;
       int32_t v = 0;
 
-      if (!ReadInt(s, "id", &v)) return false;
-      r.id = v;
+      if (!ReadInt(s, "id", &id)) return false;
 
       if (!ReadInt(s, "xadvance", &v)) return false;
       r.advance = v;
@@ -332,12 +334,12 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
 
       r.uv = Rect(x, y, x + width, y + height);
 
-      if (!enabledGlyphs || enabledGlyphs->empty() ||
-          std::find(enabledGlyphs->begin(), enabledGlyphs->end(), r.id) !=
-              enabledGlyphs->end()) {
-        if (r.id >= 0 && r.id <= 0xffff) {
-          alphabet_.push_back(r);
-        }
+      if (id >= 0 && id <= 0xffff &&
+          (!enabledGlyphs || enabledGlyphs->empty() ||
+           std::find(enabledGlyphs->begin(), enabledGlyphs->end(), id) !=
+               enabledGlyphs->end())) {
+        r.id = static_cast<uint16_t>(id);
+        alphabet_.push_back(r);
       }
 
       continue;
@@ -346,19 +348,21 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
     if (s.find("kerning") == 0) {
       if (s.find("kernings") == 0) continue;
 
-      KerningData d{};
-      int32_t v = 0;
+      int32_t first = 0;
+      int32_t second = 0;
+      int32_t amount = 0;
 
-      if (!ReadInt(s, "first", &v)) return false;
-      d.first = v;
+      if (!ReadInt(s, "first", &first)) return false;
+      if (!ReadInt(s, "second", &second)) return false;
+      if (!ReadInt(s, "amount", &amount)) return false;
 
-      if (!ReadInt(s, "second", &v)) return false;
-      d.second = v;
-
-      if (!ReadInt(s, "amount", &v)) return false;
-      d.amount = v;
-
-      kerning_data_.push_back(d);
+      if (first >= 0 && first <= 0xffff && second >= 0 && second <= 0xffff) {
+        KerningData d{};
+        d.first = static_cast<uint16_t>(first);
+        d.second = static_cast<uint16_t>(second);
+        d.amount = static_cast<int16_t>(amount);
+        kerning_data_.push_back(d);
+      }
       continue;
     }
   }
