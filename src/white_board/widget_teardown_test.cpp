@@ -260,15 +260,23 @@ TEST(WidgetTeardownTest,
                                 [&] { already_trashed_destroyed = true; });
     already_trashed->MarkForDeletion();
 
-    TestWidget* reentrant_target =
-        TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100),
-                                [&] { reentrant_trashed_destroyed = true; });
-
+    // Attach reentrant_target as a child of live: ~TestWidget() on live is
+    // guaranteed by C++ destruction order to run before ~Widget() destroys
+    // live's children, so reentrant_target is alive and attached regardless of
+    // std::vector::clear() element destruction order.
+    TestWidget* reentrant_target = nullptr;
     TestWidget* live =
         TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200), [&] {
           live_destroyed = true;
+          ASSERT_NE(reentrant_target, nullptr);
+          EXPECT_FALSE(reentrant_trashed_destroyed);
           reentrant_target->MarkForDeletion();
+          EXPECT_TRUE(reentrant_target->MarkedForDeletion());
         });
+
+    reentrant_target =
+        TestWidget::CreateChild(live, Rect(100, 100, 200, 200),
+                                [&] { reentrant_trashed_destroyed = true; });
 
     app.SetMousePosForTest(Point(50, 50));
     app.RefreshMouseItem();
