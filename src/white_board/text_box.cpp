@@ -488,7 +488,7 @@ void TextBox::Paste() {
       InsertText(cursor_pos_, s, static_cast<int32_t>(s.size()),
                  cursor_pos_ + static_cast<int32_t>(s.size()));
       if (had_selection && !history_.empty()) {
-        history_.back()->grouped_with_prev_ = true;
+        history_.back().grouped_with_prev_ = true;
       }
     }
     desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
@@ -509,16 +509,16 @@ TextBoxHistoryEntry* TextBox::CreateNewHistoryEntry(bool Remove, int Start,
   const int32_t clamped_len =
       std::clamp<int32_t>(Length, 0, text_len - clamped_start);
 
-  auto entry = std::make_unique<TextBoxHistoryEntry>();
-  entry->remove_ = Remove;
-  entry->start_position_ = clamped_start;
-  entry->data_ = text_.substr(static_cast<size_t>(clamped_start),
-                              static_cast<size_t>(clamped_len));
+  TextBoxHistoryEntry entry;
+  entry.remove_ = Remove;
+  entry.start_position_ = clamped_start;
+  entry.data_ = text_.substr(static_cast<size_t>(clamped_start),
+                             static_cast<size_t>(clamped_len));
   history_.emplace_back(std::move(entry));
 
   history_position_ = static_cast<uint32_t>(history_.size());
 
-  return history_.back().get();
+  return &history_.back();
 }
 
 void TextBox::Undo() {
@@ -529,23 +529,23 @@ void TextBox::Undo() {
   bool continue_group = false;
   do {
     history_position_--;
-    auto& e = history_[history_position_];
-    continue_group = e->grouped_with_prev_ && history_position_ > 0;
+    const TextBoxHistoryEntry& e = history_[history_position_];
+    continue_group = e.grouped_with_prev_ && history_position_ > 0;
 
-    if (e->remove_) {
-      InsertText(e->start_position_, e->data_,
-                 static_cast<int32_t>(e->data_.size()), e->cursor_pos_before_,
+    if (e.remove_) {
+      InsertText(e.start_position_, e.data_,
+                 static_cast<int32_t>(e.data_.size()), e.cursor_pos_before_,
                  false);
     } else {
-      RemoveText(e->start_position_, static_cast<int32_t>(e->data_.size()),
-                 e->cursor_pos_before_, false);
+      RemoveText(e.start_position_, static_cast<int32_t>(e.data_.size()),
+                 e.cursor_pos_before_, false);
     }
 
     if (flags_ & WB_TEXTBOX_NOSELECTION) {
       selection_start_ = selection_end_ = selection_origin_ = cursor_pos_;
     } else {
-      selection_start_ = Utf8ClampToBoundary(text_, e->selection_start_before_);
-      selection_end_ = Utf8ClampToBoundary(text_, e->selection_end_before_);
+      selection_start_ = Utf8ClampToBoundary(text_, e.selection_start_before_);
+      selection_end_ = Utf8ClampToBoundary(text_, e.selection_end_before_);
       selection_origin_ =
           (cursor_pos_ == selection_start_) ? selection_end_ : selection_start_;
     }
@@ -561,19 +561,19 @@ void TextBox::Redo() {
   }
 
   do {
-    auto& e = history_[history_position_++];
+    const TextBoxHistoryEntry& e = history_[history_position_++];
 
-    if (e->remove_) {
-      RemoveText(e->start_position_, static_cast<int32_t>(e->data_.size()),
-                 e->start_position_, false);
+    if (e.remove_) {
+      RemoveText(e.start_position_, static_cast<int32_t>(e.data_.size()),
+                 e.start_position_, false);
     } else {
-      InsertText(e->start_position_, e->data_,
-                 static_cast<int32_t>(e->data_.size()),
-                 e->start_position_ + static_cast<int32_t>(e->data_.size()),
+      InsertText(e.start_position_, e.data_,
+                 static_cast<int32_t>(e.data_.size()),
+                 e.start_position_ + static_cast<int32_t>(e.data_.size()),
                  false);
     }
   } while (history_position_ < history_.size() &&
-           history_[history_position_]->grouped_with_prev_);
+           history_[history_position_].grouped_with_prev_);
 
   selection_start_ = cursor_pos_;
   selection_end_ = cursor_pos_;
@@ -1085,7 +1085,7 @@ bool TextBox::MessageProc(const Message& message) {
       InsertText(cursor_pos_, std::string_view(utf8, utf8_len), utf8_len,
                  cursor_pos_ + utf8_len);
       if (had_selection && !history_.empty()) {
-        history_.back()->grouped_with_prev_ = true;
+        history_.back().grouped_with_prev_ = true;
       }
 
       PostCharInsertion(cursor_pos_, Key);
@@ -1126,7 +1126,7 @@ void TextBox::SetTextInternal(std::string_view val, bool EnableUndo,
       InsertText(0, sanitized, static_cast<int32_t>(sanitized.size()),
                  static_cast<int32_t>(sanitized.size()));
       if (had_text && !history_.empty()) {
-        history_.back()->grouped_with_prev_ = true;
+        history_.back().grouped_with_prev_ = true;
       }
     }
   }
@@ -1362,9 +1362,5 @@ void TextBox::SelectWord(int32_t CharacterInWord) {
   SetCursorPos(Start, false);
   SetCursorPos(End, true);
 }
-
-TextBoxHistoryEntry::TextBoxHistoryEntry() = default;
-
-TextBoxHistoryEntry::~TextBoxHistoryEntry() = default;
 
 }  // namespace gui

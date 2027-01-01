@@ -120,8 +120,7 @@ class ScrollbarParams {
 
 class DisplayState {
  public:
-  DisplayState();
-  virtual ~DisplayState();
+  DisplayState() = default;
 
   bool IsSet(ItemVisualComponent v);
   Color GetColor(ItemVisualComponent v);
@@ -136,8 +135,7 @@ class DisplayState {
 
 class DisplayProperties {
  public:
-  DisplayProperties();
-  virtual ~DisplayProperties();
+  DisplayProperties() = default;
 
   Color GetColor(ItemState s, ItemVisualComponent v);
   SkinElementId GetSkin(ItemState s, ItemVisualComponent v);

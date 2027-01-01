@@ -49,7 +49,6 @@ namespace gui {
 Application::Application()
     : WindowHandlerPlatform(),
       draw_api_(std::make_unique<DrawAPI>()),
-      frame_times_(std::make_unique<RingBuffer<int32_t, 60>>()),
       last_frame_time_(0),
       mouse_capture_item_(nullptr),
       mouse_item_(nullptr),
@@ -1219,20 +1218,16 @@ void Application::TakeScreenshot() {
 }
 
 void Application::RecordFrameTime(int32_t frame_time_ms) {
-  if (frame_times_) {
-    frame_times_->Add(frame_time_ms);
-  }
+  frame_times_.Add(frame_time_ms);
 }
 
 float Application::GetFrameRate() {
-  if (!frame_times_) return 0.0f;
-
-  const int32_t frame_count = std::min<int32_t>(frame_times_->NumItems(), 60);
+  const int32_t frame_count = std::min<int32_t>(frame_times_.NumItems(), 60);
   if (frame_count <= 0) return 0.0f;
 
   int32_t frame_time_acc = 0;
   for (int32_t x = 0; x < frame_count; ++x) {
-    frame_time_acc += (*frame_times_)[x];
+    frame_time_acc += frame_times_[x];
   }
 
   if (frame_time_acc <= 0) return 9999.0f;

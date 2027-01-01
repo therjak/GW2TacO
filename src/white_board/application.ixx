@@ -171,7 +171,7 @@ class Application : public renderer::WindowHandlerPlatform {
   Widget* GenerateUIItem(Widget* Root, const xml::XMLNode& node,
                          const math::Rect& Pos);
 
-  std::unique_ptr<RingBuffer<int32_t, 60>> frame_times_;
+  RingBuffer<int32_t, 60> frame_times_;
   int32_t last_frame_time_;
 
   std::unordered_map<WBGUID, Widget*> items_;

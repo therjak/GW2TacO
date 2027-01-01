@@ -44,10 +44,6 @@ bool IsValidItemState(ItemState s) {
 
 }  // namespace
 
-DisplayState::DisplayState() = default;
-
-DisplayState::~DisplayState() = default;
-
 Color DisplayState::GetColor(ItemVisualComponent v) {
   if (!IsValidVisualComponent(v)) return Color(0);
   return Color(visuals_[v]);
@@ -73,10 +69,6 @@ int32_t DisplayState::GetValue(ItemVisualComponent v) {
   if (!IsValidVisualComponent(v)) return -1;
   return visuals_[v];
 }
-
-DisplayProperties::DisplayProperties() = default;
-
-DisplayProperties::~DisplayProperties() = default;
 
 SkinElementId DisplayProperties::GetSkin(ItemState s, ItemVisualComponent v) {
   if (!IsValidVisualComponent(v)) return 0xffffffff;
