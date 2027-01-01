@@ -115,6 +115,7 @@ class DrawAPI {
 
  protected:
   const std::vector<Vertex>& GetDisplayList() const { return display_list_; }
+  void SetAtlas(Atlas* atlas) { atlas_ = atlas; }
 
  private:
   static constexpr size_t kMaxClippedTriangleVertices = 7;

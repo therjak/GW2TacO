@@ -889,10 +889,12 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
 
   Rect UV;
   if (!RequestAtlasImageUse(h, &UV)) return;
+  if (UV.Width() <= 0 || UV.Height() <= 0) return;
 
   Size tilesize = Position.Size();
   if (TileX) tilesize.x = UV.Width();
   if (TileY) tilesize.y = UV.Height();
+  if (tilesize.x <= 0 || tilesize.y <= 0) return;
 
   Vector2 uvmod = Vector2(0, 0);
 
@@ -906,7 +908,9 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
       target.x1 +=
           ((crop_rect_.x1 - offset_.x - target.x1) / tilesize.x) * tilesize.x;
     }
-    if (target.x2 > crop_rect_.x2 - offset_.x) target.x2 = crop_rect_.x2;
+    if (target.x2 > crop_rect_.x2 - offset_.x) {
+      target.x2 = crop_rect_.x2 - offset_.x;
+    }
   }
 
   target.y2 = target.y1 + Position.Height();
@@ -918,13 +922,15 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
       target.y1 +=
           ((crop_rect_.y1 - offset_.y - target.y1) / tilesize.y) * tilesize.y;
     }
-    if (target.y2 > crop_rect_.y2 - offset_.y) target.y2 = crop_rect_.y2;
+    if (target.y2 > crop_rect_.y2 - offset_.y) {
+      target.y2 = crop_rect_.y2 - offset_.y;
+    }
   }
 
   const Rect p = Rect(Point(0, 0), tilesize);
 
   const Rect cr = crop_rect_;
-  SetCropRect(target + offset_);
+  crop_rect_ = cr | (target + offset_);
 
   for (int32_t x = target.x1; x < target.x2; x += tilesize.x) {
     for (int32_t y = target.y1; y < target.y2; y += tilesize.y) {

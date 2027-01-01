@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 #include "src/base/color.h"
@@ -17,6 +18,7 @@ using math::Rect;
 class TestDrawAPI : public DrawAPI {
  public:
   const std::vector<Vertex>& DisplayList() const { return GetDisplayList(); }
+  void BindAtlas(Atlas* atlas) { SetAtlas(atlas); }
 };
 
 float TotalTriangleArea(const std::vector<Vertex>& vertices) {
@@ -165,6 +167,47 @@ TEST(DrawAPITest, ZoomToMouseCenterKeepsCursorWorldPointFixed) {
   ZoomToMouseCenter(int_offset, int_zoom, 200, Point(50, 40));
   EXPECT_EQ(int_zoom, 200);
   EXPECT_EQ(int_offset, Point(-40, -20));
+}
+
+TEST(DrawAPITest, DrawAtlasElementTiledHandleZeroDoesNotDivideByZeroOrHang) {
+  Atlas atlas(64, 64);
+  TestDrawAPI api;
+  api.BindAtlas(&atlas);
+  api.SetParentCropRect(Rect(0, 0, 200, 200));
+  api.SetCropRect(Rect(0, 0, 200, 200));
+  api.SetOffset(Point(10, 10));
+
+  api.DrawAtlasElement(0, Rect(0, 0, 100, 100), true, true, false, false);
+  EXPECT_TRUE(api.DisplayList().empty());
+}
+
+TEST(DrawAPITest,
+     DrawAtlasElementTiledWithOffsetCropsInLocalSpaceAndPreservesNarrowCrop) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(8 * 8 * 4, 0xFF);
+  const AtlasHandle h = atlas.AddImage(pixels.data(), 8, 8, Rect(0, 0, 8, 8));
+  ASSERT_NE(h, 0);
+
+  TestDrawAPI api;
+  api.BindAtlas(&atlas);
+  api.SetParentCropRect(Rect(0, 0, 400, 400));
+  // Narrower than parent_crop_rect_: 24x16 screen region at (100, 100).
+  const Rect narrow_crop(100, 100, 124, 116);
+  api.SetCropRect(narrow_crop);
+  api.SetOffset(Point(100, 100));
+
+  api.DrawAtlasElement(h, Rect(0, 0, 200, 200), true, true, false, false);
+
+  // Only 3x2 = 6 tiles (24 vertices) fit inside [100, 124] x [100, 116].
+  const auto& vertices = api.DisplayList();
+  ASSERT_EQ(vertices.size(), 24u);
+  for (const Vertex& v : vertices) {
+    EXPECT_GE(v.pos.x, 100.0f);
+    EXPECT_LE(v.pos.x, 124.0f);
+    EXPECT_GE(v.pos.y, 100.0f);
+    EXPECT_LE(v.pos.y, 116.0f);
+  }
+  EXPECT_EQ(api.GetCropRect(), narrow_crop);
 }
 
 }  // namespace
