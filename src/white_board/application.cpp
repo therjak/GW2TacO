@@ -186,6 +186,9 @@ Widget* Application::GetItemUnderMouse(const Point& Point, MessageType w) {
   if (!root_) {
     return nullptr;
   }
+  if (root_->IsLayoutDirty()) {
+    LayoutWidgetTree(root_.get());
+  }
   Rect r = root_->GetScreenRect();
   return root_->GetItemUnderMouse(Point, r, w);
 }
@@ -198,6 +201,7 @@ void Application::HandleResize() {
   }
   if (root_) {
     root_->SetPosition(Rect(0, 0, x_res_, y_res_));
+    root_->MarkLayoutDirty();
   }
 }
 
@@ -487,9 +491,14 @@ void Application::ProcessPendingMessages() {
     }
   }
 
-  if (dispatch_depth_ == 0 && hover_dirty_ && !destroying_) {
-    hover_dirty_ = false;
-    UpdateMouseItem();
+  if (dispatch_depth_ == 0 && !destroying_) {
+    if (root_ && root_->IsLayoutDirty()) {
+      LayoutWidgetTree(root_.get());
+    }
+    if (hover_dirty_) {
+      hover_dirty_ = false;
+      UpdateMouseItem();
+    }
   }
 }
 
@@ -634,6 +643,7 @@ void Application::Display(DrawAPI* API) {
   }
 
   if (root_) {
+    LayoutWidgetTree(root_.get());
     RenderWidgetTree(root_.get(), API);
   }
 

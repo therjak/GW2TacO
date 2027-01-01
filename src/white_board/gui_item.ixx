@@ -132,6 +132,7 @@ class Widget : public CSS {
                        // functions to the user
   friend class InputRouter;
   friend class ScrollController;
+  friend void LayoutWidgetTree(Widget* root);
   friend void RenderWidgetTree(Widget* root, DrawAPI* api);
 
  public:
@@ -305,6 +306,10 @@ class Widget : public CSS {
   virtual void ReapplyStyles();
   virtual void SetForcedMouseTransparency(bool transparent);
   bool MarkedForDeletion() const;
+  void MarkLayoutDirty();
+  [[nodiscard]] bool IsLayoutDirty() const {
+    return layout_dirty_ || subtree_layout_dirty_;
+  }
 
  protected:
   Widget();
@@ -437,12 +442,17 @@ class Widget : public CSS {
   bool hidden_ = false;
   bool disabled_ = false;
   bool force_mouse_transparent_ = false;
+  bool layout_dirty_ = false;
+  bool subtree_layout_dirty_ = false;
   std::atomic<bool> marked_for_deletion_{false};
   ScrollbarMetrics scroll_metrics_;
   std::unique_ptr<ScrollController> scroll_state_;
 
   void* data_ = nullptr;
 };
+
+// Recomputes layout (client_rect_ and screen_rect_) top-down for dirty nodes.
+void LayoutWidgetTree(Widget* root);
 
 // Traverses a widget subtree and draws it with RAII-scoped DrawAPI state.
 void RenderWidgetTree(Widget* root, DrawAPI* api);
