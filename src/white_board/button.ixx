@@ -43,6 +43,9 @@ class Button : public GuiType<"button", Widget> {
 
   ItemState GetState() override;
 
+ protected:
+  void ResetStyles() override;
+
  private:
   void OnDraw(DrawAPI* API) override;
   bool MessageProc(const Message& message) override;

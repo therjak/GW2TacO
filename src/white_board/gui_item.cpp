@@ -169,6 +169,36 @@ std::vector<Widget*> SnapshotChildren(
   return snapshot;
 }
 
+bool IsStatePseudo(std::string_view p) {
+  return p == "active" || p == "hover" || p == "disabled" ||
+         p == "disabled-active" || p == "normal";
+}
+
+bool IsSubElementPseudo(std::string_view p) {
+  return p == "title" || p == "close" || p == "info" || p == "separator";
+}
+
+bool HasNonNormalStatePseudo(const std::vector<std::string>& pseudo) {
+  for (size_t x = 1; x < pseudo.size(); ++x) {
+    const auto p = Trim(pseudo[x]);
+    if (p == "active" || p == "hover" || p == "disabled" ||
+        p == "disabled-active") {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool HasUnknownPseudo(const std::vector<std::string>& pseudo) {
+  for (size_t x = 1; x < pseudo.size(); ++x) {
+    const auto p = Trim(pseudo[x]);
+    if (!p.empty() && !IsStatePseudo(p) && !IsSubElementPseudo(p)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 void Widget::UpdateScreenRect() {
@@ -1542,11 +1572,12 @@ void Widget::VisualStyleApplicator(DisplayProperties& desc,
                                    ItemVisualComponent TargetComponent,
                                    int32_t Value,
                                    const std::vector<std::string>& pseudo) {
+  if (HasUnknownPseudo(pseudo)) return;
+
   int32_t StateCount = 0;
   for (size_t x = 1; x < pseudo.size(); x++) {
     const auto p = Trim(pseudo[x]);
-    if (p == "active" || p == "hover" || p == "disabled" ||
-        p == "disabled-active" || p == "normal") {
+    if (IsStatePseudo(p)) {
       StateCount++;
     }
   }
@@ -1588,6 +1619,10 @@ bool Widget::InterpretPositionString(CssPropertyBatch& props,
                                      std::string_view prop,
                                      std::string_view value,
                                      const std::vector<std::string>& pseudo) {
+  if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
+    return false;
+  }
+
   if (prop == "left") {
     PositionApplicator(props.position_descriptor_, PositionType::WB_MARGIN_LEFT,
                        value);
@@ -2106,6 +2141,9 @@ bool Widget::InterpretFontString(CssPropertyBatch& props, std::string_view prop,
   }
 
   if (prop == "text-align") {
+    if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
+      return false;
+    }
     if (value == "left") props.text_align_x_ = TextAlignmentX::WBTA_LEFT;
     if (value == "center") props.text_align_x_ = TextAlignmentX::WBTA_CENTERX;
     if (value == "right") props.text_align_x_ = TextAlignmentX::WBTA_RIGHT;
@@ -2113,6 +2151,9 @@ bool Widget::InterpretFontString(CssPropertyBatch& props, std::string_view prop,
   }
 
   if (prop == "vertical-align") {
+    if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
+      return false;
+    }
     if (value == "top") props.text_align_y_ = TextAlignmentY::WBTA_TOP;
     if (value == "middle") props.text_align_y_ = TextAlignmentY::WBTA_CENTERY;
     if (value == "bottom") props.text_align_y_ = TextAlignmentY::WBTA_BOTTOM;
@@ -2125,12 +2166,17 @@ bool Widget::InterpretFontString(CssPropertyBatch& props, std::string_view prop,
 bool Widget::ApplyStyle(std::string_view prop, std::string_view value,
                         const std::vector<std::string>& pseudo) {
   if (InterpretPositionString(css_properties_, prop, value, pseudo)) {
+    CalculateClientPosition();
     ContentChanged();
     return true;
   }
   if (InterpretDisplayString(css_properties_, prop, value, pseudo)) {
     ContentChanged();
     return true;
+  }
+
+  if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
+    return false;
   }
 
   if (prop == "visibility") {
@@ -2206,17 +2252,26 @@ bool Widget::ApplyStyle(std::string_view prop, std::string_view value,
     int32_t dw = 0;
 
     if (prop == "scrollbar-size") {
-      if (ScanPXValue(value, &dw, prop)) scrollbar_size_ = dw;
+      if (ScanPXValue(value, &dw, prop) && dw >= 0) {
+        if (scrollbar_size_ != dw) {
+          scrollbar_size_ = dw;
+          CalculateClientPosition();
+        }
+      }
       return true;
     }
 
     if (prop == "scrollbar-button-size") {
-      if (ScanPXValue(value, &dw, prop)) scrollbar_button_size_ = dw;
+      if (ScanPXValue(value, &dw, prop) && dw >= 0) {
+        scrollbar_button_size_ = dw;
+      }
       return true;
     }
 
     if (prop == "scrollbar-thumb-minimum-size") {
-      if (ScanPXValue(value, &dw, prop)) scrollbar_thumb_minimal_size_ = dw;
+      if (ScanPXValue(value, &dw, prop) && dw >= 0) {
+        scrollbar_thumb_minimal_size_ = dw;
+      }
       return true;
     }
   }
@@ -2370,6 +2425,7 @@ ItemState Widget::GetState() {
 void Widget::SetBorderSizes(int32_t Left, int32_t Top, int32_t Right,
                             int32_t Bottom) {
   css_properties_.border_sizes_ = Rect(Left, Top, Right, Bottom);
+  CalculateClientPosition();
 }
 
 void Widget::SetDisplayProperty(ItemState s, ItemVisualComponent v,
@@ -2438,7 +2494,16 @@ bool Widget::ParseRGBA(std::string_view description, Color* output) {
 void Widget::FontStyleApplicator(CssPropertyBatch& desc,
                                  const std::vector<std::string>& pseudo,
                                  std::string_view name) {
-  if (pseudo.size() <= 1) {
+  if (HasUnknownPseudo(pseudo)) return;
+
+  int32_t state_count = 0;
+  for (size_t y = 1; y < pseudo.size(); y++) {
+    if (IsStatePseudo(Trim(pseudo[y]))) {
+      ++state_count;
+    }
+  }
+
+  if (state_count == 0) {
     desc.fonts_.clear();
     desc.fonts_[WB_STATE_NORMAL] = name;
   } else {
@@ -2566,10 +2631,18 @@ void Widget::SetTreeOpacityMultiplier(float OpacityMul) {
 
 float Widget::GetTreeOpacityMultiplier() { return opacity_multiplier_; }
 
+void Widget::ResetStyles() { css_properties_ = CssPropertyBatch(); }
+
 void Widget::ReapplyStyles() {
   if (!app_) return;
+  ResetStyles();
   app_->style_manager_.ApplyStyles(this);
-  Message m = BuildPositionMessage(GetPosition(), true);
+  const Rect target_rect =
+      parent_ ? GetPositionDescriptor().GetPosition(
+                    parent_->GetClientRect().Size(), stored_content_size_,
+                    GetPosition())
+              : GetPosition();
+  Message m = BuildPositionMessage(target_rect, true);
   MessageProc(m);
 }
 
