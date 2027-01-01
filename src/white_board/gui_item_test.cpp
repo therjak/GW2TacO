@@ -489,5 +489,30 @@ TEST(GuiItemTest, ButtonOnlyFiresCommandWhenItOwnedMouseCapture) {
   EXPECT_EQ(container->command_count(), 1);
 }
 
+TEST(GuiItemTest, ApplyStyleHandlesEmptyPropertyAndHighOpacityWithoutUB) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto item_owner = std::make_unique<TestGuiItem>();
+  item_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestGuiItem* item = item_owner.get();
+  app.GetRoot()->AddChild(std::move(item_owner));
+
+  // Empty property name must not read prop[0] out of bounds.
+  EXPECT_FALSE(item->ApplyStyle("", "10px", {}));
+
+  // Opacity > 0.5 (e.g. 1.0 -> 255 * 0x01010101u) must not trigger signed
+  // 32-bit overflow and must encode 0xffffffff.
+  EXPECT_TRUE(item->ApplyStyle("opacity", "1.0", {}));
+  EXPECT_EQ(
+      item->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY),
+      Color(0xffffffff));
+
+  EXPECT_TRUE(item->ApplyStyle("opacity", "0.0", {}));
+  EXPECT_EQ(
+      item->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY),
+      Color(0x00000000));
+}
+
 }  // namespace
 }  // namespace gui
