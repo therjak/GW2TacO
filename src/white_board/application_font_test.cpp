@@ -123,5 +123,25 @@ TEST(ApplicationFontTest, FailedReplacementPreservesExistingDefaultFont) {
   EXPECT_EQ(app.GetDefaultFont()->GetWidth('A'), 10);
 }
 
+TEST(ApplicationFontTest, SetDefaultFontReturnsFalseForMissingFont) {
+  TestFontApplication app;
+  app.InitHeadlessAtlas();
+
+  // Before any font is loaded, missing font must return false.
+  EXPECT_FALSE(app.SetDefaultFont("missing"));
+  EXPECT_EQ(app.GetDefaultFont(), nullptr);
+
+  FontDescription regular_desc;
+  ASSERT_TRUE(LoadSingleGlyphFont(regular_desc, 10));
+  ASSERT_TRUE(app.InitFont("regular", &regular_desc));
+  Font* regular_ptr = app.GetDefaultFont();
+  ASSERT_NE(regular_ptr, nullptr);
+
+  // Even when a default font already exists, missing font must return false
+  // and leave the existing default font intact.
+  EXPECT_FALSE(app.SetDefaultFont("missing"));
+  EXPECT_EQ(app.GetDefaultFont(), regular_ptr);
+}
+
 }  // namespace
 }  // namespace gui
