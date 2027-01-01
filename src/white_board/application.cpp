@@ -1071,7 +1071,7 @@ bool Application::GenerateGUITemplateFromXML(Widget* Root, xml::XMLDocument* doc
         if (t.HasAttribute("class")) {
           auto a = Split(t.GetAttribute("class"), " ");
           for (const auto& s : a) {
-            if (s.size() > 1) Root->AddClass(s);
+            if (!s.empty()) Root->AddClass(s);
           }
         }
 
@@ -1133,7 +1133,7 @@ bool Application::GenerateGUIFromXMLNode(Widget* Root, const xml::XMLNode& node,
   if (node.HasAttribute("class")) {
     auto a = Split(node.GetAttribute("class"), " ");
     for (const auto& s : a) {
-      if (s.size() > 1) NewItem->AddClass(s);
+      if (!s.empty()) NewItem->AddClass(s);
     }
   }
 
