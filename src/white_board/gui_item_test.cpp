@@ -4,6 +4,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -410,6 +412,40 @@ TEST(GuiItemTest, ScrollbarPositionClampsWithinValidRange) {
   EXPECT_EQ(item->GetHScrollbarPos(), 10);
   item->SetHScrollbarPos(500, true);
   EXPECT_EQ(item->GetHScrollbarPos(), 210);
+}
+
+TEST(GuiItemTest, ConcurrentWidgetConstructionProducesUniqueGuids) {
+  constexpr int kThreads = 4;
+  constexpr int kWidgetsPerThread = 500;
+  std::vector<std::vector<WBGUID>> per_thread_guids(kThreads);
+  std::vector<std::thread> threads;
+  threads.reserve(kThreads);
+
+  for (int t = 0; t < kThreads; ++t) {
+    threads.emplace_back([&, t] {
+      auto& out = per_thread_guids[t];
+      out.reserve(kWidgetsPerThread);
+      for (int i = 0; i < kWidgetsPerThread; ++i) {
+        TestGuiItem widget;
+        out.push_back(widget.GetGuid());
+      }
+    });
+  }
+
+  for (auto& thread : threads) {
+    thread.join();
+  }
+
+  std::unordered_set<WBGUID> unique_guids;
+  unique_guids.reserve(kThreads * kWidgetsPerThread);
+  for (const auto& guids : per_thread_guids) {
+    for (WBGUID guid : guids) {
+      EXPECT_NE(guid, 0);
+      EXPECT_TRUE(unique_guids.insert(guid).second);
+    }
+  }
+  EXPECT_EQ(unique_guids.size(),
+            static_cast<size_t>(kThreads * kWidgetsPerThread));
 }
 
 }  // namespace

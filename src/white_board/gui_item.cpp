@@ -1,5 +1,6 @@
 module;
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <memory>
@@ -25,7 +26,7 @@ using math::Size;
 
 namespace gui {
 
-static WBGUID WB_GUID_COUNTER = 1337;
+static std::atomic<WBGUID> WB_GUID_COUNTER{1337};
 
 //////////////////////////////////////////////////////////////////////////
 // Display Descriptor
@@ -705,7 +706,7 @@ void Widget::SetBottommost() {
 }
 
 Widget::Widget()
-    : guid_(WB_GUID_COUNTER++),
+    : guid_(WB_GUID_COUNTER.fetch_add(1, std::memory_order_relaxed)),
       hidden_(false),
       disabled_(false),
       data_(nullptr),
