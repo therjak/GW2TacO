@@ -260,7 +260,7 @@ bool ContextMenu::MessageProc(const Message& message) {
         return true;
       }
 
-      pushed_ = true;
+      GetContextRoot()->pushed_ = true;
       GetApplication()->SetCapture(GetContextRoot());
       if (!MouseOver()) {
         if (sub_menu_) sub_menu_->MessageProc(message);
@@ -269,8 +269,9 @@ bool ContextMenu::MessageProc(const Message& message) {
 
     case WBM_RIGHTBUTTONUP:
     case WBM_LEFTBUTTONUP:
-
-      if (!pushed_) {
+    case WBM_MIDDLEBUTTONUP: {
+      ContextMenu* root = GetContextRoot();
+      if (!root->pushed_) {
         // original click doesn't count
         return true;
       }
@@ -280,10 +281,11 @@ bool ContextMenu::MessageProc(const Message& message) {
         if (!items_[x]->separator_) {
           const Rect EntryPos = GetItemRect(x);
           if (MouseOver() && EntryPos.Contains(ScreenToClient(GetMousePos()))) {
+            root->pushed_ = false;
             GetApplication()->Send(Message(GetApplication(), WBM_CONTEXTMESSAGE,
                                            target_, items_[x]->return_id_));
             if (items_[x]->closes_context_) {
-              GetContextRoot()->MarkForDeletion();
+              root->MarkForDeletion();
               GetApplication()->ReleaseCapture();
             } else {
               GetApplication()->Send(Message(
@@ -297,16 +299,22 @@ bool ContextMenu::MessageProc(const Message& message) {
       }
 
       if (MouseInContextHierarchy()) {
-        if (sub_menu_) sub_menu_->MessageProc(message);
+        if (sub_menu_) {
+          sub_menu_->MessageProc(message);
+        }
+        root->pushed_ = false;
+        return true;
       }
 
       // check for off item mouse releases
-      if (!MouseInContextHierarchy() && pushed_) {
-        GetContextRoot()->MarkForDeletion();
+      if (!root->MarkedForDeletion()) {
+        root->pushed_ = false;
+        root->MarkForDeletion();
         GetApplication()->ReleaseCapture();
       }
 
       return true;
+    }
 
     default:
       break;

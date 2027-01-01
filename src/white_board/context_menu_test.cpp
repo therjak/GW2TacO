@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 import math;
 import whiteboard;
@@ -18,8 +21,13 @@ class TestContextMenuApplication : public Application {
     SetRoot(Root::Create(bounds));
   }
 
+  void InitHeadlessAtlas(int32_t width = 64, int32_t height = 64) {
+    SetAtlas(std::make_unique<Atlas>(width, height));
+  }
+
   void SetMousePosForTest(Point pos) { mouse_pos_ = pos; }
   void RefreshMouseItem() { Application::UpdateMouseItem(); }
+  void DispatchPendingMessages() { ProcessPendingMessages(); }
   void FlushTrash() { CleanTrash(); }
 };
 
@@ -121,6 +129,98 @@ TEST(ContextMenuTest, AddItemGetItemAndSubmenuLookupWork) {
   ASSERT_NE(sub_menu, nullptr);
   EXPECT_NE(sub_menu->GetItem(30), nullptr);
   EXPECT_EQ(sub_menu->GetItem(999), nullptr);
+}
+
+class ContextTargetWidget : public Widget {
+ public:
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_CONTEXTMESSAGE) {
+      received_ids_.push_back(message.Data());
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  const std::vector<int32_t>& received_ids() const { return received_ids_; }
+
+ private:
+  std::vector<int32_t> received_ids_;
+};
+
+bool LoadSimpleMenuFont(FontDescription& desc) {
+  constexpr int32_t kTexW = 32;
+  constexpr int32_t kTexH = 32;
+  std::vector<uint8_t> image(static_cast<size_t>(kTexW) * kTexH * 4, 0xFF);
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=20 base=15\n"
+      "char id=65 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=66 x=8 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n";
+  return desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                             static_cast<int32_t>(fnt.size()), image.data(),
+                             kTexW, kTexH);
+}
+
+TEST(ContextMenuTest,
+     DragFromParentMenuToSubMenuTriggersItemAndMiddleButtonUpDismisses) {
+  TestContextMenuApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+  app.InitHeadlessAtlas();
+
+  FontDescription desc;
+  ASSERT_TRUE(LoadSimpleMenuFont(desc));
+  ASSERT_TRUE(app.InitFont("default", &desc));
+
+  auto target_owner = std::make_unique<ContextTargetWidget>();
+  target_owner->Initialize(app.GetRoot(), Rect(0, 0, 10, 10));
+  ContextTargetWidget* target = target_owner.get();
+  app.GetRoot()->AddChild(std::move(target_owner));
+
+  TestContextMenu* root_menu = TestContextMenu::CreateForTest(
+      app.GetRoot(), Rect(10, 10, 110, 40), target->GetGuid());
+  ContextItem* parent_item = root_menu->AddItem("AA", 1);
+  parent_item->AddItem("BB", 42);
+  root_menu->CallSpawnSubMenu(0);
+  ContextMenu* sub_menu = root_menu->SubMenu();
+  ASSERT_NE(sub_menu, nullptr);
+  app.DispatchPendingMessages();
+
+  // Press on parent menu, then drag into submenu item and release.
+  const Point parent_pt = root_menu->GetScreenRect().Center();
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, parent_pt.x, parent_pt.y));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, parent_pt.x, parent_pt.y));
+  app.DispatchPendingMessages();
+
+  const Point sub_pt = sub_menu->GetScreenRect().Center();
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, sub_pt.x, sub_pt.y));
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, sub_pt.x, sub_pt.y));
+  app.DispatchPendingMessages();
+
+  ASSERT_EQ(target->received_ids().size(), 1u);
+  EXPECT_EQ(target->received_ids()[0], 42);
+  EXPECT_TRUE(root_menu->MarkedForDeletion());
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  app.FlushTrash();
+
+  // Middle-button press inside menu followed by middle-button release outside
+  // must dismiss the menu and release capture.
+  TestContextMenu* menu2 = TestContextMenu::CreateForTest(
+      app.GetRoot(), Rect(10, 10, 110, 40), target->GetGuid());
+  menu2->AddItem("AA", 7);
+  app.DispatchPendingMessages();
+
+  const Point inside_pt = menu2->GetScreenRect().Center();
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, inside_pt.x, inside_pt.y));
+  app.Send(Message(&app, WBM_MIDDLEBUTTONDOWN, 0, inside_pt.x, inside_pt.y));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), menu2);
+
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 500, 500));
+  app.Send(Message(&app, WBM_MIDDLEBUTTONUP, 0, 500, 500));
+  app.DispatchPendingMessages();
+  EXPECT_TRUE(menu2->MarkedForDeletion());
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  app.FlushTrash();
 }
 
 }  // namespace
