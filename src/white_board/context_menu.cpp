@@ -112,6 +112,12 @@ ContextMenu::~ContextMenu() {
   if (parent_menu_) {
     parent_menu_->sub_menu_ = nullptr;
     parent_menu_->sub_menu_idx_ = -1;
+    parent_menu_ = nullptr;
+  }
+  if (sub_menu_) {
+    sub_menu_->parent_menu_ = nullptr;
+    sub_menu_ = nullptr;
+    sub_menu_idx_ = -1;
   }
 }
 
@@ -247,8 +253,7 @@ bool ContextMenu::MessageProc(const Message& message) {
     case WBM_MIDDLEBUTTONDOWN:
       // need to close the context menu and resend the click
       if (!MouseInContextHierarchy() && !MarkedForDeletion()) {
-        MarkForDeletion();
-        MarkParentForDeletion();
+        GetContextRoot()->MarkForDeletion();
         GetApplication()->ReleaseCapture();
         // resend message
         GetApplication()->Send(message);
@@ -278,8 +283,7 @@ bool ContextMenu::MessageProc(const Message& message) {
             GetApplication()->Send(Message(GetApplication(), WBM_CONTEXTMESSAGE,
                                            target_, items_[x]->return_id_));
             if (items_[x]->closes_context_) {
-              MarkForDeletion();
-              MarkParentForDeletion();
+              GetContextRoot()->MarkForDeletion();
               GetApplication()->ReleaseCapture();
             } else {
               GetApplication()->Send(Message(
@@ -298,8 +302,7 @@ bool ContextMenu::MessageProc(const Message& message) {
 
       // check for off item mouse releases
       if (!MouseInContextHierarchy() && pushed_) {
-        MarkForDeletion();
-        MarkParentForDeletion();
+        GetContextRoot()->MarkForDeletion();
         GetApplication()->ReleaseCapture();
       }
 
@@ -357,7 +360,7 @@ void ContextMenu::SpawnSubMenu(int32_t itemidx) {
   for (auto& child : items_[itemidx]->children_) {
     ContextItem* olditm = child.get();
     ContextItem* newitm = sub_menu_->AddItem(olditm->text_, olditm->return_id_);
-    newitm->copy_of_ = olditm;
+    newitm->SetCopyOf(olditm);
     newitm->separator_ = olditm->separator_;
     newitm->highlighted_ = olditm->highlighted_;
     newitm->closes_context_ = olditm->closes_context_;
@@ -399,8 +402,7 @@ Rect ContextMenu::GetItemRect(int32_t idx) {
 
 void ContextMenu::MarkParentForDeletion() {
   if (parent_menu_) {
-    parent_menu_->MarkForDeletion();
-    parent_menu_->MarkParentForDeletion();
+    GetContextRoot()->MarkForDeletion();
   }
 }
 
@@ -421,7 +423,33 @@ ContextItem::ContextItem()
       highlighted_(false),
       closes_context_(false) {}
 
-ContextItem::~ContextItem() = default;
+ContextItem::~ContextItem() {
+  if (copy_of_) {
+    auto& siblings = copy_of_->copies_;
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
+                   siblings.end());
+    copy_of_ = nullptr;
+  }
+  for (ContextItem* copy : copies_) {
+    if (copy) {
+      copy->copy_of_ = nullptr;
+    }
+  }
+  copies_.clear();
+}
+
+void ContextItem::SetCopyOf(ContextItem* original) {
+  if (copy_of_ == original) return;
+  if (copy_of_) {
+    auto& siblings = copy_of_->copies_;
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
+                   siblings.end());
+  }
+  copy_of_ = original;
+  if (copy_of_) {
+    copy_of_->copies_.push_back(this);
+  }
+}
 
 void ContextItem::CopyChildrenFrom(ContextItem* itm) {
   for (auto& child : itm->children_) {
@@ -431,7 +459,7 @@ void ContextItem::CopyChildrenFrom(ContextItem* itm) {
     newitm->highlighted_ = olditm->highlighted_;
     newitm->closes_context_ = olditm->closes_context_;
     newitm->CopyChildrenFrom(olditm);
-    newitm->copy_of_ = olditm;
+    newitm->SetCopyOf(olditm);
   }
 }
 
