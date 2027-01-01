@@ -755,6 +755,53 @@ TEST(ApplicationMessageTest,
   EXPECT_EQ(widget->received(), expected);
 }
 
+class SelfReenqueueWidget : public Widget {
+ public:
+  explicit SelfReenqueueWidget(TestApplication* app, int max_reenqueues)
+      : app_(app), max_reenqueues_(max_reenqueues) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_COMMAND) {
+      ++handled_count_;
+      if (message.Data() < max_reenqueues_) {
+        app_->Send(Message(app_, WBM_COMMAND, GetGuid(), message.Data() + 1));
+      }
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  int handled_count() const { return handled_count_; }
+
+ private:
+  TestApplication* app_;
+  int max_reenqueues_;
+  int handled_count_ = 0;
+};
+
+TEST(ApplicationMessageTest,
+     ProcessPendingMessagesCapsPassesAndDefersRemainingMessages) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  constexpr int kTotalMessages = 20;
+  auto widget_owner =
+      std::make_unique<SelfReenqueueWidget>(&app, kTotalMessages - 1);
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  SelfReenqueueWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  app.Send(Message(&app, WBM_COMMAND, widget->GetGuid(), 0));
+  app.DispatchPendingMessages();
+
+  // First call must stop at the pass cap rather than looping unboundedly.
+  EXPECT_EQ(widget->handled_count(), 16);
+
+  // Deferred messages must still be processed on the next call.
+  app.DispatchPendingMessages();
+  EXPECT_EQ(widget->handled_count(), kTotalMessages);
+}
+
 TEST(ApplicationMessageTest,
      DefaultAndPayloadlessMessagesHoldMonostateAndDefaultsAreInitialized) {
   const Message default_msg;

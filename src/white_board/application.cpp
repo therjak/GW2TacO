@@ -486,7 +486,8 @@ bool Application::HandleMessages() {
 }
 
 void Application::ProcessPendingMessages() {
-  while (true) {
+  constexpr int kMaxMessagePasses = 16;
+  for (int pass = 0; pass < kMaxMessagePasses; ++pass) {
     std::vector<Message> batch;
     {
       std::scoped_lock l(message_buffer_mutex_);
