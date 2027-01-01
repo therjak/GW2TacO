@@ -54,6 +54,7 @@ bool StyleManager::ParseStyleData(std::string_view s) {
     auto selectors = Split(properties[0], ",");
     for (const auto& sel : selectors) {
       std::string selector(Trim(sel));
+      if (selector.empty()) continue;
       rules_.push_back(StyleRule{std::move(selector), dRuleset});
     }
   }
@@ -93,8 +94,14 @@ std::vector<Widget*> StyleManager::GetElementsBySelector(
 }
 
 void StyleManager::ApplyStyles(Widget* pRootItem) {
+  if (!pRootItem) return;
   for (const auto& r : rules_) {
+    if (r.selector.empty()) continue;
     auto PseudoTags = Split(r.selector, ":");
+    if (PseudoTags.empty()) continue;
+    if (r.selector[0] == ':') {
+      PseudoTags.insert(PseudoTags.begin(), "*");
+    }
     std::vector<Widget*> items =
         GetElementsBySelector(pRootItem, PseudoTags[0]);
 
