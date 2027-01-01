@@ -959,7 +959,7 @@ void DrawAPI::DrawAtlasElementRotated(AtlasHandle h, const Rect& position,
   Rect UV;
   if (!RequestAtlasImageUse(h, &UV)) return;
 
-  DrawRectRotated(pos, UVTRANSLATION(UV.x1 + 0.5f, atlas_->GetXRes()),
+  DrawRectRotated(position, UVTRANSLATION(UV.x1 + 0.5f, atlas_->GetXRes()),
                   UVTRANSLATION(UV.y1 + 0.5f, atlas_->GetYRes()),
                   UVTRANSLATION(UV.x2 - 0.5f, atlas_->GetXRes()),
                   UVTRANSLATION(UV.y2 - 0.5f, atlas_->GetYRes()), color,
