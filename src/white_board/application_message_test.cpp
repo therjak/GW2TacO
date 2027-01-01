@@ -1,0 +1,146 @@
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <memory>
+#include <utility>
+#include <vector>
+
+import math;
+import whiteboard;
+
+namespace gui {
+namespace {
+
+using math::Point;
+using math::Rect;
+
+class TestApplication : public Application {
+ public:
+  void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
+    SetRoot(Root::Create(bounds));
+  }
+
+  void DispatchPendingMessages() { ProcessPendingMessages(); }
+};
+
+class ReentrantSenderWidget : public Widget {
+ public:
+  explicit ReentrantSenderWidget(int32_t followup_count)
+      : followup_count_(followup_count) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_REPOSITION) {
+      const Rect before = message.Rectangle();
+      const bool moved_before = message.Moved();
+      const bool resized_before = message.Resized();
+
+      // Queue enough follow-up messages to force multiple reallocations of
+      // Application::message_buffer_.
+      for (int32_t i = 0; i < followup_count_; ++i) {
+        GetApplication()->Send(
+            Message(GetApplication(), WBM_COMMAND, GetGuid(), i));
+      }
+
+      // Verify the dispatched message reference was not invalidated by
+      // message_buffer_ reallocation.
+      EXPECT_EQ(message.Get(), WBM_REPOSITION);
+      EXPECT_EQ(message.GetTarget(), GetGuid());
+      EXPECT_EQ(message.Rectangle(), before);
+      EXPECT_EQ(message.Moved(), moved_before);
+      EXPECT_EQ(message.Resized(), resized_before);
+      reposition_handled_ = true;
+      return true;
+    }
+
+    if (message.Get() == WBM_COMMAND) {
+      received_commands_.push_back(message.Data());
+      return true;
+    }
+
+    return Widget::MessageProc(message);
+  }
+
+  bool reposition_handled() const { return reposition_handled_; }
+  const std::vector<int32_t>& received_commands() const {
+    return received_commands_;
+  }
+
+ private:
+  int32_t followup_count_;
+  bool reposition_handled_ = false;
+  std::vector<int32_t> received_commands_;
+};
+
+class RootResizeObserverWidget : public Widget {
+ public:
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_ROOTRESIZE) {
+      received_sizes_.push_back(message.GetPosition());
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  const std::vector<Point>& received_sizes() const { return received_sizes_; }
+
+ private:
+  std::vector<Point> received_sizes_;
+};
+
+TEST(ApplicationMessageTest, SendDuringDispatchSurvivesBufferReallocation) {
+  constexpr int32_t kFollowupCount = 128;
+
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<ReentrantSenderWidget>(kFollowupCount);
+  widget_owner->Initialize(app.GetRoot(), Rect(10, 20, 300, 400));
+  ReentrantSenderWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  // Send a single message so message_buffer_ starts small and reallocates
+  // repeatedly while widget->MessageProc() calls app.Send().
+  app.Send(Message(&app, WBM_REPOSITION, widget->GetGuid(),
+                   Rect(15, 25, 350, 450), true, true));
+  app.DispatchPendingMessages();
+
+  EXPECT_TRUE(widget->reposition_handled());
+  ASSERT_EQ(widget->received_commands().size(),
+            static_cast<size_t>(kFollowupCount));
+  for (int32_t i = 0; i < kFollowupCount; ++i) {
+    EXPECT_EQ(widget->received_commands()[i], i);
+  }
+}
+
+TEST(ApplicationMessageTest,
+     RootRepositionBroadcastsRootResizeAcrossBufferReallocation) {
+  constexpr int32_t kChildCount = 64;
+  const Rect kNewBounds(0, 0, 1280, 720);
+
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  std::vector<RootResizeObserverWidget*> children;
+  children.reserve(kChildCount);
+  for (int32_t i = 0; i < kChildCount; ++i) {
+    auto child_owner = std::make_unique<RootResizeObserverWidget>();
+    child_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+    children.push_back(child_owner.get());
+    app.GetRoot()->AddChild(std::move(child_owner));
+  }
+
+  // Root::MessageProc loops over all children calling Send(WBM_ROOTRESIZE)
+  // while reading message.Rectangle().Width()/Height() on every iteration.
+  app.Send(Message(&app, WBM_REPOSITION, app.GetRoot()->GetGuid(), kNewBounds,
+                   false, true));
+  app.DispatchPendingMessages();
+
+  for (const RootResizeObserverWidget* child : children) {
+    ASSERT_EQ(child->received_sizes().size(), 1u);
+    EXPECT_EQ(child->received_sizes()[0],
+              Point(kNewBounds.Width(), kNewBounds.Height()));
+  }
+}
+
+}  // namespace
+}  // namespace gui

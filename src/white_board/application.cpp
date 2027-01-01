@@ -411,17 +411,21 @@ bool Application::HandleMessages() {
   if (!WindowHandlerPlatform::HandleMessages()) return false;
 
   // handle gui messages here
-  {
-    std::scoped_lock l(message_buffer_mutex_);
-    // This stuff is very brittle. It even depends on Messages added during this
-    // loop to be executed at the end of this loop. So even changing the for
-    // loop to a range loop causes bugs.
-    for (size_t i = 0; i < message_buffer_.size(); i++) {
-      ProcessMessage(message_buffer_[i]);
-    }
-    message_buffer_.clear();
-  }
+  ProcessPendingMessages();
   return true;
+}
+
+void Application::ProcessPendingMessages() {
+  std::scoped_lock l(message_buffer_mutex_);
+  // Messages added via Send() during dispatch must be processed before
+  // clearing the queue. Copy each message by value so a reallocation of
+  // message_buffer_ inside Send() cannot invalidate the reference passed to
+  // ProcessMessage().
+  for (size_t i = 0; i < message_buffer_.size(); ++i) {
+    Message msg = message_buffer_[i];
+    ProcessMessage(msg);
+  }
+  message_buffer_.clear();
 }
 
 void Application::RegisterItem(Widget* Item) {
