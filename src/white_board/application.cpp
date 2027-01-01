@@ -62,6 +62,8 @@ Application::Application()
       right_(false),
       vsync_(true),
       click_repeater_mode_(MouseClickRepeatMode::WB_MCR_OFF) {
+  mouse_pos_ = Point(-1, -1);
+
   // initialize default factory calls
 
   RegisterUIFactoryCallback("window", Window::Factory);
@@ -616,30 +618,69 @@ bool Application::ReleaseCapture() {
 }
 
 void Application::UpdateMouseItem() {
-  Widget* MouseItemOld = mouse_item_;
-  mouse_item_ = GetItemUnderMouse(mouse_pos_, WBM_MOUSEMOVE);
-  if (mouse_item_ != MouseItemOld) {
-    // call onmouseleave for the old items
-    Widget* olditem = MouseItemOld;
-    while (olditem) {
-      // find the old item in the tree of the new. if not found the mouse left
-      // the item
-      if (!mouse_item_ || !mouse_item_->FindItemInParentTree(olditem)) {
-        olditem->OnMouseLeave();
+  if (destroying_) return;
+  if (updating_mouse_item_) {
+    mouse_item_update_pending_ = true;
+    return;
+  }
+
+  updating_mouse_item_ = true;
+  struct UpdateMouseItemGuard {
+    bool& active;
+    ~UpdateMouseItemGuard() { active = false; }
+  } guard{updating_mouse_item_};
+
+  auto resolve_widget = [&](WBGUID guid) -> Widget* {
+    if (root_ && guid == root_->GetGuid()) {
+      return root_.get();
+    }
+    return FindItemByGuid(guid);
+  };
+
+  constexpr int kMaxMouseUpdatePasses = 16;
+  for (int pass = 0; pass < kMaxMouseUpdatePasses; ++pass) {
+    mouse_item_update_pending_ = false;
+    if (destroying_) break;
+
+    Widget* const mouse_item_old = mouse_item_;
+    Widget* const mouse_item_new = GetItemUnderMouse(mouse_pos_, WBM_MOUSEMOVE);
+    mouse_item_ = mouse_item_new;
+
+    if (mouse_item_new != mouse_item_old) {
+      std::vector<WBGUID> leave_guids;
+      for (Widget* old_item = mouse_item_old; old_item;
+           old_item = old_item->GetParent()) {
+        if (!mouse_item_new ||
+            !mouse_item_new->FindItemInParentTree(old_item)) {
+          leave_guids.push_back(old_item->GetGuid());
+        }
       }
-      olditem = olditem->GetParent();
+
+      std::vector<WBGUID> enter_guids;
+      for (Widget* new_item = mouse_item_new; new_item;
+           new_item = new_item->GetParent()) {
+        if (!mouse_item_old ||
+            !mouse_item_old->FindItemInParentTree(new_item)) {
+          enter_guids.push_back(new_item->GetGuid());
+        }
+      }
+
+      for (WBGUID guid : leave_guids) {
+        if (destroying_) break;
+        Widget* item = resolve_widget(guid);
+        if (!item || item->MarkedForDeletion()) continue;
+        item->OnMouseLeave();
+      }
+
+      for (WBGUID guid : enter_guids) {
+        if (destroying_) break;
+        Widget* item = resolve_widget(guid);
+        if (!item || item->MarkedForDeletion()) continue;
+        item->OnMouseEnter();
+      }
     }
 
-    // call onmouseenter for the new items
-    Widget* newitem = mouse_item_;
-    while (newitem) {
-      // find the new item in the tree of the old. if not found the mouse
-      // entered the item
-      if (!MouseItemOld || !MouseItemOld->FindItemInParentTree(newitem)) {
-        newitem->OnMouseEnter();
-      }
-      newitem = newitem->GetParent();
-    }
+    if (!mouse_item_update_pending_) break;
   }
 }
 
