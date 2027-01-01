@@ -398,55 +398,39 @@ void Font::AddSymbol(uint16_t Char, AtlasHandle Handle, const Size& Size,
 }
 
 uint32_t ReadUTF8Char(char const*& Text) {
-  uint32_t Char = *Text;
+  const uint8_t lead = static_cast<uint8_t>(*Text);
   Text++;
 
-  if ((Char & 0x80)) {
-    // decode utf-8
-    if ((Char & 0xe0) == 0xc0) {
-      Char = Char & ((1 << 5) - 1);
-      for (int z = 0; z < 1; z++) {
-        if (*(Text)) {
-          Char = (Char << 6) + ((*(Text)) & 0x3f);
-          Text++;
-        }
-      }
-    } else if ((Char & 0xf0) == 0xe0) {
-      Char = Char & ((1 << 4) - 1);
-      for (int z = 0; z < 2; z++) {
-        if (*(Text)) {
-          Char = (Char << 6) + ((*(Text)) & 0x3f);
-          Text++;
-        }
-      }
-    } else if ((Char & 0xf8) == 0xf0) {
-      Char = Char & ((1 << 3) - 1);
-      for (int z = 0; z < 3; z++) {
-        if (*(Text)) {
-          Char = (Char << 6) + ((*(Text)) & 0x3f);
-          Text++;
-        }
-      }
-    } else if ((Char & 0xfc) == 0xf8) {
-      Char = Char & ((1 << 2) - 1);
-      for (int z = 0; z < 4; z++) {
-        if (*(Text)) {
-          Char = (Char << 6) + ((*(Text)) & 0x3f);
-          Text++;
-        }
-      }
-    } else if ((Char & 0xfe) == 0xfc) {
-      Char = Char & ((1 << 1) - 1);
-      for (int z = 0; z < 5; z++) {
-        if (*(Text)) {
-          Char = (Char << 6) + ((*(Text)) & 0x3f);
-          Text++;
-        }
-      }
-    }
+  if ((lead & 0x80u) == 0) {
+    return lead;
   }
 
-  return Char;
+  uint32_t cp = 0;
+  int extra_bytes = 0;
+  if ((lead & 0xE0u) == 0xC0u) {
+    cp = lead & 0x1Fu;
+    extra_bytes = 1;
+  } else if ((lead & 0xF0u) == 0xE0u) {
+    cp = lead & 0x0Fu;
+    extra_bytes = 2;
+  } else if ((lead & 0xF8u) == 0xF0u) {
+    cp = lead & 0x07u;
+    extra_bytes = 3;
+  } else {
+    // Stray continuation byte (0x80..0xBF) or invalid lead byte (>= 0xF8).
+    return 0xFFFDu;
+  }
+
+  for (int z = 0; z < extra_bytes; ++z) {
+    const uint8_t cont = static_cast<uint8_t>(*Text);
+    if ((cont & 0xC0u) != 0x80u) {
+      return 0xFFFDu;
+    }
+    cp = (cp << 6) | (cont & 0x3Fu);
+    Text++;
+  }
+
+  return cp;
 }
 
 int32_t Font::WriteChar(DrawAPI* DrawApi, int Char, int32_t x, int32_t y,
@@ -720,51 +704,56 @@ void Font::ConvertToUppercase() {
 
 char Font::ApplyTextTransform(const char* Text, const char* CurrPos,
                               TextTransform Transform) {
+  const unsigned char ch = static_cast<unsigned char>(*CurrPos);
+  if (ch > 0x7Fu) return *CurrPos;
+
   switch (Transform) {
     default:
     case TextTransform::WBTT_NONE:
       return *CurrPos;
-      break;
     case TextTransform::WBTT_CAPITALIZE:
-      if (Text == CurrPos || (CurrPos > Text && std::isspace(*(CurrPos - 1)))) {
-        return std::toupper(*CurrPos);
+      if (Text == CurrPos ||
+          (CurrPos > Text &&
+           std::isspace(static_cast<unsigned char>(*(CurrPos - 1))))) {
+        return static_cast<char>(std::toupper(ch));
       }
-      return std::tolower(*CurrPos);
-      break;
+      return static_cast<char>(std::tolower(ch));
     case TextTransform::WBTT_UPPERCASE:
-      return std::toupper(*CurrPos);
-      break;
+      return static_cast<char>(std::toupper(ch));
     case TextTransform::WBTT_LOWERCASE:
-      return std::tolower(*CurrPos);
-      break;
+      return static_cast<char>(std::tolower(ch));
   }
-  return 0;
 }
 
 // Also increments CurrPos.
 uint16_t Font::ApplyTextTransformUtf8(const char* Text, char const*& CurrPos,
                                       TextTransform Transform) {
+  const char* prev_pos = CurrPos;
   const uint32_t decoded = ReadUTF8Char(CurrPos);
+  if (decoded > 0xFFFFu) {
+    return 0xFFFDu;
+  }
+  if (decoded > 0x7Fu) {
+    return static_cast<uint16_t>(decoded);
+  }
 
+  const unsigned char ch = static_cast<unsigned char>(decoded);
   switch (Transform) {
     default:
     case TextTransform::WBTT_NONE:
-      return decoded;
-      break;
+      return ch;
     case TextTransform::WBTT_CAPITALIZE:
-      if (Text == CurrPos || (CurrPos > Text && std::isspace(*(CurrPos - 1)))) {
-        return std::toupper(decoded);
+      if (Text == prev_pos ||
+          (prev_pos > Text &&
+           std::isspace(static_cast<unsigned char>(*(prev_pos - 1))))) {
+        return static_cast<uint16_t>(std::toupper(ch));
       }
-      return std::tolower(decoded);
-      break;
+      return static_cast<uint16_t>(std::tolower(ch));
     case TextTransform::WBTT_UPPERCASE:
-      return std::toupper(decoded);
-      break;
+      return static_cast<uint16_t>(std::toupper(ch));
     case TextTransform::WBTT_LOWERCASE:
-      return std::tolower(decoded);
-      break;
+      return static_cast<uint16_t>(std::tolower(ch));
   }
-  return 0;
 }
 
 int32_t Font::GetHeight(uint16_t Char) { return GetLineHeight(); }

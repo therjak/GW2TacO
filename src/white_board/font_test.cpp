@@ -96,5 +96,65 @@ TEST(FontTest, ConvertToUppercaseCopiesMetricsAndDoesNotDoubleDelete) {
   EXPECT_TRUE(atlas.Optimize());
 }
 
+TEST(FontTest, TextTransformCapitalizeAndUtf8DecodingWorkWithoutUB) {
+  Atlas atlas(128, 128);
+  FontDescription desc;
+  // Distinct advances: ' ' (32)=5, 'H' (72)=20, 'h' (104)=10, 'I' (73)=16,
+  // 'i' (105)=8, 'o' (111, missing_char)=7, U+00E9 'é' (233)=14,
+  // U+2605 '★' (9733)=18.
+  const std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=32 x=0 y=0 width=2 height=2 xoffset=0 yoffset=0 xadvance=5\n"
+      "char id=72 x=2 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=20\n"
+      "char id=73 x=6 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=16\n"
+      "char id=104 x=10 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=105 x=14 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=8\n"
+      "char id=111 x=18 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=7\n"
+      "char id=233 x=22 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=14\n"
+      "char id=9733 x=26 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=18\n";
+  ASSERT_TRUE(LoadTextFont(desc, fnt));
+
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc, 'o'));
+
+  // WBTT_CAPITALIZE: "hi hi" -> "Hi Hi" = 20 + 8 + 5 + 20 + 8 = 61
+  EXPECT_EQ(font.GetWidth("hi hi", true, TextTransform::WBTT_CAPITALIZE), 61);
+  // "HI HI" -> "Hi Hi" = 61
+  EXPECT_EQ(font.GetWidth("HI HI", true, TextTransform::WBTT_CAPITALIZE), 61);
+  // WBTT_UPPERCASE: "hi hi" -> "HI HI" = 20 + 16 + 5 + 20 + 16 = 77
+  EXPECT_EQ(font.GetWidth("hi hi", true, TextTransform::WBTT_UPPERCASE), 77);
+  // WBTT_LOWERCASE: "HI HI" -> "hi hi" = 10 + 8 + 5 + 10 + 8 = 41
+  EXPECT_EQ(font.GetWidth("HI HI", true, TextTransform::WBTT_LOWERCASE), 41);
+
+  // Multi-byte UTF-8 ("é★") must decode cleanly under all transforms.
+  EXPECT_EQ(font.GetWidth("\xC3\xA9\xE2\x98\x85", true,
+                          TextTransform::WBTT_CAPITALIZE),
+            32);
+  EXPECT_EQ(font.GetWidth("\xC3\xA9\xE2\x98\x85", true,
+                          TextTransform::WBTT_UPPERCASE),
+            32);
+  EXPECT_EQ(font.GetWidth("\xC3\xA9\xE2\x98\x85", true,
+                          TextTransform::WBTT_LOWERCASE),
+            32);
+
+  // Stray continuation byte and 4-byte emoji (> U+FFFF) map to U+FFFD and
+  // fall back to missing_char_ ('o', advance 7) without truncating to BMP.
+  EXPECT_EQ(font.GetWidth("\x80", true, TextTransform::WBTT_NONE), 7);
+  EXPECT_EQ(font.GetWidth("\xF0\x9F\x98\x80", true, TextTransform::WBTT_NONE),
+            7);
+
+  // ApplyTextTransform handles ASCII and non-ASCII bytes safely.
+  const char sample[] = "hi \xFF";
+  EXPECT_EQ(font.ApplyTextTransform(sample, sample, TextTransform::WBTT_CAPITALIZE),
+            'H');
+  EXPECT_EQ(
+      font.ApplyTextTransform(sample, sample + 1, TextTransform::WBTT_CAPITALIZE),
+      'i');
+  EXPECT_EQ(
+      font.ApplyTextTransform(sample, sample + 3, TextTransform::WBTT_UPPERCASE),
+      '\xFF');
+}
+
 }  // namespace
 }  // namespace gui
