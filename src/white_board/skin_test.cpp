@@ -10,8 +10,15 @@ import whiteboard;
 namespace gui {
 namespace {
 
+using math::Point;
 using math::Rect;
 using math::Size;
+
+class TestSkinDrawAPI : public DrawAPI {
+ public:
+  void BindAtlas(Atlas* atlas) { SetAtlas(atlas); }
+  const std::vector<Vertex>& DisplayList() const { return GetDisplayList(); }
+};
 
 TEST(SkinTest, AddElementRegistersUpdatesAndResolvesIds) {
   Skin skin;
@@ -123,6 +130,44 @@ TEST(SkinTest, PositionDescriptorPixelsAnchorsSidesCorrectly) {
   desc.SetValue(PositionType::WB_HEIGHT, 20);
 
   EXPECT_EQ(desc.GetPosition(Size(100, 80)), Rect(4, 3, 94, 23));
+}
+
+TEST(SkinTest, MosaicImageRenderPreservesNarrowerActiveCropRect) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(8 * 8 * 4, 0xFF);
+  const AtlasHandle h = atlas.AddImage(pixels.data(), 8, 8, Rect(0, 0, 8, 8));
+  ASSERT_NE(h, 0);
+
+  MosaicImage image;
+  image.SetHandle(h);
+  image.SetPositionValue(PositionType::WB_MARGIN_LEFT, 0);
+  image.SetPositionValue(PositionType::WB_MARGIN_TOP, 0);
+  image.SetPositionValue(PositionType::WB_MARGIN_RIGHT, 0);
+  image.SetPositionValue(PositionType::WB_MARGIN_BOTTOM, 0);
+  image.SetStretching(0, true);
+  image.SetStretching(1, true);
+
+  TestSkinDrawAPI api;
+  api.BindAtlas(&atlas);
+  api.SetParentCropRect(Rect(0, 0, 400, 400));
+  const Rect narrow_crop(50, 60, 120, 130);
+  api.SetCropRect(narrow_crop);
+  api.SetOffset(Point(0, 0));
+
+  image.Render(&api, Rect(0, 0, 200, 200));
+
+  const auto& vertices = api.DisplayList();
+  ASSERT_EQ(vertices.size(), 4u);
+  for (const Vertex& v : vertices) {
+    EXPECT_GE(v.pos.x, 50.0f);
+    EXPECT_LE(v.pos.x, 120.0f);
+    EXPECT_GE(v.pos.y, 60.0f);
+    EXPECT_LE(v.pos.y, 130.0f);
+  }
+  EXPECT_EQ(api.GetCropRect(), narrow_crop);
+
+  // Null DrawAPI must be a safe no-op.
+  image.Render(nullptr, Rect(0, 0, 200, 200));
 }
 
 }  // namespace

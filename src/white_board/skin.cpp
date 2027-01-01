@@ -292,8 +292,9 @@ void MosaicImage::SetStretching(int32_t Axis, bool y) { stretching_[Axis] = y; }
 void MosaicImage::SetHandle(AtlasHandle handle) { handle_ = handle; }
 
 void MosaicImage::Render(DrawAPI* API, const Rect& Pos) {
+  if (!API) return;
   const Rect Croprect = API->GetCropRect();
-  API->SetCropRect(Pos + API->GetOffset());
+  API->SetCropRect(Croprect | (Pos + API->GetOffset()));
 
   const Rect displaypos = position_.GetPosition(Pos.Size()) + Pos.TopLeft();
 
