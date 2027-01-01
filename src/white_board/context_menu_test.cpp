@@ -223,5 +223,68 @@ TEST(ContextMenuTest,
   app.FlushTrash();
 }
 
+TEST(ContextMenuTest, DeletedMenuDoesNotReacquireCaptureOnSubsequentClick) {
+  TestContextMenuApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  TestContextMenu* menu =
+      TestContextMenu::CreateForTest(app.GetRoot(), Rect(10, 10, 110, 110), 0);
+  menu->AddItem("Item", 1);
+
+  // Move mouse outside and dismiss the menu.
+  app.SetMousePosForTest(Point(500, 500));
+  app.RefreshMouseItem();
+
+  Message click_outside(&app, WBM_LEFTBUTTONDOWN, menu->GetGuid(), 500, 500);
+  EXPECT_TRUE(static_cast<Widget*>(menu)->MessageProc(click_outside));
+  ASSERT_TRUE(menu->MarkedForDeletion());
+  ASSERT_EQ(app.GetMouseCaptureItem(), nullptr);
+
+  // A second click arriving before CleanTrash() must not re-acquire capture.
+  EXPECT_TRUE(static_cast<Widget*>(menu)->MessageProc(click_outside));
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+
+  app.FlushTrash();
+}
+
+TEST(ContextMenuTest, SubMenuClickChecksHierarchyFromRootNotSelf) {
+  TestContextMenuApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  TestContextMenu* root_menu =
+      TestContextMenu::CreateForTest(app.GetRoot(), Rect(10, 10, 110, 110), 0);
+  ContextItem* parent_item = root_menu->AddItem("Parent", 1);
+  parent_item->AddItem("Child", 2);
+
+  root_menu->CallSpawnSubMenu(0);
+  ContextMenu* sub_menu = root_menu->SubMenu();
+  ASSERT_NE(sub_menu, nullptr);
+
+  // Position mouse over the parent menu (outside the submenu).
+  const Point parent_pt = root_menu->GetScreenRect().Center();
+  app.SetMousePosForTest(parent_pt);
+  app.RefreshMouseItem();
+  ASSERT_TRUE(root_menu->MouseOver());
+  ASSERT_FALSE(sub_menu->MouseOver());
+
+  // Dispatching mouse down/up to the submenu while hovering parent_menu must
+  // recognize the cursor is inside the hierarchy and keep the menu open.
+  Message down(&app, WBM_LEFTBUTTONDOWN, sub_menu->GetGuid(), parent_pt.x,
+               parent_pt.y);
+  EXPECT_TRUE(static_cast<Widget*>(sub_menu)->MessageProc(down));
+  EXPECT_FALSE(root_menu->MarkedForDeletion());
+  EXPECT_FALSE(sub_menu->MarkedForDeletion());
+  EXPECT_EQ(app.GetMouseCaptureItem(), root_menu);
+
+  Message up(&app, WBM_LEFTBUTTONUP, sub_menu->GetGuid(), parent_pt.x,
+             parent_pt.y);
+  EXPECT_TRUE(static_cast<Widget*>(sub_menu)->MessageProc(up));
+  EXPECT_FALSE(root_menu->MarkedForDeletion());
+  EXPECT_FALSE(sub_menu->MarkedForDeletion());
+
+  app.ReleaseCapture();
+  app.FlushTrash();
+}
+
 }  // namespace
 }  // namespace gui
