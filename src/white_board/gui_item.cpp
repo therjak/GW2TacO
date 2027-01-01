@@ -210,7 +210,15 @@ void Widget::UpdateScreenRect() {
   }
 }
 
+ScrollState& Widget::EnsureScrollState() {
+  if (!scroll_state_) {
+    scroll_state_ = std::make_unique<ScrollState>();
+  }
+  return *scroll_state_;
+}
+
 void Widget::HandleHScrollbarClick(ScrollDragMode m) {
+  if (!scroll_state_) return;
   switch (m) {
     case WB_SCROLLDRAG_BUTTON1:
       SetHScrollbarPos(GetHScrollbarPos() - GetScrollbarStep(), true);
@@ -219,10 +227,12 @@ void Widget::HandleHScrollbarClick(ScrollDragMode m) {
       SetHScrollbarPos(GetHScrollbarPos() + GetScrollbarStep(), true);
       break;
     case WB_SCROLLDRAG_UP:
-      SetHScrollbarPos(GetHScrollbarPos() - HScrollbar.view_size_, true);
+      SetHScrollbarPos(GetHScrollbarPos() - scroll_state_->horizontal.view_size_,
+                       true);
       break;
     case WB_SCROLLDRAG_DOWN:
-      SetHScrollbarPos(GetHScrollbarPos() + HScrollbar.view_size_, true);
+      SetHScrollbarPos(GetHScrollbarPos() + scroll_state_->horizontal.view_size_,
+                       true);
       break;
     default:
       break;
@@ -230,6 +240,7 @@ void Widget::HandleHScrollbarClick(ScrollDragMode m) {
 }
 
 void Widget::HandleVScrollbarClick(ScrollDragMode m) {
+  if (!scroll_state_) return;
   switch (m) {
     case WB_SCROLLDRAG_BUTTON1:
       SetVScrollbarPos(GetVScrollbarPos() - GetScrollbarStep(), true);
@@ -238,13 +249,162 @@ void Widget::HandleVScrollbarClick(ScrollDragMode m) {
       SetVScrollbarPos(GetVScrollbarPos() + GetScrollbarStep(), true);
       break;
     case WB_SCROLLDRAG_UP:
-      SetVScrollbarPos(GetVScrollbarPos() - VScrollbar.view_size_, true);
+      SetVScrollbarPos(GetVScrollbarPos() - scroll_state_->vertical.view_size_,
+                       true);
       break;
     case WB_SCROLLDRAG_DOWN:
-      SetVScrollbarPos(GetVScrollbarPos() + VScrollbar.view_size_, true);
+      SetVScrollbarPos(GetVScrollbarPos() + scroll_state_->vertical.view_size_,
+                       true);
       break;
     default:
       break;
+  }
+}
+
+bool Widget::HandleScrollbarMessage(const Message& message) {
+  if (!scroll_state_) return false;
+  ScrollbarParams& h_bar = scroll_state_->horizontal;
+  ScrollbarParams& v_bar = scroll_state_->vertical;
+
+  switch (message.Get()) {
+    case WBM_LEFTBUTTONDOWN:
+      if (GetMouseItem() == this) {
+        Rect b1, up, th, dn, b2;
+        Point mp = message.GetPosition();
+        if (GetHScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
+          if (ClientToScreen(b1).Contains(mp)) {
+            h_bar.drag_mode_ = WB_SCROLLDRAG_BUTTON1;
+          }
+          if (ClientToScreen(up).Contains(mp)) {
+            h_bar.drag_mode_ = WB_SCROLLDRAG_UP;
+          }
+          if (ClientToScreen(th).Contains(mp)) {
+            h_bar.drag_mode_ = WB_SCROLLDRAG_THUMB;
+          }
+          if (ClientToScreen(dn).Contains(mp)) {
+            h_bar.drag_mode_ = WB_SCROLLDRAG_DOWN;
+          }
+          if (ClientToScreen(b2).Contains(mp)) {
+            h_bar.drag_mode_ = WB_SCROLLDRAG_BUTTON2;
+          }
+          if (h_bar.drag_mode_ != WB_SCROLLDRAG_NONE) {
+            h_bar.drag_start_position_ = h_bar.scroll_pos_;
+            HandleHScrollbarClick(h_bar.drag_mode_);
+            SetCapture();
+            return true;
+          }
+        }
+        if (GetVScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
+          if (ClientToScreen(b1).Contains(mp)) {
+            v_bar.drag_mode_ = WB_SCROLLDRAG_BUTTON1;
+          }
+          if (ClientToScreen(up).Contains(mp)) {
+            v_bar.drag_mode_ = WB_SCROLLDRAG_UP;
+          }
+          if (ClientToScreen(th).Contains(mp)) {
+            v_bar.drag_mode_ = WB_SCROLLDRAG_THUMB;
+          }
+          if (ClientToScreen(dn).Contains(mp)) {
+            v_bar.drag_mode_ = WB_SCROLLDRAG_DOWN;
+          }
+          if (ClientToScreen(b2).Contains(mp)) {
+            v_bar.drag_mode_ = WB_SCROLLDRAG_BUTTON2;
+          }
+          if (v_bar.drag_mode_ != WB_SCROLLDRAG_NONE) {
+            v_bar.drag_start_position_ = v_bar.scroll_pos_;
+            HandleVScrollbarClick(v_bar.drag_mode_);
+            SetCapture();
+            return true;
+          }
+        }
+      }
+      return false;
+
+    case WBM_LEFTBUTTONREPEAT:
+      if (GetMouseItem() == this) {
+        if (h_bar.drag_mode_ != WB_SCROLLDRAG_NONE &&
+            h_bar.drag_mode_ != WB_SCROLLDRAG_THUMB) {
+          Rect b1, up, th, dn, b2;
+          Point mp = message.GetPosition();
+          if (GetHScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
+            if (ClientToScreen(b1).Contains(mp) &&
+                h_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
+              HandleHScrollbarClick(h_bar.drag_mode_);
+            }
+            if (ClientToScreen(up).Contains(mp) &&
+                h_bar.drag_mode_ == WB_SCROLLDRAG_UP) {
+              HandleHScrollbarClick(h_bar.drag_mode_);
+            }
+            if (ClientToScreen(dn).Contains(mp) &&
+                h_bar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
+              HandleHScrollbarClick(h_bar.drag_mode_);
+            }
+            if (ClientToScreen(b2).Contains(mp) &&
+                h_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
+              HandleHScrollbarClick(h_bar.drag_mode_);
+            }
+          }
+          return true;
+        }
+
+        if (v_bar.drag_mode_ != WB_SCROLLDRAG_NONE &&
+            v_bar.drag_mode_ != WB_SCROLLDRAG_THUMB) {
+          Rect b1, up, th, dn, b2;
+          Point mp = message.GetPosition();
+          if (GetVScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
+            if (ClientToScreen(b1).Contains(mp) &&
+                v_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
+              HandleVScrollbarClick(v_bar.drag_mode_);
+            }
+            if (ClientToScreen(up).Contains(mp) &&
+                v_bar.drag_mode_ == WB_SCROLLDRAG_UP) {
+              HandleVScrollbarClick(v_bar.drag_mode_);
+            }
+            if (ClientToScreen(dn).Contains(mp) &&
+                v_bar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
+              HandleVScrollbarClick(v_bar.drag_mode_);
+            }
+            if (ClientToScreen(b2).Contains(mp) &&
+                v_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
+              HandleVScrollbarClick(v_bar.drag_mode_);
+            }
+          }
+          return true;
+        }
+      }
+      return false;
+
+    case WBM_MOUSEMOVE:
+      if (GetMouseCaptureItem() == this && ScrollbarDragged()) {
+        const Point md = message.GetPosition() - app_->GetLeftDownPos();
+
+        if (h_bar.drag_mode_ == WB_SCROLLDRAG_THUMB) {
+          const int32_t newpos = CalculateScrollbarMovement(
+              h_bar, GetClientRect().Width(), md.x);
+          h_bar.scroll_pos_ = newpos;
+          app_->Send(Message(app_, WBM_HSCROLL, GetGuid(), newpos));
+        }
+        if (v_bar.drag_mode_ == WB_SCROLLDRAG_THUMB) {
+          const int32_t newpos = CalculateScrollbarMovement(
+              v_bar, GetClientRect().Height(), md.y);
+          v_bar.scroll_pos_ = newpos;
+          app_->Send(Message(app_, WBM_VSCROLL, GetGuid(), newpos));
+        }
+        return true;
+      }
+      return false;
+
+    case WBM_LEFTBUTTONUP:
+      if (GetMouseCaptureItem() == this && ScrollbarDragged()) {
+        h_bar.drag_mode_ = WB_SCROLLDRAG_NONE;
+        v_bar.drag_mode_ = WB_SCROLLDRAG_NONE;
+        app_->ReleaseCapture();
+        return true;
+      }
+      return false;
+
+    default:
+      return false;
   }
 }
 
@@ -256,157 +416,10 @@ bool Widget::MessageProc(const Message& message) {
       return true;
 
     case WBM_LEFTBUTTONDOWN:
-      // handle scrollbars
-      if (GetMouseItem() == this) {
-        Rect b1, up, th, dn, b2;
-        // mouse pos
-        Point mp = message.GetPosition();
-        if (GetHScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
-          if (ClientToScreen(b1).Contains(mp)) {
-            HScrollbar.drag_mode_ = WB_SCROLLDRAG_BUTTON1;
-          }
-          if (ClientToScreen(up).Contains(mp)) {
-            HScrollbar.drag_mode_ = WB_SCROLLDRAG_UP;
-          }
-          if (ClientToScreen(th).Contains(mp)) {
-            HScrollbar.drag_mode_ = WB_SCROLLDRAG_THUMB;
-          }
-          if (ClientToScreen(dn).Contains(mp)) {
-            HScrollbar.drag_mode_ = WB_SCROLLDRAG_DOWN;
-          }
-          if (ClientToScreen(b2).Contains(mp)) {
-            HScrollbar.drag_mode_ = WB_SCROLLDRAG_BUTTON2;
-          }
-          if (HScrollbar.drag_mode_ != WB_SCROLLDRAG_NONE) {
-            HScrollbar.drag_start_position_ = HScrollbar.scroll_pos_;
-            HandleHScrollbarClick(HScrollbar.drag_mode_);
-            SetCapture();
-            return true;
-          }
-        }
-        if (GetVScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
-          if (ClientToScreen(b1).Contains(mp)) {
-            VScrollbar.drag_mode_ = WB_SCROLLDRAG_BUTTON1;
-          }
-          if (ClientToScreen(up).Contains(mp)) {
-            VScrollbar.drag_mode_ = WB_SCROLLDRAG_UP;
-          }
-          if (ClientToScreen(th).Contains(mp)) {
-            VScrollbar.drag_mode_ = WB_SCROLLDRAG_THUMB;
-          }
-          if (ClientToScreen(dn).Contains(mp)) {
-            VScrollbar.drag_mode_ = WB_SCROLLDRAG_DOWN;
-          }
-          if (ClientToScreen(b2).Contains(mp)) {
-            VScrollbar.drag_mode_ = WB_SCROLLDRAG_BUTTON2;
-          }
-          if (VScrollbar.drag_mode_ != WB_SCROLLDRAG_NONE) {
-            VScrollbar.drag_start_position_ = VScrollbar.scroll_pos_;
-            HandleVScrollbarClick(VScrollbar.drag_mode_);
-            SetCapture();
-            return true;
-          }
-        }
-      }
-      return false;
-      break;
-
     case WBM_LEFTBUTTONREPEAT:
-      if (GetMouseItem() == this) {
-        if (HScrollbar.drag_mode_ != WB_SCROLLDRAG_NONE &&
-            HScrollbar.drag_mode_ != WB_SCROLLDRAG_THUMB) {
-          Rect b1, up, th, dn, b2;
-          // mouse pos
-          Point mp = message.GetPosition();
-          if (GetHScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
-            if (ClientToScreen(b1).Contains(mp) &&
-                HScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
-              HandleHScrollbarClick(HScrollbar.drag_mode_);
-            }
-            if (ClientToScreen(up).Contains(mp) &&
-                HScrollbar.drag_mode_ == WB_SCROLLDRAG_UP) {
-              HandleHScrollbarClick(HScrollbar.drag_mode_);
-            }
-            if (ClientToScreen(dn).Contains(mp) &&
-                HScrollbar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
-              HandleHScrollbarClick(HScrollbar.drag_mode_);
-            }
-            if (ClientToScreen(b2).Contains(mp) &&
-                HScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
-              HandleHScrollbarClick(HScrollbar.drag_mode_);
-            }
-          }
-
-          return true;
-        }
-
-        if (VScrollbar.drag_mode_ != WB_SCROLLDRAG_NONE &&
-            VScrollbar.drag_mode_ != WB_SCROLLDRAG_THUMB) {
-          Rect b1, up, th, dn, b2;
-          // mouse pos
-          Point mp = message.GetPosition();
-          if (GetVScrollbarRectangles(&b1, &up, &th, &dn, &b2)) {
-            if (ClientToScreen(b1).Contains(mp) &&
-                VScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
-              HandleVScrollbarClick(VScrollbar.drag_mode_);
-            }
-            if (ClientToScreen(up).Contains(mp) &&
-                VScrollbar.drag_mode_ == WB_SCROLLDRAG_UP) {
-              HandleVScrollbarClick(VScrollbar.drag_mode_);
-            }
-            if (ClientToScreen(dn).Contains(mp) &&
-                VScrollbar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
-              HandleVScrollbarClick(VScrollbar.drag_mode_);
-            }
-            if (ClientToScreen(b2).Contains(mp) &&
-                VScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
-              HandleVScrollbarClick(VScrollbar.drag_mode_);
-            }
-          }
-
-          return true;
-        }
-      }
-      break;
-
     case WBM_MOUSEMOVE:
-      // handle scrollbars only
-      if (GetMouseCaptureItem() == this) {
-        if (ScrollbarDragged()) {
-          // mouse delta
-          const Point md = message.GetPosition() - app_->GetLeftDownPos();
-
-          if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_THUMB) {
-            const int32_t newpos = CalculateScrollbarMovement(
-                HScrollbar, GetClientRect().Width(), md.x);
-            HScrollbar.scroll_pos_ = newpos;
-            app_->Send(Message(app_, WBM_HSCROLL, GetGuid(), newpos));
-          }
-          if (VScrollbar.drag_mode_ == WB_SCROLLDRAG_THUMB) {
-            const int32_t newpos = CalculateScrollbarMovement(
-                VScrollbar, GetClientRect().Height(), md.y);
-            VScrollbar.scroll_pos_ = newpos;
-            app_->Send(Message(app_, WBM_VSCROLL, GetGuid(), newpos));
-          }
-
-          return true;
-        }
-      }
-      return false;
-      break;
-
     case WBM_LEFTBUTTONUP:
-      // handle scrollbars only
-      if (GetMouseCaptureItem() == this) {
-        if (ScrollbarDragged()) {
-          HScrollbar.drag_mode_ = WB_SCROLLDRAG_NONE;
-          VScrollbar.drag_mode_ = WB_SCROLLDRAG_NONE;
-          app_->ReleaseCapture();
-          return true;
-        }
-      }
-      return false;
-      break;
+      return scroll_state_ ? HandleScrollbarMessage(message) : false;
 
     case WBM_REPOSITION:
       if (message.GetTarget() == guid_) {
@@ -588,8 +601,10 @@ void Widget::OnDraw(DrawAPI* API) {
 void Widget::OnPostDraw(DrawAPI* API) {}
 
 void Widget::OnCaptureLost() {
-  HScrollbar.drag_mode_ = WB_SCROLLDRAG_NONE;
-  VScrollbar.drag_mode_ = WB_SCROLLDRAG_NONE;
+  if (scroll_state_) {
+    scroll_state_->horizontal.drag_mode_ = WB_SCROLLDRAG_NONE;
+    scroll_state_->vertical.drag_mode_ = WB_SCROLLDRAG_NONE;
+  }
 }
 
 int32_t Widget::GetScrollbarStep() { return 1; }
@@ -609,24 +624,27 @@ void Widget::OnMouseLeave() {
 void Widget::CalculateClientPosition() {
   const Point p = ClientToScreen(Point(0, 0));
   const Rect prev_client_rect = client_rect_;
-  const bool prev_h_visible = HScrollbar.visible_;
-  const bool prev_v_visible = VScrollbar.visible_;
 
   client_rect_ = GetPositionDescriptor().GetPadding(GetWindowRect().Size(),
                                                     GetBorderSizes());
 
-  HScrollbar.visible_ = false;
-  VScrollbar.visible_ = false;
-  ScrollbarHelperFunct(VScrollbar, &client_rect_.x2,
-                       ScrollbarRequired(VScrollbar));
-  ScrollbarHelperFunct(HScrollbar, &client_rect_.y2,
-                       ScrollbarRequired(HScrollbar));
+  if (scroll_state_) {
+    const bool prev_h_visible = scroll_state_->horizontal.visible_;
+    const bool prev_v_visible = scroll_state_->vertical.visible_;
 
-  if (app_ &&
-      (HScrollbar.visible_ != prev_h_visible ||
-       VScrollbar.visible_ != prev_v_visible) &&
-      client_rect_ != prev_client_rect) {
-    app_->Send(Message(app_, WBM_CLIENTAREACHANGED, GetGuid()));
+    scroll_state_->horizontal.visible_ = false;
+    scroll_state_->vertical.visible_ = false;
+    ScrollbarHelperFunct(scroll_state_->vertical, &client_rect_.x2,
+                         ScrollbarRequired(scroll_state_->vertical));
+    ScrollbarHelperFunct(scroll_state_->horizontal, &client_rect_.y2,
+                         ScrollbarRequired(scroll_state_->horizontal));
+
+    if (app_ &&
+        (scroll_state_->horizontal.visible_ != prev_h_visible ||
+         scroll_state_->vertical.visible_ != prev_v_visible) &&
+        client_rect_ != prev_client_rect) {
+      app_->Send(Message(app_, WBM_CLIENTAREACHANGED, GetGuid()));
+    }
   }
 
   if (screen_rect_.Width() < 0) {
@@ -659,7 +677,8 @@ void Widget::DrawTree(DrawAPI* API) {
   ApplyOpacity(API);
   OnDraw(API);
 
-  if (VScrollbar.visible_ || HScrollbar.visible_) {
+  if (scroll_state_ && (scroll_state_->vertical.visible_ ||
+                        scroll_state_->horizontal.visible_)) {
     API->SetCropRect(screen_rect_);
     DrawHScrollbar(API);
     DrawVScrollbar(API);
@@ -803,14 +822,11 @@ void Widget::SetBottommost() {
 
 Widget::Widget()
     : guid_(WB_GUID_COUNTER.fetch_add(1, std::memory_order_relaxed)),
+      content_offset_(0, 0),
+      child_in_focus_(nullptr),
       hidden_(false),
       disabled_(false),
-      data_(nullptr),
-      child_in_focus_(nullptr),
-      scrollbar_thumb_minimal_size_(4),
-      scrollbar_size_(16),
-      scrollbar_button_size_(16),
-      content_offset_(0, 0) {}
+      data_(nullptr) {}
 
 Widget::~Widget() {
   // Make sure Children is empty before we delete them, as they try to
@@ -1151,13 +1167,17 @@ int32_t Widget::CalculateScrollbarMovement(const ScrollbarParams& s,
 }
 
 ItemState Widget::GetScrollbarState(ItemVisualComponent Component, Rect r) {
+  if (!scroll_state_) return WB_STATE_NORMAL;
+  const ScrollbarParams& h_bar = scroll_state_->horizontal;
+  const ScrollbarParams& v_bar = scroll_state_->vertical;
+
   // mouse not over item, early exit if dragging is not in effect
   const bool HBar =
       Component == WB_ITEM_SCROLL_HBAR || Component == WB_ITEM_SCROLL_HTHUMB ||
       Component == WB_ITEM_SCROLL_LEFT || Component == WB_ITEM_SCROLL_RIGHT;
   if (!MouseOver() &&
-      ((HBar && HScrollbar.drag_mode_ == WB_SCROLLDRAG_NONE) ||
-       (!HBar && VScrollbar.drag_mode_ == WB_SCROLLDRAG_NONE))) {
+      ((HBar && h_bar.drag_mode_ == WB_SCROLLDRAG_NONE) ||
+       (!HBar && v_bar.drag_mode_ == WB_SCROLLDRAG_NONE))) {
     return WB_STATE_NORMAL;
   }
 
@@ -1168,62 +1188,62 @@ ItemState Widget::GetScrollbarState(ItemVisualComponent Component, Rect r) {
 
   // don't highlight if something else uses the mouse (including this item)
   if (GetMouseCaptureItem()) {
-    if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_NONE &&
-        VScrollbar.drag_mode_ == WB_SCROLLDRAG_NONE &&
+    if (h_bar.drag_mode_ == WB_SCROLLDRAG_NONE &&
+        v_bar.drag_mode_ == WB_SCROLLDRAG_NONE &&
         !GetMouseCaptureItem()->AllowMouseHighlightWhileCaptureItem()) {
       return WB_STATE_NORMAL;
     }
   }
 
   // scrollbar not clicked, return hover/normal mode
-  if (HBar && HScrollbar.drag_mode_ == WB_SCROLLDRAG_NONE) {
+  if (HBar && h_bar.drag_mode_ == WB_SCROLLDRAG_NONE) {
     return Hover ? WB_STATE_HOVER : WB_STATE_NORMAL;
   }
-  if (!HBar && VScrollbar.drag_mode_ == WB_SCROLLDRAG_NONE) {
+  if (!HBar && v_bar.drag_mode_ == WB_SCROLLDRAG_NONE) {
     return Hover ? WB_STATE_HOVER : WB_STATE_NORMAL;
   }
 
   // handle clicked modes
   switch (Component) {
     case WB_ITEM_SCROLL_UP:
-      if (VScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
+      if (v_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
         return Hover ? WB_STATE_ACTIVE : WB_STATE_HOVER;
       }
       break;
     case WB_ITEM_SCROLL_DOWN:
-      if (VScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
+      if (v_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
         return Hover ? WB_STATE_ACTIVE : WB_STATE_HOVER;
       }
       break;
     case WB_ITEM_SCROLL_LEFT:
-      if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
+      if (h_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON1) {
         return Hover ? WB_STATE_ACTIVE : WB_STATE_HOVER;
       }
       break;
     case WB_ITEM_SCROLL_RIGHT:
-      if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
+      if (h_bar.drag_mode_ == WB_SCROLLDRAG_BUTTON2) {
         return Hover ? WB_STATE_ACTIVE : WB_STATE_HOVER;
       }
       break;
     case WB_ITEM_SCROLL_HBAR:
-      if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_UP ||
-          HScrollbar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
+      if (h_bar.drag_mode_ == WB_SCROLLDRAG_UP ||
+          h_bar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
         return Hover ? WB_STATE_ACTIVE : WB_STATE_HOVER;
       }
-      if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
+      if (h_bar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
       break;
     case WB_ITEM_SCROLL_VBAR:
-      if (VScrollbar.drag_mode_ == WB_SCROLLDRAG_UP ||
-          VScrollbar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
+      if (v_bar.drag_mode_ == WB_SCROLLDRAG_UP ||
+          v_bar.drag_mode_ == WB_SCROLLDRAG_DOWN) {
         return Hover ? WB_STATE_ACTIVE : WB_STATE_HOVER;
       }
-      if (VScrollbar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
+      if (v_bar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
       break;
     case WB_ITEM_SCROLL_HTHUMB:
-      if (HScrollbar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
+      if (h_bar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
       break;
     case WB_ITEM_SCROLL_VTHUMB:
-      if (VScrollbar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
+      if (v_bar.drag_mode_ == WB_SCROLLDRAG_THUMB) return WB_STATE_ACTIVE;
       break;
     default:
       break;
@@ -1234,7 +1254,9 @@ ItemState Widget::GetScrollbarState(ItemVisualComponent Component, Rect r) {
 
 bool Widget::GetHScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
                                      Rect* Scrolldown, Rect* button2) {
-  if (!HScrollbar.enabled_ || !HScrollbar.visible_) return false;
+  if (!scroll_state_) return false;
+  const ScrollbarParams& h_bar = scroll_state_->horizontal;
+  if (!h_bar.enabled_ || !h_bar.visible_) return false;
   if (!button1 || !Scrollup || !Thumb || !Scrolldown || !button2) return false;
 
   Rect r = Rect(GetClientRect().BottomLeft(),
@@ -1245,8 +1267,8 @@ bool Widget::GetHScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
       Rect(r.TopRight() - Point(scrollbar_button_size_, 0), r.BottomRight());
 
   int32_t thumbsize = 0, thumbpos = 0;
-  ScrollbardisplayHelperFunct(HScrollbar, &r.x1, &r.x2, &thumbsize, &thumbpos);
-  if (ScrollbarRequired(HScrollbar)) {
+  ScrollbardisplayHelperFunct(h_bar, &r.x1, &r.x2, &thumbsize, &thumbpos);
+  if (ScrollbarRequired(h_bar)) {
     *Scrollup = Rect(r.x1, r.y1, thumbpos, r.y2);
     *Thumb = Rect(thumbpos, r.y1, thumbpos + thumbsize, r.y2);
     *Scrolldown = Rect(thumbpos + thumbsize, r.y1, r.x2, r.y2);
@@ -1277,7 +1299,9 @@ void Widget::DrawScrollbarButton(DrawAPI* API, ScrollbarParams& s, Rect& r,
 }
 
 void Widget::DrawHScrollbar(DrawAPI* API) {
-  if (!API || !HScrollbar.enabled_ || !HScrollbar.visible_) return;
+  if (!API || !scroll_state_) return;
+  ScrollbarParams& h_bar = scroll_state_->horizontal;
+  if (!h_bar.enabled_ || !h_bar.visible_) return;
   Rect b1, su, th, sd, b2;
   GetHScrollbarRectangles(&b1, &su, &th, &sd, &b2);
 
@@ -1307,7 +1331,7 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
   }
 
   // draw thumb
-  if (ScrollbarRequired(HScrollbar) && th.Width() > 0 && th.Height() > 0) {
+  if (ScrollbarRequired(h_bar) && th.Width() > 0 && th.Height() > 0) {
     const ItemState ThumbState = GetScrollbarState(WB_ITEM_SCROLL_HTHUMB, th);
     const SkinElementId Thumb =
         GetDisplayDescriptor().GetSkin(ThumbState, WB_ITEM_SCROLL_HTHUMB);
@@ -1327,8 +1351,8 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
   }
 
   // draw buttons
-  DrawScrollbarButton(API, HScrollbar, b2, WB_ITEM_SCROLL_RIGHT);
-  DrawScrollbarButton(API, HScrollbar, b1, WB_ITEM_SCROLL_LEFT);
+  DrawScrollbarButton(API, h_bar, b2, WB_ITEM_SCROLL_RIGHT);
+  DrawScrollbarButton(API, h_bar, b1, WB_ITEM_SCROLL_LEFT);
 
   API->SetParentCropRect(pr);
   API->SetCropRect(prev_crop);
@@ -1336,7 +1360,9 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
 
 bool Widget::GetVScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
                                      Rect* Scrolldown, Rect* button2) {
-  if (!VScrollbar.enabled_ || !VScrollbar.visible_) return false;
+  if (!scroll_state_) return false;
+  const ScrollbarParams& v_bar = scroll_state_->vertical;
+  if (!v_bar.enabled_ || !v_bar.visible_) return false;
   if (!button1 || !Scrollup || !Thumb || !Scrolldown || !button2) return false;
 
   Rect r = Rect(GetClientRect().TopRight(),
@@ -1346,8 +1372,8 @@ bool Widget::GetVScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
       Rect(r.BottomLeft() - Point(0, scrollbar_button_size_), r.BottomRight());
 
   int32_t thumbsize = 0, thumbpos = 0;
-  ScrollbardisplayHelperFunct(VScrollbar, &r.y1, &r.y2, &thumbsize, &thumbpos);
-  if (ScrollbarRequired(VScrollbar)) {
+  ScrollbardisplayHelperFunct(v_bar, &r.y1, &r.y2, &thumbsize, &thumbpos);
+  if (ScrollbarRequired(v_bar)) {
     *Scrollup = Rect(r.x1, r.y1, r.x2, thumbpos);
     *Thumb = Rect(r.x1, thumbpos, r.x2, thumbpos + thumbsize);
     *Scrolldown = Rect(r.x1, thumbpos + thumbsize, r.x2, r.y2);
@@ -1359,7 +1385,9 @@ bool Widget::GetVScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
 }
 
 void Widget::DrawVScrollbar(DrawAPI* API) {
-  if (!API || !VScrollbar.enabled_ || !VScrollbar.visible_) return;
+  if (!API || !scroll_state_) return;
+  ScrollbarParams& v_bar = scroll_state_->vertical;
+  if (!v_bar.enabled_ || !v_bar.visible_) return;
   Rect b1, su, th, sd, b2;
   GetVScrollbarRectangles(&b1, &su, &th, &sd, &b2);
 
@@ -1389,7 +1417,7 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
   }
 
   // draw thumb
-  if (ScrollbarRequired(VScrollbar) && th.Width() > 0 && th.Height() > 0) {
+  if (ScrollbarRequired(v_bar) && th.Width() > 0 && th.Height() > 0) {
     const ItemState ThumbState = GetScrollbarState(WB_ITEM_SCROLL_VTHUMB, th);
     const SkinElementId Thumb =
         GetDisplayDescriptor().GetSkin(ThumbState, WB_ITEM_SCROLL_VTHUMB);
@@ -1409,16 +1437,17 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
   }
 
   // draw buttons
-  DrawScrollbarButton(API, VScrollbar, b2, WB_ITEM_SCROLL_DOWN);
-  DrawScrollbarButton(API, VScrollbar, b1, WB_ITEM_SCROLL_UP);
+  DrawScrollbarButton(API, v_bar, b2, WB_ITEM_SCROLL_DOWN);
+  DrawScrollbarButton(API, v_bar, b1, WB_ITEM_SCROLL_UP);
 
   API->SetParentCropRect(pr);
   API->SetCropRect(prev_crop);
 }
 
 bool Widget::ScrollbarDragged() {
-  return HScrollbar.drag_mode_ != WB_SCROLLDRAG_NONE ||
-         VScrollbar.drag_mode_ != WB_SCROLLDRAG_NONE;
+  return scroll_state_ &&
+         (scroll_state_->horizontal.drag_mode_ != WB_SCROLLDRAG_NONE ||
+          scroll_state_->vertical.drag_mode_ != WB_SCROLLDRAG_NONE);
 }
 
 void Widget::ScrollbarHelperFunct(ScrollbarParams& s, int32_t* r,
@@ -1460,13 +1489,16 @@ bool Widget::ScrollbarRequired(const ScrollbarParams& s) {
 }
 
 void Widget::AdjustClientAreaToFitScrollbars() {
+  if (!scroll_state_) return;
   Rect Rect = client_rect_;
 
   // x axis
-  ScrollbarHelperFunct(VScrollbar, &Rect.x2, ScrollbarRequired(VScrollbar));
+  ScrollbarHelperFunct(scroll_state_->vertical, &Rect.x2,
+                       ScrollbarRequired(scroll_state_->vertical));
 
   // y axis
-  ScrollbarHelperFunct(HScrollbar, &Rect.y2, ScrollbarRequired(HScrollbar));
+  ScrollbarHelperFunct(scroll_state_->horizontal, &Rect.y2,
+                       ScrollbarRequired(scroll_state_->horizontal));
 
   if (app_ && Rect != client_rect_) {
     app_->Send(Message(app_, WBM_CLIENTAREACHANGED, GetGuid()));
@@ -1476,78 +1508,104 @@ void Widget::AdjustClientAreaToFitScrollbars() {
 }
 
 void Widget::EnableHScrollbar(bool Enabled, bool Dynamic) {
-  HScrollbar.enabled_ = Enabled;
-  HScrollbar.dynamic_ = Dynamic;
+  if (!Enabled && !scroll_state_) return;
+  ScrollState& state = EnsureScrollState();
+  state.horizontal.enabled_ = Enabled;
+  state.horizontal.dynamic_ = Dynamic;
   AdjustClientAreaToFitScrollbars();
 }
 
 void Widget::EnableVScrollbar(bool Enabled, bool Dynamic) {
-  VScrollbar.enabled_ = Enabled;
-  VScrollbar.dynamic_ = Dynamic;
+  if (!Enabled && !scroll_state_) return;
+  ScrollState& state = EnsureScrollState();
+  state.vertical.enabled_ = Enabled;
+  state.vertical.dynamic_ = Dynamic;
   AdjustClientAreaToFitScrollbars();
 }
 
-bool Widget::IsHScrollbarEnabled() { return HScrollbar.enabled_; }
+bool Widget::IsHScrollbarEnabled() {
+  return scroll_state_ && scroll_state_->horizontal.enabled_;
+}
 
-bool Widget::IsVScrollbarEnabled() { return VScrollbar.enabled_; }
+bool Widget::IsVScrollbarEnabled() {
+  return scroll_state_ && scroll_state_->vertical.enabled_;
+}
 
 void Widget::SetHScrollbarParameters(int32_t MinScroll, int32_t MaxScroll,
                                      int32_t ViewSize) {
-  const bool Changed = HScrollbar.min_scroll_ != MinScroll ||
-                       HScrollbar.max_scroll_ != MaxScroll ||
-                       HScrollbar.view_size_ != ViewSize;
-  HScrollbar.min_scroll_ = MinScroll;
-  HScrollbar.max_scroll_ = MaxScroll;
-  HScrollbar.view_size_ = ViewSize;
+  ScrollState& state = EnsureScrollState();
+  const bool Changed = state.horizontal.min_scroll_ != MinScroll ||
+                       state.horizontal.max_scroll_ != MaxScroll ||
+                       state.horizontal.view_size_ != ViewSize;
+  state.horizontal.min_scroll_ = MinScroll;
+  state.horizontal.max_scroll_ = MaxScroll;
+  state.horizontal.view_size_ = ViewSize;
   if (Changed) CalculateClientPosition();
 }
 
 void Widget::SetVScrollbarParameters(int32_t MinScroll, int32_t MaxScroll,
                                      int32_t ViewSize) {
-  const bool Changed = VScrollbar.min_scroll_ != MinScroll ||
-                       VScrollbar.max_scroll_ != MaxScroll ||
-                       VScrollbar.view_size_ != ViewSize;
-  VScrollbar.min_scroll_ = MinScroll;
-  VScrollbar.max_scroll_ = MaxScroll;
-  VScrollbar.view_size_ = ViewSize;
+  ScrollState& state = EnsureScrollState();
+  const bool Changed = state.vertical.min_scroll_ != MinScroll ||
+                       state.vertical.max_scroll_ != MaxScroll ||
+                       state.vertical.view_size_ != ViewSize;
+  state.vertical.min_scroll_ = MinScroll;
+  state.vertical.max_scroll_ = MaxScroll;
+  state.vertical.view_size_ = ViewSize;
   if (Changed) CalculateClientPosition();
 }
 
 void Widget::GetHScrollbarParameters(int32_t* MinScroll, int32_t* MaxScroll,
                                      int32_t* ViewSize) {
-  if (MinScroll) *MinScroll = HScrollbar.min_scroll_;
-  if (MaxScroll) *MaxScroll = HScrollbar.max_scroll_;
-  if (ViewSize) *ViewSize = HScrollbar.view_size_;
+  if (!scroll_state_) {
+    if (MinScroll) *MinScroll = 0;
+    if (MaxScroll) *MaxScroll = 0;
+    if (ViewSize) *ViewSize = 0;
+    return;
+  }
+  if (MinScroll) *MinScroll = scroll_state_->horizontal.min_scroll_;
+  if (MaxScroll) *MaxScroll = scroll_state_->horizontal.max_scroll_;
+  if (ViewSize) *ViewSize = scroll_state_->horizontal.view_size_;
 }
 
 void Widget::GetVScrollbarParameters(int32_t* MinScroll, int32_t* MaxScroll,
                                      int32_t* ViewSize) {
-  if (MinScroll) *MinScroll = VScrollbar.min_scroll_;
-  if (MaxScroll) *MaxScroll = VScrollbar.max_scroll_;
-  if (ViewSize) *ViewSize = VScrollbar.view_size_;
+  if (!scroll_state_) {
+    if (MinScroll) *MinScroll = 0;
+    if (MaxScroll) *MaxScroll = 0;
+    if (ViewSize) *ViewSize = 0;
+    return;
+  }
+  if (MinScroll) *MinScroll = scroll_state_->vertical.min_scroll_;
+  if (MaxScroll) *MaxScroll = scroll_state_->vertical.max_scroll_;
+  if (ViewSize) *ViewSize = scroll_state_->vertical.view_size_;
 }
 
 void Widget::SetHScrollbarPos(int32_t ScrollPos, bool Clamp) {
+  ScrollState& state = EnsureScrollState();
   int32_t sc = ScrollPos;
   if (Clamp) {
-    sc = std::max(HScrollbar.min_scroll_,
-                  std::min(sc, HScrollbar.max_scroll_ - HScrollbar.view_size_));
+    sc = std::max(
+        state.horizontal.min_scroll_,
+        std::min(sc, state.horizontal.max_scroll_ - state.horizontal.view_size_));
   }
-  if (sc != HScrollbar.scroll_pos_) {
-    HScrollbar.scroll_pos_ = sc;
+  if (sc != state.horizontal.scroll_pos_) {
+    state.horizontal.scroll_pos_ = sc;
     if (app_) app_->Send(Message(app_, WBM_HSCROLL, GetGuid(), sc));
     CalculateClientPosition();
   }
 }
 
 void Widget::SetVScrollbarPos(int32_t ScrollPos, bool Clamp) {
+  ScrollState& state = EnsureScrollState();
   int32_t sc = ScrollPos;
   if (Clamp) {
-    sc = std::max(VScrollbar.min_scroll_,
-                  std::min(sc, VScrollbar.max_scroll_ - VScrollbar.view_size_));
+    sc = std::max(
+        state.vertical.min_scroll_,
+        std::min(sc, state.vertical.max_scroll_ - state.vertical.view_size_));
   }
-  if (sc != VScrollbar.scroll_pos_) {
-    VScrollbar.scroll_pos_ = sc;
+  if (sc != state.vertical.scroll_pos_) {
+    state.vertical.scroll_pos_ = sc;
     if (app_) app_->Send(Message(app_, WBM_VSCROLL, GetGuid(), sc));
     CalculateClientPosition();
   }
@@ -2247,7 +2305,7 @@ bool Widget::ApplyStyle(std::string_view prop, std::string_view value,
       if (ScanPXValue(value, &dw, prop) && dw >= 0) {
         if (scrollbar_size_ != dw) {
           scrollbar_size_ = dw;
-          CalculateClientPosition();
+          if (ScrollbarsEnabled()) CalculateClientPosition();
         }
       }
       return true;
@@ -2604,7 +2662,9 @@ void Widget::ChangeContentOffsetY(int32_t OffsetY) {
 }
 
 bool Widget::ScrollbarsEnabled() {
-  return HScrollbar.enabled_ || VScrollbar.enabled_;
+  return scroll_state_ &&
+         (scroll_state_->horizontal.enabled_ ||
+          scroll_state_->vertical.enabled_);
 }
 
 void Widget::SetTreeOpacityMultiplier(float OpacityMul) {

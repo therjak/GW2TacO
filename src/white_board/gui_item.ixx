@@ -93,15 +93,15 @@ enum ScrollDragMode {
 class ScrollbarParams {
  public:
   ScrollbarParams()
-      : drag_start_position_(0),
-        drag_mode_(WB_SCROLLDRAG_NONE),
-        visible_(false),
+      : enabled_(false),
         dynamic_(false),
-        enabled_(false),
+        visible_(false),
         min_scroll_(0),
         max_scroll_(0),
         scroll_pos_(0),
-        view_size_(0) {}
+        view_size_(0),
+        drag_mode_(WB_SCROLLDRAG_NONE),
+        drag_start_position_(0) {}
 
   bool enabled_;  // determines whether the scrollbar will be displayed at all
   bool dynamic_;  // if true the scrollbar disappears when not needed
@@ -116,6 +116,11 @@ class ScrollbarParams {
   // dragging data
   ScrollDragMode drag_mode_;
   int32_t drag_start_position_;
+};
+
+struct ScrollState {
+  ScrollbarParams horizontal;
+  ScrollbarParams vertical;
 };
 
 class DisplayState {
@@ -256,8 +261,12 @@ class Widget : public CSS {
                                        int32_t* ViewSize);
   virtual void SetHScrollbarPos(int32_t ScrollPos, bool Clamp = false);
   virtual void SetVScrollbarPos(int32_t ScrollPos, bool Clamp = false);
-  virtual int32_t GetHScrollbarPos() { return HScrollbar.scroll_pos_; };
-  virtual int32_t GetVScrollbarPos() { return VScrollbar.scroll_pos_; };
+  virtual int32_t GetHScrollbarPos() {
+    return scroll_state_ ? scroll_state_->horizontal.scroll_pos_ : 0;
+  }
+  virtual int32_t GetVScrollbarPos() {
+    return scroll_state_ ? scroll_state_->vertical.scroll_pos_ : 0;
+  }
   virtual void SetTopmost();
   virtual void SetBottommost();
 
@@ -427,6 +436,8 @@ class Widget : public CSS {
 
   Application* app_ = nullptr;
 
+  [[nodiscard]] bool HasScrollState() const { return scroll_state_ != nullptr; }
+
   virtual void ScrollbardisplayHelperFunct(const ScrollbarParams& s,
                                            int32_t* a1, int32_t* a2,
                                            int32_t* thumbsize,
@@ -449,6 +460,8 @@ class Widget : public CSS {
 
   [[nodiscard]] virtual bool Focusable() const;
 
+  ScrollState& EnsureScrollState();
+  bool HandleScrollbarMessage(const Message& message);
   virtual void AdjustClientAreaToFitScrollbars();
   virtual void ScrollbarHelperFunct(ScrollbarParams& s, int32_t* r,
                                     bool ScrollbarNeeded);
@@ -506,7 +519,7 @@ class Widget : public CSS {
   int32_t scrollbar_size_ = 16;
   int32_t scrollbar_button_size_ = 16;
   int32_t scrollbar_thumb_minimal_size_ = 4;
-  ScrollbarParams HScrollbar, VScrollbar;
+  std::unique_ptr<ScrollState> scroll_state_;
 
   void* data_ = nullptr;
 };

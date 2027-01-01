@@ -58,6 +58,7 @@ class TestGuiItem : public Widget {
   using Widget::GetFocusItem;
   using Widget::GetMouseCaptureItem;
   using Widget::GetMouseItem;
+  using Widget::HasScrollState;
   using Widget::GetMousePos;
   using Widget::GetRoot;
   using Widget::ReleaseCapture;
@@ -1092,6 +1093,30 @@ TEST(GuiItemTest, ScrollbarSizeAndBorderUpdatesKeepClientRectConsistent) {
 
   widget->ApplyStyle("border", "2px", {});
   EXPECT_EQ(widget->GetClientRect(), Rect(0, 0, 196, 196));
+}
+
+TEST(GuiItemTest, ScrollbarStyleMetricsDoNotEagerlyAllocateScrollState) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 300));
+
+  auto widget_owner = std::make_unique<TestGuiItem>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  EXPECT_FALSE(widget->HasScrollState());
+
+  // Non-default scrollbar CSS metrics (e.g. from UI.css '*') must not allocate
+  // ScrollState until scrollbars are actually used.
+  EXPECT_TRUE(widget->ApplyStyle("scrollbar-size", "11px", {}));
+  EXPECT_TRUE(widget->ApplyStyle("scrollbar-button-size", "11px", {}));
+  EXPECT_TRUE(widget->ApplyStyle("scrollbar-thumb-minimum-size", "16px", {}));
+  EXPECT_FALSE(widget->HasScrollState());
+
+  // Once a scrollbar is enabled, the previously styled metrics take effect.
+  widget->EnableVScrollbar(true, false);
+  EXPECT_TRUE(widget->HasScrollState());
+  EXPECT_EQ(widget->GetClientRect(), Rect(0, 0, 189, 200));
 }
 
 TEST(GuiItemTest, CollectInputRectsRespectsCapturesInputRegion) {
