@@ -25,6 +25,23 @@ class TestTextBoxApplication : public Application {
   void InitHeadlessAtlas(int32_t width = 64, int32_t height = 64) {
     SetAtlas(std::make_unique<Atlas>(width, height));
   }
+
+  void SetMockClipboard(std::string text) {
+    use_mock_clipboard_ = true;
+    mock_clipboard_ = std::move(text);
+  }
+
+  bool GetClipboardText(std::string& out) override {
+    if (use_mock_clipboard_) {
+      out = mock_clipboard_;
+      return true;
+    }
+    return Application::GetClipboardText(out);
+  }
+
+ private:
+  bool use_mock_clipboard_ = false;
+  std::string mock_clipboard_;
 };
 
 class TestTextBox : public TextBox {
@@ -494,6 +511,66 @@ TEST(TextBoxTest, InsertTextAndRemoveTextClampOutOfRangeBoundsSafely) {
 
   box->CallRemoveText(5, 100, 5);
   EXPECT_EQ(box->GetText(), "hello");
+}
+
+TEST(TextBoxTest, EmptyInsertAndPasteDoNotPolluteUndoHistory) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "abc",
+                                                WB_TEXTBOX_SINGLELINE);
+  box->SetFocus();
+  box->CallInsertText(3, "d", 1, 4);
+  EXPECT_EQ(box->GetText(), "abcd");
+
+  // Empty InsertText and empty/newline-only Paste must not push no-op history
+  // entries.
+  box->CallInsertText(4, "", 0, 4);
+  app.SetMockClipboard("\r\n");
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(),
+              Message::keyboard{'V', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "abcd");
+
+  // A single Undo must immediately revert "d" (not a no-op entry).
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(),
+              Message::keyboard{'Z', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "abc");
+
+  // Pasting empty text over a selection removes the selection without merging
+  // into the earlier edit.
+  box->CallInsertText(3, "d", 1, 4);
+  box->SetSelection(2, 4);
+  app.SetMockClipboard("");
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(),
+              Message::keyboard{'V', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "ab");
+
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(),
+              Message::keyboard{'Z', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "abcd");
+}
+
+TEST(TextBoxTest, SetTextAndUndoRespectNoSelectionFlag) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(
+      app.GetRoot(), "old", WB_TEXTBOX_SINGLELINE | WB_TEXTBOX_NOSELECTION);
+  box->SetFocus();
+
+  box->SetText("new", /*EnableUndo=*/true);
+  EXPECT_EQ(box->GetText(), "new");
+  EXPECT_EQ(box->GetSelectionStart(), box->GetSelectionEnd());
+
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(),
+              Message::keyboard{'Z', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "old");
+  EXPECT_EQ(box->GetSelectionStart(), box->GetSelectionEnd());
 }
 
 }  // namespace

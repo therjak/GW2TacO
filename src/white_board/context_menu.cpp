@@ -542,7 +542,7 @@ bool ContextMenu::ApplyStyle(std::string_view prop, std::string_view value,
 
 ContextItem* ContextMenu::GetItem(int32_t ID) {
   for (const auto& item : items_) {
-    if (item->return_id_ == ID) return item.get();
+    if (!item->separator_ && item->return_id_ == ID) return item.get();
   }
   return nullptr;
 }

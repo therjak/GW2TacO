@@ -118,9 +118,13 @@ TEST(ContextMenuTest, AddItemGetItemAndSubmenuLookupWork) {
 
   ASSERT_NE(first, nullptr);
   ASSERT_NE(second, nullptr);
+  EXPECT_EQ(menu->GetItem(0), nullptr);
   EXPECT_EQ(menu->GetItem(10), first);
   EXPECT_EQ(menu->GetItem(20), second);
   EXPECT_EQ(menu->GetItem(999), nullptr);
+
+  ContextItem* zero_id = menu->AddItem("Zero", 0);
+  EXPECT_EQ(menu->GetItem(0), zero_id);
 
   // Sub-items are reachable via the spawned submenu's GetItem().
   first->AddItem("Nested", 30);
