@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "src/base/color.h"
+
 import math;
 import whiteboard;
 
@@ -407,6 +409,37 @@ TEST(FontTest, LoadBMFontTextSkipsBlankLinesAndOutOfRangeIds) {
   // If blank lines stopped parsing, 'B' and kerning would be missing.
   // If non-BMP IDs were truncated, 'A' would have advance 99 or kerning +50.
   EXPECT_EQ(font.GetWidth("AB", true, TextTransform::WBTT_NONE, true), 20);
+}
+
+TEST(FontTest, ZeroSizeSpaceGlyphPreservesAdvanceInsteadOfMissingCharFallback) {
+  constexpr int32_t kRes = 32;
+  std::vector<uint8_t> image(kRes * kRes * 4, 255);
+
+  // Standard BMFont space glyph has width=0 height=0 xadvance=5, while fallback
+  // 'o' (id=111) has xadvance=11.
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=32 x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=5\n"
+      "char id=65 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=111 x=8 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=11\n";
+
+  FontDescription desc;
+  ASSERT_TRUE(desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                                  static_cast<int32_t>(fnt.size()),
+                                  image.data(), kRes, kRes));
+
+  Atlas atlas(64, 64);
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc));
+
+  // 'A' (10) + ' ' (5) + 'A' (10) = 25 (would be 31 if space fell back to 'o').
+  EXPECT_EQ(font.GetWidth(" ", true), 5);
+  EXPECT_EQ(font.GetWidth("A A", true), 25);
+
+  // WriteChar for a zero-size glyph advances without crashing or drawing.
+  DrawAPI api;
+  EXPECT_EQ(font.WriteChar(&api, ' ', 0, 0, Color(0xffffffff)), 5);
 }
 
 }  // namespace
