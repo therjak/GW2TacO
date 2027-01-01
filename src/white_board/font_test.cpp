@@ -370,5 +370,44 @@ TEST(FontTest, GetWidthFirstCharHackOnlyAppliesToFirstCharPerLine) {
       24);
 }
 
+TEST(FontTest, LoadBMFontTextSkipsBlankLinesAndOutOfRangeIds) {
+  constexpr int32_t kRes = 32;
+  std::vector<uint8_t> image(kRes * kRes * 4, 255);
+
+  // Includes blank lines between sections, a non-BMP char id (0x10041, which
+  // would alias 'A' = 65 if truncated before range-checking), a negative char
+  // id, and an out-of-range kerning pair (0x10041, 66) that would alias
+  // ('A', 'B') if truncated.
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "\n"
+      "common lineHeight=16 base=12\n"
+      "\r\n"
+      "char id=65 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=65601 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 "
+      "xadvance=99\n"
+      "char id=-1 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=77\n"
+      "\n"
+      "char id=66 x=8 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=12\n"
+      "\n"
+      "kerning first=65 second=66 amount=-2\n"
+      "kerning first=65601 second=66 amount=50\n"
+      "kerning first=-5 second=66 amount=50\n";
+
+  FontDescription desc;
+  ASSERT_TRUE(desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                                  static_cast<int32_t>(fnt.size()),
+                                  image.data(), kRes, kRes));
+
+  Atlas atlas(64, 64);
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc));
+
+  // 'A' (advance 10) + kerning (-2) + 'B' (advance 12) = 20.
+  // If blank lines stopped parsing, 'B' and kerning would be missing.
+  // If non-BMP IDs were truncated, 'A' would have advance 99 or kerning +50.
+  EXPECT_EQ(font.GetWidth("AB", true, TextTransform::WBTT_NONE, true), 20);
+}
+
 }  // namespace
 }  // namespace gui
