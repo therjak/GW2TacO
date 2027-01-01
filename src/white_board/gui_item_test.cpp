@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "src/base/color.h"
+
 import math;
 import whiteboard;
 
@@ -352,6 +354,31 @@ TEST(GuiItemTest, StyleManagerStripsUnclosedAndSlashStarSlashCommentsSafely) {
   panel->ReapplyStyles();
 
   EXPECT_EQ(panel->GetBorderSizes(), Rect(2, 2, 2, 2));
+}
+
+TEST(GuiItemTest, StyleManagerHandlesEmptyTrailingCommaAndColonOnlySelectors) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadCSS(R"(
+    { border: 9px; }
+    : { border: 8px; }
+    ::: { border: 7px; }
+    basepanel, , { border: 3px; }
+    :hover { border-color: #112233; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(3, 3, 3, 3));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_HOVER,
+                                                   WB_ITEM_BORDERCOLOR),
+            Color(0xff112233));
 }
 
 }  // namespace
