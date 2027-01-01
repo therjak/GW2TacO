@@ -292,18 +292,6 @@ class Widget : public CSS {
 
   virtual void SetChildInFocus(Widget* i);
 
-  virtual bool InterpretPositionString(CssPropertyBatch& pos,
-                                       std::string_view prop,
-                                       std::string_view value,
-                                       const std::vector<std::string>& pseudo);
-  virtual bool InterpretDisplayString(CssPropertyBatch& desc,
-                                      std::string_view prop,
-                                      std::string_view value,
-                                      const std::vector<std::string>& pseudo);
-  virtual bool InterpretFontString(CssPropertyBatch& desc,
-                                   std::string_view prop,
-                                   std::string_view value,
-                                   const std::vector<std::string>& pseudo);
   // for fading out whole subtrees
   virtual void SetTreeOpacityMultiplier(float OpacityMul);
   virtual float GetTreeOpacityMultiplier();
@@ -372,20 +360,6 @@ class Widget : public CSS {
   virtual void DrawBorder(DrawAPI* API, const math::Rect& rect,
                           CssPropertyBatch& cssProps);
 
-  virtual std::vector<std::string> ExplodeValueWithoutSplittingParameters(
-      std::string_view String);
-  virtual bool ParseRGBA(std::string_view description, Color* output);
-
-  static void PositionApplicator(PositionDescriptor& pos, PositionType Type,
-                                 std::string_view Value);
-  static void VisualStyleApplicator(DisplayProperties& desc,
-                                    ItemVisualComponent TargetComponent,
-                                    int32_t Value,
-                                    const std::vector<std::string>& pseudo);
-  static void FontStyleApplicator(CssPropertyBatch& desc,
-                                  const std::vector<std::string>& pseudo,
-                                  std::string_view name);
-
   // auto resize stuff
   virtual math::Size GetContentSize();
   virtual void ContentChanged();
@@ -424,11 +398,6 @@ class Widget : public CSS {
   ScrollController& EnsureScrollState();
   void AdjustClientAreaToFitScrollbars();
   virtual bool AllowMouseHighlightWhileCaptureItem() const { return false; }
-
-  bool ScanPXValue(std::string_view Value, int32_t* Result,
-                   std::string_view PropName);
-  bool ScanSkinValue(std::string_view Value, SkinElementId* Result,
-                     std::string_view PropName);
 
   Widget* ChildSearcherFunct(std::string_view value,
                              std::string_view type = "");

@@ -16,5 +16,6 @@ export import :root;
 export import :scrollbar;
 export import :skin;
 export import :style_manager;
+export import :style_parser;
 export import :text_box;
 export import :window;
