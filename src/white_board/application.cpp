@@ -577,28 +577,25 @@ void Application::UpdateMouseItem() {
   mouse_item_ = GetItemUnderMouse(mouse_pos_, WBM_MOUSEMOVE);
   if (mouse_item_ != MouseItemOld) {
     // call onmouseleave for the old items
-    if (mouse_item_) {
-      Widget* olditem = MouseItemOld;
-      while (olditem) {
-        // find the old item in the tree of the new. if not found the mouse left
-        // the item
-        if (!mouse_item_->FindItemInParentTree(olditem))
-          olditem->OnMouseLeave();
-        olditem = olditem->GetParent();
+    Widget* olditem = MouseItemOld;
+    while (olditem) {
+      // find the old item in the tree of the new. if not found the mouse left
+      // the item
+      if (!mouse_item_ || !mouse_item_->FindItemInParentTree(olditem)) {
+        olditem->OnMouseLeave();
       }
+      olditem = olditem->GetParent();
     }
 
     // call onmouseenter for the new items
-    if (MouseItemOld) {
-      Widget* newitem = mouse_item_;
-      while (newitem) {
-        // find the new item in the tree of the old. if not found the mouse
-        // entered the item
-        if (!MouseItemOld->FindItemInParentTree(newitem)) {
-          newitem->OnMouseEnter();
-        }
-        newitem = newitem->GetParent();
+    Widget* newitem = mouse_item_;
+    while (newitem) {
+      // find the new item in the tree of the old. if not found the mouse
+      // entered the item
+      if (!MouseItemOld || !MouseItemOld->FindItemInParentTree(newitem)) {
+        newitem->OnMouseEnter();
       }
+      newitem = newitem->GetParent();
     }
   }
 }
