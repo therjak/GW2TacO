@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -265,6 +266,23 @@ TEST(AtlasTest, OptimizeFailureStillPacksWhitePixelAndUpdatesPosition) {
   EXPECT_TRUE(h1_packed || h2_packed);
   if (h1_packed) EXPECT_FALSE(uv1.Intersects(Rect(0, 0, 2, 2)));
   if (h2_packed) EXPECT_FALSE(uv2.Intersects(Rect(0, 0, 2, 2)));
+}
+
+TEST(AtlasTest, AddImageRejectsExtremeBoundsWithoutSignedOverflow) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(16 * 16 * 4, 0xFF);
+  constexpr int32_t kMin = std::numeric_limits<int32_t>::min();
+  constexpr int32_t kMax = std::numeric_limits<int32_t>::max();
+
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 16, 16, Rect(kMin, 0, 10, 10)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 16, 16, Rect(0, kMin, 10, 10)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 16, 16, Rect(0, 0, kMax, 10)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 16, 16, Rect(10, 0, 5, 10)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 16, 16, Rect(0, 10, 10, 5)), 0);
+
+  AtlasImage bad_img(pixels.data(), 16, 16, Rect(kMin, 0, 10, 10));
+  EXPECT_EQ(bad_img.GetSize(), math::Size(0, 0));
+  EXPECT_EQ(bad_img.GetImage(), nullptr);
 }
 
 }  // namespace

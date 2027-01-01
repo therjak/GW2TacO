@@ -97,8 +97,14 @@ class Atlas {
 
   void ClearImageUsageflags();
 
-  [[nodiscard]] int32_t GetXRes() const { return x_res_; }
-  [[nodiscard]] int32_t GetYRes() const { return y_res_; }
+  [[nodiscard]] int32_t GetXRes() const {
+    std::lock_guard<std::mutex> lockGuard(mtx_);
+    return x_res_;
+  }
+  [[nodiscard]] int32_t GetYRes() const {
+    std::lock_guard<std::mutex> lockGuard(mtx_);
+    return y_res_;
+  }
 
   bool Resize(renderer::Device* Device, int32_t XSize, int32_t YSize);
 

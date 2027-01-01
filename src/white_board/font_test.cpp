@@ -508,5 +508,28 @@ TEST(FontTest, ReinitializeClearsStaleStateAndDuplicateOrFailedGlyphsCleanUp) {
   EXPECT_EQ(font.GetWidth("A", true), 0);
 }
 
+TEST(FontTest, LoadBMFontTextRejectsOverflowingOrNegativeGlyphRects) {
+  constexpr int32_t kRes = 32;
+  std::vector<uint8_t> image(kRes * kRes * 4, 255);
+
+  std::string overflow_fnt =
+      "info face=\"Overflow\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=2147483640 y=0 width=100 height=12 xoffset=0 yoffset=0 "
+      "xadvance=10\n";
+  FontDescription desc;
+  EXPECT_FALSE(desc.LoadBMFontText(
+      reinterpret_cast<uint8_t*>(overflow_fnt.data()),
+      static_cast<int32_t>(overflow_fnt.size()), image.data(), kRes, kRes));
+
+  std::string negative_fnt =
+      "info face=\"Negative\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=0 y=0 width=-5 height=12 xoffset=0 yoffset=0 xadvance=10\n";
+  EXPECT_FALSE(desc.LoadBMFontText(
+      reinterpret_cast<uint8_t*>(negative_fnt.data()),
+      static_cast<int32_t>(negative_fnt.size()), image.data(), kRes, kRes));
+}
+
 }  // namespace
 }  // namespace gui

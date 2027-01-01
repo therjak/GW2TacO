@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "src/base/color.h"
@@ -385,6 +386,30 @@ TEST(DrawAPITest, DrawAtlasElementRotatedDoesNotCullSpriteRotatingIntoCrop) {
     EXPECT_GE(v.pos.y, -1e-4f);
     EXPECT_LE(v.pos.y, 100.0f + 1e-4f);
   }
+}
+
+TEST(DrawAPITest, ZoomToMouseCenterHandlesZeroAndNonFiniteZoomSafely) {
+  Point offset(10, 20);
+  int32_t izoom = 0;
+  ZoomToMouseCenter(offset, izoom, 100, Point(50, 50));
+  EXPECT_EQ(offset, Point(10, 20));
+  EXPECT_EQ(izoom, 100);
+
+  // Normal int32_t zoom still shifts offset around zoom center.
+  ZoomToMouseCenter(offset, izoom, 200, Point(50, 50));
+  EXPECT_EQ(offset, Point(-40, -30));
+  EXPECT_EQ(izoom, 200);
+
+  Point foffset(15, 25);
+  float fzoom = 0.0f;
+  ZoomToMouseCenter(foffset, fzoom, 2.0f, Point(100, 100));
+  EXPECT_EQ(foffset, Point(15, 25));
+  EXPECT_FLOAT_EQ(fzoom, 2.0f);
+
+  // Non-finite inputs must not cause UB or corrupt offset.
+  ZoomToMouseCenter(foffset, fzoom, std::numeric_limits<float>::infinity(),
+                    Point(100, 100));
+  EXPECT_EQ(foffset, Point(15, 25));
 }
 
 }  // namespace

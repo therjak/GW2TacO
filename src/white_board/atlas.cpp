@@ -90,25 +90,33 @@ bool ComputeRgbaBufferSize(int32_t width, int32_t height, size_t* out_size) {
 AtlasImage::AtlasImage(const uint8_t* SourceImage, int32_t SrcXRes,
                        int32_t SrcYRes, const Rect& Source)
     : image_(nullptr),
-      x_res_(Source.Width()),
-      y_res_(Source.Height()),
+      x_res_(0),
+      y_res_(0),
       handle_(atlas_handle.fetch_add(1, std::memory_order_relaxed)),
       required_(false) {
-  size_t byte_size = 0;
-  if (!SourceImage || SrcXRes <= 0 || SrcYRes <= 0 ||
-      !ComputeRgbaBufferSize(x_res_, y_res_, &byte_size)) {
-    x_res_ = 0;
-    y_res_ = 0;
+  if (!SourceImage || SrcXRes <= 0 || SrcYRes <= 0) {
     return;
   }
 
   if (Source.x1 < 0 || Source.y1 < 0 || Source.x2 > SrcXRes ||
       Source.y2 > SrcYRes) {
     Log_Err("[gui] Atlas source image out of bounds, failed to add image");
-    x_res_ = 0;
-    y_res_ = 0;
     return;
   }
+
+  if (Source.x2 <= Source.x1 || Source.y2 <= Source.y1) {
+    return;
+  }
+
+  const int32_t width = Source.x2 - Source.x1;
+  const int32_t height = Source.y2 - Source.y1;
+  size_t byte_size = 0;
+  if (!ComputeRgbaBufferSize(width, height, &byte_size)) {
+    return;
+  }
+
+  x_res_ = width;
+  y_res_ = height;
 
   image_ = std::make_unique<uint8_t[]>(byte_size);
   memset(image_.get(), 0, byte_size);
@@ -225,18 +233,22 @@ bool Atlas::PackImage(AtlasImage* img) {
 }
 
 bool Atlas::InitializeTexture(renderer::Device* Device) {
-  if (!Device || !image_) return false;
+  if (!Device) return false;
   std::lock_guard<std::mutex> lockGuard(mtx_);
+  if (!image_) return false;
   atlas_ = Device->CreateTexture2D(x_res_, y_res_, image_.get());
   return atlas_.operator bool();
 }
 
 AtlasHandle Atlas::AddImage(uint8_t* i, int32_t xs, int32_t ys, const Rect& a) {
-  if (!i || xs <= 0 || ys <= 0 || a.Width() <= 0 || a.Height() <= 0) {
+  if (!i || xs <= 0 || ys <= 0) {
     return 0;
   }
   if (a.x1 < 0 || a.y1 < 0 || a.x2 > xs || a.y2 > ys) {
     Log_Err("[gui] Atlas source image out of bounds, failed to add image");
+    return 0;
+  }
+  if (a.x2 <= a.x1 || a.y2 <= a.y1) {
     return 0;
   }
 

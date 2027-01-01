@@ -332,7 +332,17 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
       if (!ReadInt(s, "width", &width)) return false;
       if (!ReadInt(s, "height", &height)) return false;
 
-      r.uv = Rect(x, y, x + width, y + height);
+      if (width < 0 || height < 0) return false;
+      const int64_t x2 = static_cast<int64_t>(x) + static_cast<int64_t>(width);
+      const int64_t y2 = static_cast<int64_t>(y) + static_cast<int64_t>(height);
+      if (x2 < std::numeric_limits<int32_t>::min() ||
+          x2 > std::numeric_limits<int32_t>::max() ||
+          y2 < std::numeric_limits<int32_t>::min() ||
+          y2 > std::numeric_limits<int32_t>::max()) {
+        return false;
+      }
+
+      r.uv = Rect(x, y, static_cast<int32_t>(x2), static_cast<int32_t>(y2));
 
       if (id >= 0 && id <= 0xffff &&
           (!enabledGlyphs || enabledGlyphs->empty() ||
