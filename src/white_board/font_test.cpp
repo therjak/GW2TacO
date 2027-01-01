@@ -442,5 +442,71 @@ TEST(FontTest, ZeroSizeSpaceGlyphPreservesAdvanceInsteadOfMissingCharFallback) {
   EXPECT_EQ(font.WriteChar(&api, ' ', 0, 0, Color(0xffffffff)), 5);
 }
 
+TEST(FontTest, ReinitializeClearsStaleStateAndDuplicateOrFailedGlyphsCleanUp) {
+  constexpr int32_t kRes = 32;
+  std::vector<uint8_t> image(kRes * kRes * 4, 255);
+
+  // First font: has 'A', 'B', 'x' (id=120), and kerning AB=-4.
+  std::string fnt1 =
+      "info face=\"First\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=66 x=8 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=12\n"
+      "char id=120 x=16 y=0 width=8 height=10 xoffset=0 yoffset=2 xadvance=9\n"
+      "kerning first=65 second=66 amount=-4\n";
+
+  FontDescription desc1;
+  ASSERT_TRUE(desc1.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt1.data()),
+                                   static_cast<int32_t>(fnt1.size()),
+                                   image.data(), kRes, kRes));
+
+  Atlas atlas(64, 64);
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc1));
+  EXPECT_EQ(font.GetWidth("AB", true), 18);  // 10 - 4 + 12
+  const math::Point centered1 = font.GetTextPosition(
+      "A", math::Rect(0, 0, 100, 100), TextAlignmentX::WBTA_LEFT,
+      TextAlignmentY::WBTA_CENTERY, TextTransform::WBTT_NONE);
+  EXPECT_LT(centered1.y, 50);
+
+  // Second font: duplicate 'A' glyph ID (must replace prior handle cleanly),
+  // no 'x' glyph, and no kerning.
+  std::string fnt2 =
+      "info face=\"Second\" size=16\n"
+      "common lineHeight=20 base=14\n"
+      "char id=65 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=65 x=8 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=15\n"
+      "char id=66 x=16 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=12\n";
+
+  FontDescription desc2;
+  ASSERT_TRUE(desc2.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt2.data()),
+                                   static_cast<int32_t>(fnt2.size()),
+                                   image.data(), kRes, kRes));
+
+  ASSERT_TRUE(font.Initialize(&desc2));
+  // Stale kerning (-4) and 'x'-height metrics must be cleared; duplicate 'A'
+  // uses advance 15.
+  EXPECT_EQ(font.GetWidth("AB", true), 27);
+  const math::Point centered2 = font.GetTextPosition(
+      "A", math::Rect(0, 0, 100, 100), TextAlignmentX::WBTA_LEFT,
+      TextAlignmentY::WBTA_CENTERY, TextTransform::WBTT_NONE);
+  EXPECT_EQ(centered2.y, 50);
+
+  // Mid-loop OOB UV failure must roll back partially populated alphabet_.
+  std::string bad_fnt =
+      "info face=\"Bad\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=0 y=0 width=8 height=12 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=66 x=28 y=0 width=10 height=12 xoffset=0 yoffset=0 xadvance=12\n";
+
+  FontDescription bad_desc;
+  ASSERT_TRUE(bad_desc.LoadBMFontText(
+      reinterpret_cast<uint8_t*>(bad_fnt.data()),
+      static_cast<int32_t>(bad_fnt.size()), image.data(), kRes, kRes));
+
+  EXPECT_FALSE(font.Initialize(&bad_desc));
+  EXPECT_EQ(font.GetWidth("A", true), 0);
+}
+
 }  // namespace
 }  // namespace gui
