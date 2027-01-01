@@ -565,6 +565,11 @@ void Widget::OnDraw(DrawAPI* API) {
 
 void Widget::OnPostDraw(DrawAPI* API) {}
 
+void Widget::OnCaptureLost() {
+  HScrollbar.drag_mode_ = WB_SCROLLDRAG_NONE;
+  VScrollbar.drag_mode_ = WB_SCROLLDRAG_NONE;
+}
+
 int32_t Widget::GetScrollbarStep() { return 1; }
 
 void Widget::OnMove(const Point& p) {}

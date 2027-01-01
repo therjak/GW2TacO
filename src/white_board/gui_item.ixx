@@ -359,6 +359,7 @@ class Widget : public CSS {
 
   virtual void OnDraw(DrawAPI* API);
   virtual void OnPostDraw(DrawAPI* API);
+  virtual void OnCaptureLost();
   virtual int32_t GetScrollbarStep();
 
   Widget* GetRoot();

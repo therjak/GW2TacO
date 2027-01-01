@@ -122,5 +122,34 @@ TEST(WindowTest, DragMoveRepositionsWindowAndCloseMarksForDeletion) {
   EXPECT_TRUE(win->MarkedForDeletion());
 }
 
+TEST(WindowTest, ExternalCaptureLossClearsDragMode) {
+  TestWindowApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Window* win = Window::Create(app.GetRoot(), Rect(100, 100, 300, 300), "Win");
+  Widget* other = Label::Create(app.GetRoot(), Rect(400, 100, 500, 150), "Hi");
+
+  // Start dragging the title bar.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 200, 108));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 200, 108));
+  app.DispatchPendingMessages();
+  ASSERT_EQ(win->GetDragMode(), WB_DRAGMODE_MOVE);
+  ASSERT_EQ(app.GetMouseCaptureItem(), win);
+
+  // External capture release clears drag_mode_.
+  app.ReleaseCapture();
+  EXPECT_EQ(win->GetDragMode(), 0u);
+
+  // Start resizing from left edge, then steal capture via another widget.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 101, 200));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 101, 200));
+  app.DispatchPendingMessages();
+  ASSERT_EQ(win->GetDragMode(), WB_DRAGMODE_LEFT);
+
+  app.SetCapture(other);
+  EXPECT_EQ(win->GetDragMode(), 0u);
+  EXPECT_EQ(app.GetMouseCaptureItem(), other);
+}
+
 }  // namespace
 }  // namespace gui

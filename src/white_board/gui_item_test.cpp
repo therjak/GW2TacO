@@ -61,6 +61,7 @@ class TestGuiItem : public Widget {
   using Widget::GetMousePos;
   using Widget::GetRoot;
   using Widget::ReleaseCapture;
+  using Widget::ScrollbarDragged;
   using Widget::SetCapture;
   bool IsMouseTransparent(const Point& client_point,
                           MessageType message_type) override {
@@ -1018,6 +1019,44 @@ TEST(GuiItemTest, ChildrenMutationDuringVirtualTraversalDoesNotInvalidate) {
     EXPECT_EQ(deleted_visits, 0);
     EXPECT_EQ(surviving_visits, 1);
   }
+}
+
+TEST(GuiItemTest, ExternalCaptureLossClearsScrollbarDragState) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+  auto widget_owner = std::make_unique<TestGuiItem>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  widget->EnableHScrollbar(true, false);
+  widget->EnableVScrollbar(true, false);
+  widget->SetHScrollbarParameters(0, 1000, 180);
+  widget->SetVScrollbarParameters(0, 1000, 180);
+
+  // Click on the horizontal scrollbar thumb (bottom strip of the 200x200 widget).
+  const Point h_thumb_pt(30, 195);
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, h_thumb_pt.x, h_thumb_pt.y));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, h_thumb_pt.x, h_thumb_pt.y));
+  app.DispatchPendingMessages();
+  ASSERT_EQ(app.GetMouseCaptureItem(), widget);
+  ASSERT_TRUE(widget->ScrollbarDragged());
+
+  // Losing capture externally must clear scrollbar drag state.
+  app.ReleaseCapture();
+  EXPECT_FALSE(widget->ScrollbarDragged());
+
+  // Now dragging the vertical scrollbar thumb must NOT also drag the
+  // horizontal scrollbar.
+  const int32_t h_pos_before = widget->GetHScrollbarPos();
+  const Point v_thumb_pt(195, 30);
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, v_thumb_pt.x, v_thumb_pt.y));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, v_thumb_pt.x, v_thumb_pt.y));
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, v_thumb_pt.x + 50, v_thumb_pt.y + 40));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(widget->GetHScrollbarPos(), h_pos_before);
+  EXPECT_GT(widget->GetVScrollbarPos(), 0);
 }
 
 }  // namespace
