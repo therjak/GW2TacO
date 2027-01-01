@@ -422,5 +422,47 @@ TEST(TextBoxTest, FactoryParsesBooleanFlagsWithoutBitmaskCorruption) {
   EXPECT_EQ(tb_nosel->GetSelectedText(), "");
 }
 
+TEST(TextBoxTest,
+     CharMessageCombinesUtf16SurrogatePairsAndResetsOnFocusLoss) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "");
+  box->SetFocus();
+
+  // Unpaired low surrogate is ignored.
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xDE00, 0})));
+  EXPECT_EQ(box->GetText(), "");
+
+  // Valid UTF-16 surrogate pair for U+1F600 (0xD83D, 0xDE00) inserts 4-byte
+  // UTF-8 sequence.
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xD83D, 0})));
+  EXPECT_EQ(box->GetText(), "");
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xDE00, 0})));
+  EXPECT_EQ(box->GetText(), "\xF0\x9F\x98\x80");
+
+  // Pending high surrogate followed by normal character drops the orphaned high
+  // surrogate and inserts the normal character.
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xD83D, 0})));
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{'!', 0})));
+  EXPECT_EQ(box->GetText(), "\xF0\x9F\x98\x80!");
+
+  // Focus loss clears any pending high surrogate so a later low surrogate is
+  // not combined with it.
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xD83D, 0})));
+  EXPECT_TRUE(
+      box->DispatchMessage(Message(&app, WBM_FOCUSLOST, box->GetGuid())));
+  box->SetFocus();
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{0xDE00, 0})));
+  EXPECT_EQ(box->GetText(), "\xF0\x9F\x98\x80!");
+}
+
 }  // namespace
 }  // namespace gui

@@ -139,6 +139,7 @@ class TextBox : public GuiType<"textbox", Widget> {
   int32_t desired_cursor_pos_x_in_pixels_ = 0;  // used when moving up and down
 
   int32_t selection_start_ = 0, selection_end_ = 0, selection_origin_ = 0;
+  uint16_t pending_high_surrogate_ = 0;
 
   CssPropertyBatch selection_;
 };
