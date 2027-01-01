@@ -19,6 +19,8 @@ class TestGuiItemApplication : public Application {
   void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
     SetRoot(Root::Create(bounds));
   }
+
+  void DispatchPendingMessages() { ProcessPendingMessages(); }
 };
 
 class TestGuiItem : public Widget {
@@ -257,6 +259,74 @@ TEST(GuiItemTest, StyleManagerAppliesRulesInDeclarationOrder) {
   EXPECT_EQ(panel->GetDisplayDescriptor().GetValue(WB_STATE_ACTIVE,
                                                    WB_ITEM_BACKGROUNDCOLOR),
             0);
+}
+
+class FocusEventWidget : public Widget {
+ public:
+  FocusEventWidget(std::string_view name, std::vector<std::string>* log)
+      : name_(name), log_(log) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.GetTarget() == GetGuid()) {
+      if (message.Get() == WBM_FOCUSLOST) {
+        log_->push_back(name_ + ":lost");
+        return true;
+      }
+      if (message.Get() == WBM_FOCUSGAINED) {
+        log_->push_back(name_ + ":gained");
+        return true;
+      }
+    }
+    return Widget::MessageProc(message);
+  }
+
+ private:
+  std::string name_;
+  std::vector<std::string>* log_;
+};
+
+TEST(GuiItemTest, SetFocusClearsChildFocusOrdersEventsAndClearFocusWorks) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  std::vector<std::string> events;
+  auto parent_owner = std::make_unique<FocusEventWidget>("parent", &events);
+  parent_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  FocusEventWidget* parent = parent_owner.get();
+  app.GetRoot()->AddChild(std::move(parent_owner));
+
+  auto child_owner = std::make_unique<FocusEventWidget>("child", &events);
+  child_owner->Initialize(parent, Rect(0, 0, 100, 100));
+  FocusEventWidget* child = child_owner.get();
+  parent->AddChild(std::move(child_owner));
+
+  // Focus child first.
+  child->SetFocus();
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetFocusItem(), child);
+  EXPECT_TRUE(child->InFocus());
+  EXPECT_TRUE(parent->InFocus());
+
+  // Focusing parent must clear parent->child_in_focus_ and send FOCUSLOST
+  // before FOCUSGAINED.
+  events.clear();
+  parent->SetFocus();
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetFocusItem(), parent);
+  EXPECT_FALSE(child->InFocus());
+  EXPECT_TRUE(parent->InFocus());
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[0], "child:lost");
+  EXPECT_EQ(events[1], "parent:gained");
+
+  // ClearFocus on parent must remove focus from parent and emit FOCUSLOST.
+  events.clear();
+  parent->ClearFocus();
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetFocusItem(), app.GetRoot());
+  EXPECT_FALSE(parent->InFocus());
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0], "parent:lost");
 }
 
 }  // namespace

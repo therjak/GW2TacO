@@ -890,11 +890,8 @@ bool Widget::InLocalFocus() const {
 
 void Widget::SetFocus() {
   const Widget* fi = GetFocusItem();
-  if (fi != this) {
-    app_->Send(Message(app_, WBM_FOCUSGAINED, GetGuid()));
-    if (fi) app_->Send(Message(app_, WBM_FOCUSLOST, fi->GetGuid()));
-  }
 
+  child_in_focus_ = nullptr;
   Widget* p = parent_;
   Widget* i = this;
   while (p) {
@@ -902,11 +899,28 @@ void Widget::SetFocus() {
     i = p;
     p = i->parent_;
   }
+
+  if (app_ && fi != this) {
+    if (fi) app_->Send(Message(app_, WBM_FOCUSLOST, fi->GetGuid()));
+    app_->Send(Message(app_, WBM_FOCUSGAINED, GetGuid()));
+  }
 }
 
 void Widget::ClearFocus() {
-  // if (Parent) Parent->child_in_focus_ = NULL;
-  app_->Send(Message(app_, WBM_FOCUSLOST, GetGuid()));
+  const Widget* prev_focus = GetFocusItem();
+  const bool was_in_focus = InFocus();
+
+  child_in_focus_ = nullptr;
+  if (parent_ && parent_->child_in_focus_ == this) {
+    parent_->child_in_focus_ = nullptr;
+  }
+
+  if (app_ && was_in_focus) {
+    if (prev_focus && prev_focus != this) {
+      app_->Send(Message(app_, WBM_FOCUSLOST, prev_focus->GetGuid()));
+    }
+    app_->Send(Message(app_, WBM_FOCUSLOST, GetGuid()));
+  }
 }
 
 bool Widget::MouseOver() const {
