@@ -619,6 +619,38 @@ TEST(ApplicationMessageTest,
   EXPECT_EQ(b3->GetPosition(), Rect(-5, 68, 15, 88));
 }
 
+TEST(ApplicationMessageTest,
+     GenerateGUIAndTemplatePreserveSingleCharacterClasses) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadXMLLayout(R"(
+    <guidescriptor>
+      <gui id="single_char_gui">
+        <button id="b1" class="a  b primary" />
+      </gui>
+      <guitemplate id="single_char_tpl" class=" x  y ">
+        <button id="b2" class="z" />
+      </guitemplate>
+    </guidescriptor>
+  )"));
+
+  ASSERT_TRUE(app.GenerateGUI(app.GetRoot(), "single_char_gui"));
+  Widget* b1 = app.GetRoot()->FindChildByID("b1");
+  ASSERT_NE(b1, nullptr);
+  EXPECT_TRUE(b1->HasClass("a"));
+  EXPECT_TRUE(b1->HasClass("b"));
+  EXPECT_TRUE(b1->HasClass("primary"));
+
+  ASSERT_TRUE(app.GenerateGUITemplate(app.GetRoot(), "single_char_gui",
+                                      "single_char_tpl"));
+  EXPECT_TRUE(app.GetRoot()->HasClass("x"));
+  EXPECT_TRUE(app.GetRoot()->HasClass("y"));
+  Widget* b2 = app.GetRoot()->FindChildByID("b2");
+  ASSERT_NE(b2, nullptr);
+  EXPECT_TRUE(b2->HasClass("z"));
+}
+
 TEST(ApplicationMessageTest, NullSafeApplicationAndRootOperationsDoNotCrash) {
   TestApplication app;
 
