@@ -402,6 +402,12 @@ void Font::AddSymbol(uint16_t Char, AtlasHandle Handle, const Size& Size,
                      const Point& Offset, int32_t Advance, Rect contentRect) {
   if (!alphabet_ || Char >= alphabet_size_) return;
 
+  Symbol& existing = alphabet_[Char];
+  if (atlas_ && existing.owns_handle && existing.handle != 0 &&
+      existing.handle != Handle) {
+    atlas_->DeleteImage(existing.handle);
+  }
+
   Symbol s;
   s.id = Char;
   s.handle = Handle;
@@ -613,6 +619,12 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
   if (!Description->image_) return false;
 
   ReleaseAtlasHandles();
+  kerning_.clear();
+  offset_x_char_ = 0;
+  height_x_char_ = 0;
+  line_height_ = 0;
+  base_ = 0;
+  alphabet_.reset();
   alphabet_size_ = 0;
   for (const auto& abc : Description->alphabet_) {
     alphabet_size_ = std::max<int32_t>(alphabet_size_, abc.id + 1);
@@ -620,11 +632,20 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
 
   alphabet_ = std::make_unique<Symbol[]>(alphabet_size_);
 
+  auto cleanup_on_failure = [&]() {
+    ReleaseAtlasHandles();
+    alphabet_.reset();
+    alphabet_size_ = 0;
+    offset_x_char_ = 0;
+    height_x_char_ = 0;
+  };
+
   for (const auto& abc : Description->alphabet_) {
     if (abc.uv.Width() > 0 && abc.uv.Height() > 0) {
       if (abc.uv.x1 < 0 || abc.uv.y1 < 0 || abc.uv.x2 > Description->x_res_ ||
           abc.uv.y2 > Description->y_res_) {
         Log_Err("[gui] Font glyph UV out of bounds while creating font!");
+        cleanup_on_failure();
         return false;
       }
 
@@ -634,6 +655,7 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
 
       if (!h) {
         Log_Err("[gui] Atlas Error while creating font!");
+        cleanup_on_failure();
         return false;
       }
 
