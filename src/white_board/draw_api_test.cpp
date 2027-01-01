@@ -412,5 +412,18 @@ TEST(DrawAPITest, ZoomToMouseCenterHandlesZeroAndNonFiniteZoomSafely) {
   EXPECT_EQ(foffset, Point(15, 25));
 }
 
+TEST(DrawAPITest, ViewportSizeAndIntersectCropRect) {
+  TestDrawAPI api;
+  EXPECT_EQ(api.GetViewportSize(), math::Size(0, 0));
+
+  api.SetViewportSize(math::Size(1920, 1080));
+  EXPECT_EQ(api.GetViewportSize(), math::Size(1920, 1080));
+
+  api.SetParentCropRect(Rect(0, 0, 200, 200));
+  api.SetCropRect(Rect(10, 20, 150, 160));
+  api.IntersectCropRect(Rect(50, 10, 180, 100));
+  EXPECT_EQ(api.GetCropRect(), Rect(50, 20, 150, 100));
+}
+
 }  // namespace
 }  // namespace gui

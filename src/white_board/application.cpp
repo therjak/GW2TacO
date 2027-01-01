@@ -205,6 +205,9 @@ Widget* Application::GetItemUnderMouse(const Point& Point, MessageType w) {
 void Application::HandleResize() {
   WindowHandlerPlatform::HandleResize();
 
+  if (draw_api_) {
+    draw_api_->SetViewportSize(math::Size(x_res_, y_res_));
+  }
   if (root_) {
     root_->SetPosition(Rect(0, 0, x_res_, y_res_));
   }
@@ -424,7 +427,9 @@ bool Application::Initialize() {
     return false;
   }
 
-  if (!draw_api_->Initialize(this, device_.get(), atlas_.get())) return false;
+  if (!draw_api_->Initialize(device_.get(), atlas_.get(),
+                             math::Size(x_res_, y_res_)))
+    return false;
 
   root_ = Root::Create(Rect(0, 0, x_res_, y_res_));
   root_->SetApplication(this);
@@ -604,6 +609,7 @@ void Application::Display(DrawAPI* API) {
   FinalizeMouseCursor();
   SelectMouseCursor(renderer::MouseCursor::kArrow);
 
+  API->SetViewportSize(math::Size(x_res_, y_res_));
   API->SetUIRenderState();
   device_->Clear(true, true, clear_color_);
   device_->BeginScene();
@@ -632,7 +638,7 @@ void Application::Display(DrawAPI* API) {
   SetKeyboardInteractivity(needs_keyboard);
 #endif
 
-  API->RenderDisplayList();
+  API->FlushDrawBuffer();
   if (screenshot_requested_) {
     screenshot_requested_ = false;
     TakeScreenshot();
