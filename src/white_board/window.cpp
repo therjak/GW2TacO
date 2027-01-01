@@ -384,6 +384,7 @@ bool Window::ApplyStyle(std::string_view prop, std::string_view value,
 
 Widget* Window::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos) {
   auto window = Window::Create(Root, Pos);
+  if (!window) return nullptr;
   if (node.HasAttribute("title")) window->SetTitle(node.GetAttribute("title"));
   return window;
 }

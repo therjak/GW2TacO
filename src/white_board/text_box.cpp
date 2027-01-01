@@ -1299,6 +1299,7 @@ Widget* TextBox::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos
   }
 
   auto textbox = TextBox::Create(Root, Pos, Flags);
+  if (!textbox) return nullptr;
   if (node.HasAttribute("text")) {
     textbox->SetTextInternal(node.GetAttribute("text"), false, true);
   }
