@@ -49,6 +49,7 @@ class Application : public renderer::WindowHandlerPlatform {
 
   Widget* GetRoot();
   Widget* GetFocusItem();
+  void SetFocusedItem(Widget* item);
   bool HandleMessages() override;
   virtual bool IsDone() { return done_; }
   virtual void SetDone(bool d);
@@ -182,6 +183,7 @@ class Application : public renderer::WindowHandlerPlatform {
 
   WBGUID mouse_capture_item_guid_ = 0;
   WBGUID mouse_item_guid_ = 0;
+  WBGUID focused_item_guid_ = 0;
 
   std::unique_ptr<Skin> skin_;
   std::unordered_map<std::string, std::unique_ptr<Font>> fonts_;

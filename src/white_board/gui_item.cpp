@@ -491,7 +491,14 @@ void Widget::ApplyPosition(const Rect& Pos) {
 
 bool Widget::Focusable() const { return true; }
 
-Widget* Widget::GetChildInFocus() { return child_in_focus_; }
+Widget* Widget::GetChildInFocus() {
+  Widget* fi = GetFocusItem();
+  while (fi) {
+    if (fi->parent_ == this) return fi;
+    fi = fi->parent_;
+  }
+  return nullptr;
+}
 
 Widget* Widget::SetCapture() { return app_ ? app_->SetCapture(this) : nullptr; }
 
@@ -598,7 +605,6 @@ void Widget::SetBottommost() {
 Widget::Widget()
     : guid_(WB_GUID_COUNTER.fetch_add(1, std::memory_order_relaxed)),
       content_offset_(0, 0),
-      child_in_focus_(nullptr),
       hidden_(false),
       disabled_(false),
       data_(nullptr) {}
@@ -619,9 +625,6 @@ Widget::~Widget() {
       // not recursively invoke ~Widget() on this.
       (void)it->release();
       pc.erase(it);
-    }
-    if (parent_->child_in_focus_ == this) {
-      parent_->child_in_focus_ = nullptr;
     }
   }
 
@@ -655,9 +658,6 @@ void Widget::RemoveChild(const Widget* Item) {
     std::unique_ptr<Widget> item;
     std::swap(item, *it);
     item->parent_ = nullptr;
-    if (child_in_focus_ == Item) {
-      child_in_focus_ = nullptr;
-    }
     children_.erase(it);
     if (Application* app = app_) {
       app->UnRegisterSubtree(item.get(), this);
@@ -777,52 +777,39 @@ Rect Widget::GetPosition() const { return position_; }
 bool Widget::InFocus() const {
   if (!parent_) return true;
 
-  const Widget* fi = GetRoot();
+  const Widget* fi = GetFocusItem();
   while (fi) {
     if (fi == this) return true;
-    fi = fi->child_in_focus_;
+    fi = fi->parent_;
   }
   return false;
 }
 
-bool Widget::InLocalFocus() const {
-  if (!parent_) return true;
-  return parent_->child_in_focus_ == this;
-}
+bool Widget::InLocalFocus() const { return InFocus(); }
 
 void Widget::SetFocus() {
-  const Widget* fi = GetFocusItem();
+  if (!app_) return;
+  const Widget* fi = app_->GetFocusItem();
+  app_->SetFocusedItem(this);
 
-  child_in_focus_ = nullptr;
-  Widget* p = parent_;
-  Widget* i = this;
-  while (p) {
-    p->child_in_focus_ = i;
-    i = p;
-    p = i->parent_;
-  }
-
-  if (app_ && fi != this) {
+  if (fi != this) {
     if (fi) app_->Send(Message(app_, WBM_FOCUSLOST, fi->GetGuid()));
     app_->Send(Message(app_, WBM_FOCUSGAINED, GetGuid()));
   }
 }
 
 void Widget::ClearFocus() {
-  const Widget* prev_focus = GetFocusItem();
+  if (!app_) return;
+  const Widget* prev_focus = app_->GetFocusItem();
   const bool was_in_focus = InFocus();
+  if (!was_in_focus) return;
 
-  child_in_focus_ = nullptr;
-  if (parent_ && parent_->child_in_focus_ == this) {
-    parent_->child_in_focus_ = nullptr;
-  }
+  app_->SetFocusedItem(parent_);
 
-  if (app_ && was_in_focus) {
-    if (prev_focus && prev_focus != this) {
-      app_->Send(Message(app_, WBM_FOCUSLOST, prev_focus->GetGuid()));
-    }
-    app_->Send(Message(app_, WBM_FOCUSLOST, GetGuid()));
+  if (prev_focus && prev_focus != this) {
+    app_->Send(Message(app_, WBM_FOCUSLOST, prev_focus->GetGuid()));
   }
+  app_->Send(Message(app_, WBM_FOCUSLOST, GetGuid()));
 }
 
 bool Widget::MouseOver() const {
@@ -1283,11 +1270,16 @@ void Widget::Enable(bool Enabled) { disabled_ = !Enabled; }
 bool Widget::IsEnabled() { return !disabled_; }
 
 void Widget::SetChildInFocus(Widget* i) {
+  if (!app_) return;
   if (!i) {
-    child_in_focus_ = nullptr;
+    if (GetChildInFocus()) {
+      app_->SetFocusedItem(this);
+    }
     return;
   }
-  if (i->parent_ == this) child_in_focus_ = i;
+  if (i->parent_ == this) {
+    app_->SetFocusedItem(i);
+  }
 }
 
 void Widget::SetFont(ItemState State, std::string_view Font) {
