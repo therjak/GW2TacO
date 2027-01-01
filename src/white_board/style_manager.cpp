@@ -66,6 +66,7 @@ void StyleManager::Reset() { rules_.clear(); }
 void StyleManager::CollectElementsBySimpleSelector(
     Widget* pItem, std::vector<Widget*>* itemset, std::string_view selector,
     bool bIncludeRoot) {
+  if (!pItem || !itemset) return;
   if (bIncludeRoot && pItem->IsFitForSelector(selector)) {
     itemset->emplace_back(pItem);
   }
@@ -79,6 +80,7 @@ void StyleManager::CollectElementsBySimpleSelector(
 std::vector<Widget*> StyleManager::GetElementsBySelector(
     Widget* pRootItem, std::string_view selector) {
   std::vector<Widget*> result;
+  if (!pRootItem) return result;
   result.emplace_back(pRootItem);
   auto components = Split(selector, " ");
   for (size_t i = 0; i < components.size(); i++) {
@@ -119,6 +121,7 @@ void StyleManager::ApplyStyles(Widget* pRootItem) {
 
 void StyleManager::ApplyStylesFromDeclarations(Widget* pRootItem,
                                                std::string_view sDeclarations) {
+  if (!pRootItem) return;
   DeclarationList dRuleset;
   ParseDeclarations(sDeclarations, &dRuleset);
 

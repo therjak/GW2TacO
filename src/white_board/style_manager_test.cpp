@@ -167,5 +167,14 @@ TEST(StyleManagerTest, GetElementsBySelectorAndInlineDeclarationsWork) {
             Color(0xff224466));
 }
 
+TEST(StyleManagerTest, NullRootItemIsHandledSafely) {
+  EXPECT_TRUE(StyleManager::GetElementsBySelector(nullptr, "*").empty());
+  StyleManager::ApplyStylesFromDeclarations(nullptr, "border: 2px;");
+
+  StyleManager sm;
+  ASSERT_TRUE(sm.ParseStyleData("* { border: 2px; }"));
+  sm.ApplyStyles(nullptr);
+}
+
 }  // namespace
 }  // namespace gui

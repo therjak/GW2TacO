@@ -50,6 +50,15 @@ class TestGuiItem : public Widget {
   void SetMouseTransparentForTest(bool transparent) {
     mouse_transparent_ = transparent;
   }
+  using Widget::ChangeContentOffsetX;
+  using Widget::ChangeContentOffsetY;
+  using Widget::GetFocusItem;
+  using Widget::GetMouseCaptureItem;
+  using Widget::GetMouseItem;
+  using Widget::GetMousePos;
+  using Widget::GetRoot;
+  using Widget::ReleaseCapture;
+  using Widget::SetCapture;
   bool IsMouseTransparent(const Point& client_point,
                           MessageType message_type) override {
     if (mouse_transparent_) return true;
@@ -471,6 +480,43 @@ TEST(GuiItemTest, VariadicFindItemByGuidsAndFindChildByIDsSupportZeroAndMultiArg
             panel);
   EXPECT_EQ(app.GetRoot()->FindChildByIDs("panel_id", "button", "label"),
             nullptr);
+}
+
+TEST(GuiItemTest, DetachedWidgetWithoutApplicationAndNullAddChildAreSafe) {
+  TestGuiItem detached;
+
+  // Null child must be ignored; non-null child must have parent_ updated.
+  detached.AddChild(nullptr);
+  EXPECT_EQ(detached.NumChildren(), 0u);
+
+  auto child_owner = std::make_unique<TestGuiItem>();
+  TestGuiItem* child = child_owner.get();
+  detached.AddChild(std::move(child_owner));
+  EXPECT_EQ(detached.NumChildren(), 1u);
+  EXPECT_EQ(child->GetParent(), &detached);
+
+  // Operations on a detached widget (app_ == nullptr) must not dereference app_.
+  detached.SetFocus();
+  detached.ClearFocus();
+  detached.Hide(true);
+  detached.SetPosition(Rect(0, 0, 50, 50));
+  EXPECT_EQ(detached.SetCapture(), nullptr);
+  EXPECT_FALSE(detached.ReleaseCapture());
+  EXPECT_EQ(detached.GetRoot(), nullptr);
+  EXPECT_EQ(detached.GetFocusItem(), nullptr);
+  EXPECT_EQ(detached.GetMouseItem(), nullptr);
+  EXPECT_EQ(detached.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(detached.GetMousePos(), Point(0, 0));
+  EXPECT_FALSE(detached.MarkedForDeletion());
+  detached.ReapplyStyles();
+  detached.SetHScrollbarPos(5);
+  detached.SetVScrollbarPos(5);
+  detached.ChangeContentOffsetX(5);
+  detached.ChangeContentOffsetY(5);
+  detached.ApplyStyle("background-image", "skin(bg)", {});
+  EXPECT_EQ(detached.GetDisplayDescriptor().GetValue(WB_STATE_NORMAL,
+                                                     WB_ITEM_BACKGROUNDIMAGE),
+            -1);
 }
 
 }  // namespace

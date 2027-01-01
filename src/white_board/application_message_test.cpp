@@ -470,5 +470,27 @@ TEST(ApplicationMessageTest,
   EXPECT_EQ(b3->GetPosition(), Rect(-5, 68, 15, 88));
 }
 
+TEST(ApplicationMessageTest, NullSafeApplicationAndRootOperationsDoNotCrash) {
+  TestApplication app;
+
+  // Operations before device/atlas/root initialization must be safe no-ops.
+  app.TakeScreenshot();
+  EXPECT_FALSE(app.LoadSkin("<whiteboardskin></whiteboardskin>"));
+  app.ReApplyStyle();
+  app.ApplyStyle(nullptr);
+  EXPECT_FALSE(app.GenerateGUI(nullptr, "missing"));
+  EXPECT_FALSE(app.GenerateGUITemplate(nullptr, "missing", "tmpl"));
+  app.RegisterItem(nullptr);
+  app.UnRegisterItem(nullptr);
+
+  // Root::MessageProc with null Application* must safely handle WBM_REPOSITION.
+  auto detached_root = Root::Create(Rect(0, 0, 100, 100));
+  Label::Create(detached_root.get(), Rect(0, 0, 50, 50), "child");
+
+  Message resize(nullptr, WBM_REPOSITION, detached_root->GetGuid(),
+                 Rect(0, 0, 200, 200), false, true);
+  EXPECT_TRUE(static_cast<Widget*>(detached_root.get())->MessageProc(resize));
+}
+
 }  // namespace
 }  // namespace gui

@@ -474,12 +474,14 @@ void Application::ProcessPendingMessages() {
 }
 
 void Application::RegisterItem(Widget* Item) {
+  if (!Item) return;
   items_[Item->GetGuid()] = Item;
 
   if (Item->GetScreenRect().Contains(mouse_pos_)) UpdateMouseItem();
 }
 
 void Application::UnRegisterItem(Widget* Item) {
+  if (!Item) return;
   if (mouse_capture_item_ &&
       (mouse_capture_item_ == Item ||
        mouse_capture_item_->FindItemInParentTree(Item))) {
@@ -817,6 +819,7 @@ bool Application::LoadXMLLayoutFromFile(std::string_view FileName) {
 }
 
 bool Application::GenerateGUI(Widget* Root, std::string_view Layout) {
+  if (!Root) return false;
   std::string l(Layout);
   if (layout_repository_.find(l) == layout_repository_.end()) {
     Log_Err("[gui] Error generating UI: layout '{:s}' not loaded", l);
@@ -834,6 +837,7 @@ bool Application::GenerateGUI(Widget* Root, std::string_view Layout) {
 
 bool Application::GenerateGUITemplate(Widget* Root, std::string_view Layout,
                                       std::string_view TemplateID) {
+  if (!Root) return false;
   std::string l(Layout);
   if (layout_repository_.find(l) == layout_repository_.end()) {
     Log_Err("[gui] Error generating UI template: layout '{:s}' not loaded", l);
@@ -852,6 +856,7 @@ bool Application::GenerateGUITemplate(Widget* Root, std::string_view Layout,
 }
 
 void Application::ApplyStyle(Widget* Target) {
+  if (!Target) return;
   style_manager_.ApplyStyles(Target);
   Message m = Target->BuildPositionMessage(Target->GetPosition(), true);
   Target->MessageProc(m);
@@ -859,6 +864,7 @@ void Application::ApplyStyle(Widget* Target) {
 
 void Application::ReApplyStyle() {
   Widget* Root = GetRoot();
+  if (!Root) return;
   style_manager_.ApplyStyles(Root);
   Message m = Root->BuildPositionMessage(Root->GetPosition(), true);
   Root->MessageProc(m);
@@ -886,6 +892,7 @@ Skin* Application::GetSkin() { return skin_.get(); }
 
 bool Application::LoadSkin(std::string_view XML,
                            std::vector<int>& enabledGlyphs) {
+  if (!atlas_ || !skin_) return false;
   xml::XMLDocument doc;
   if (!doc.LoadFromString(XML)) return false;
   if (!doc.GetDocumentNode().GetChildCount("whiteboardskin")) return false;
@@ -1118,6 +1125,8 @@ int32_t Application::ParseScreenshotIndex(std::string_view file_name,
 }
 
 void Application::TakeScreenshot() {
+  if (!draw_api_ || !draw_api_->GetDevice()) return;
+
   CreateDirectory("Screenshots", nullptr);
 
   int32_t maxcnt = 0;
