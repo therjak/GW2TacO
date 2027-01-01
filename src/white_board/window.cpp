@@ -5,6 +5,7 @@ module;
 #include <string_view>
 #include <vector>
 
+#include "src/base/color.h"
 #include "src/core2/window_handler.h"
 
 module whiteboard;
@@ -40,33 +41,27 @@ uint32_t Window::GetBorderSelectionArea(const Point& mousepos) {
 }
 
 Rect Window::GetElementPos(WindowElement Element) {
-  if (elements_.find(Element) != elements_.end()) {
-    return elements_[Element].position_descriptor_.GetPosition(
-               GetWindowRect().Size(), Size(0, 0), Rect(0, 0, 10, 10)) +
-           GetWindowRect().TopLeft();
-  }
-
+  Rect fallback;
   switch (Element) {
     case WindowElement::WB_WINELEMENT_CLOSE:
-      return Rect(GetWindowRect().TopLeft(),
-                  GetWindowRect().TopLeft() + Point(5, 5));
-      break;
     case WindowElement::WB_WINELEMENT_MINIMIZE:
-      return Rect(GetWindowRect().TopLeft(),
-                  GetWindowRect().TopLeft() + Point(5, 5));
-      break;
     case WindowElement::WB_WINELEMENT_INFO:
-      return Rect(GetWindowRect().TopLeft(),
-                  GetWindowRect().TopLeft() + Point(5, 5));
+      fallback = Rect(0, 0, 5, 5);
       break;
     case WindowElement::WB_WINELEMENT_TITLE:
-      return Rect(GetWindowRect().TopLeft(),
-                  GetWindowRect().TopRight() + Point(0, 15));
+      fallback = Rect(0, 0, GetWindowRect().Width(), 15);
       break;
     default:
       return {};
-      break;
   }
+
+  if (const auto it = elements_.find(Element); it != elements_.end()) {
+    return it->second.position_descriptor_.GetPosition(
+               GetWindowRect().Size(), Size(0, 0), fallback) +
+           GetWindowRect().TopLeft();
+  }
+
+  return fallback + GetWindowRect().TopLeft();
 }
 
 void Window::OnDraw(DrawAPI* API) {
@@ -78,26 +73,43 @@ void Window::OnDraw(DrawAPI* API) {
 
   // title text
   if ((style_ & WB_WINDOW_TITLE)) {
-    CssPropertyBatch& TitleProps =
-        elements_[WindowElement::WB_WINELEMENT_TITLE];
+    const auto title_it = elements_.find(WindowElement::WB_WINELEMENT_TITLE);
+    CssPropertyBatch* title_props =
+        (title_it != elements_.end()) ? &title_it->second : nullptr;
 
-    Font* Font = TitleProps.GetFont(GetApplication(), i);
+    Font* Font = title_props ? title_props->GetFont(GetApplication(), i)
+                             : GetFont(i);
     if (Font) {
       Rect titlepos = GetElementPos(WindowElement::WB_WINELEMENT_TITLE);
-      titlepos = TitleProps.position_descriptor_.GetPadding(titlepos.Size(),
-                                                            Rect(0, 0, 0, 0)) +
-                 titlepos.TopLeft();
+      if (title_props) {
+        titlepos = title_props->position_descriptor_.GetPadding(
+                       titlepos.Size(), Rect(0, 0, 0, 0)) +
+                   titlepos.TopLeft();
+      }
       const Rect r = API->GetCropRect();
       API->SetCropRect(ClientToScreen(titlepos));
 
+      const int32_t raw_transform =
+          title_props ? title_props->display_descriptor_.GetValue(
+                            i, WB_ITEM_TEXTTRANSFORM)
+                      : -1;
+      const TextTransform title_transform =
+          raw_transform >= 0 ? static_cast<TextTransform>(raw_transform)
+                             : text_transform;
+      const TextAlignmentX align_x = title_props
+                                         ? title_props->text_align_x_
+                                         : GetCSSProperties().text_align_x_;
+      const TextAlignmentY align_y = title_props
+                                         ? title_props->text_align_y_
+                                         : GetCSSProperties().text_align_y_;
+      const Color title_color =
+          title_props
+              ? title_props->display_descriptor_.GetColor(i, WB_ITEM_FONTCOLOR)
+              : GetDisplayDescriptor().GetColor(i, WB_ITEM_FONTCOLOR);
+
       const Point TitlePos = Font->GetTextPosition(
-          window_title_, titlepos, TitleProps.text_align_x_,
-          TitleProps.text_align_y_,
-          static_cast<TextTransform>(TitleProps.display_descriptor_.GetValue(
-              i, WB_ITEM_TEXTTRANSFORM)));
-      Font->Write(API, window_title_, TitlePos,
-                  TitleProps.display_descriptor_.GetColor(i, WB_ITEM_FONTCOLOR),
-                  text_transform);
+          window_title_, titlepos, align_x, align_y, title_transform);
+      Font->Write(API, window_title_, TitlePos, title_color, title_transform);
       API->SetCropRect(r);
     }
   }
@@ -170,12 +182,10 @@ void Window::OnDraw(DrawAPI* API) {
 
 Window::Window(const TCHAR* txt, uint32_t style)
     : GuiType(),
-
+      style_(style),
       title_bar_height_(style & WB_WINDOW_TITLE ? 12 : 0),
-
       min_size_(corner_selection_size_ * 2 + 1, corner_selection_size_ * 2 + 1),
-      window_title_(txt),
-      style_(style) {}
+      window_title_(txt ? txt : "") {}
 
 Window::~Window() = default;
 
@@ -327,8 +337,15 @@ bool Window::ApplyStyle(std::string_view prop, std::string_view value,
 
   // apply font styling to list item anyway
   if (!ElementTarget) {
-    InterpretFontString(elements_[WindowElement::WB_WINELEMENT_TITLE], prop,
-                        value, pseudo);
+    if (const auto it = elements_.find(WindowElement::WB_WINELEMENT_TITLE);
+        it != elements_.end()) {
+      InterpretFontString(it->second, prop, value, pseudo);
+    } else {
+      CssPropertyBatch temp;
+      if (InterpretFontString(temp, prop, value, pseudo)) {
+        elements_.emplace(WindowElement::WB_WINELEMENT_TITLE, std::move(temp));
+      }
+    }
   }
   if (!ElementTarget) return Widget::ApplyStyle(prop, value, pseudo);
 
