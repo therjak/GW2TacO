@@ -1157,5 +1157,75 @@ TEST(GuiItemTest, CollectInputRectsRespectsCapturesInputRegion) {
   EXPECT_EQ(rects[0], Rect(15, 30, 65, 80));
 }
 
+TEST(GuiItemTest, RenderWidgetTreeOrdersDrawsAndRestoresDrawState) {
+  std::vector<std::string> events;
+
+  class RecordingWidget : public Widget {
+   public:
+    RecordingWidget(std::string name, std::vector<std::string>* log,
+                    bool mutate_state = false)
+        : name_(std::move(name)), log_(log), mutate_state_(mutate_state) {}
+
+   protected:
+    void OnDraw(DrawAPI* api) override {
+      log_->push_back(name_ + ":draw");
+      if (mutate_state_) {
+        api->SetOpacity(42);
+        api->SetOffset(Point(999, 999));
+      }
+    }
+    void OnPostDraw(DrawAPI* api) override {
+      log_->push_back(name_ + ":post:" + std::to_string(api->GetOpacity()));
+    }
+
+   private:
+    std::string name_;
+    std::vector<std::string>* log_;
+    bool mutate_state_;
+  };
+
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 300));
+
+  auto parent_owner = std::make_unique<RecordingWidget>("parent", &events);
+  parent_owner->Initialize(app.GetRoot(), Rect(10, 20, 210, 170));
+  Widget* parent = parent_owner.get();
+  app.GetRoot()->AddChild(std::move(parent_owner));
+
+  auto child_owner =
+      std::make_unique<RecordingWidget>("child", &events, /*mutate_state=*/true);
+  child_owner->Initialize(parent, Rect(5, 5, 55, 55));
+  parent->AddChild(std::move(child_owner));
+
+  auto hidden_owner = std::make_unique<RecordingWidget>("hidden", &events);
+  hidden_owner->Initialize(parent, Rect(0, 0, 20, 20));
+  hidden_owner->Hide(true);
+  parent->AddChild(std::move(hidden_owner));
+  app.DispatchPendingMessages();
+
+  DrawAPI api;
+  api.SetParentCropRect(Rect(1, 2, 300, 200));
+  api.SetCropRect(Rect(3, 4, 100, 100));
+  api.SetOffset(Point(7, 8));
+  api.SetOpacity(200);
+
+  RenderWidgetTree(app.GetRoot(), &api);
+
+  // Order: parent draw -> child draw -> child post (with mutated opacity 42)
+  // -> parent post (with parent's restored opacity 255, not child's 42).
+  // Hidden child is skipped.
+  ASSERT_EQ(events.size(), 4u);
+  EXPECT_EQ(events[0], "parent:draw");
+  EXPECT_EQ(events[1], "child:draw");
+  EXPECT_EQ(events[2], "child:post:42");
+  EXPECT_EQ(events[3], "parent:post:255");
+
+  // Outer DrawAPI state is restored by ScopedDrawState.
+  EXPECT_EQ(api.GetParentCropRect(), Rect(1, 2, 300, 200));
+  EXPECT_EQ(api.GetCropRect(), Rect(3, 4, 100, 100));
+  EXPECT_EQ(api.GetOffset(), Point(7, 8));
+  EXPECT_EQ(api.GetOpacity(), 200u);
+}
+
 }  // namespace
 }  // namespace gui

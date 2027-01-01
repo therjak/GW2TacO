@@ -131,6 +131,8 @@ class Widget : public CSS {
   friend Application;  // so we don't directly expose the message handling
                        // functions to the user
   friend class ScrollController;
+  friend void RenderWidgetTree(Widget* root, DrawAPI* api);
+
  public:
   ~Widget() override;
 
@@ -394,8 +396,6 @@ class Widget : public CSS {
 
   virtual void CalculateClientPosition();
 
-  void DrawTree(DrawAPI* API);
-
   [[nodiscard]] virtual bool Focusable() const;
 
   ScrollController& EnsureScrollState();
@@ -443,6 +443,9 @@ class Widget : public CSS {
 
   void* data_ = nullptr;
 };
+
+// Traverses a widget subtree and draws it with RAII-scoped DrawAPI state.
+void RenderWidgetTree(Widget* root, DrawAPI* api);
 
 // OOP kung-fu follows to provide InstanceOf() functionality for use with CSS
 // the initial virtual InstanceOf() call ensures we start at the bottom of the

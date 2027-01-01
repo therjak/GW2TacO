@@ -619,10 +619,7 @@ void Application::Display(DrawAPI* API) {
   }
 
   if (root_) {
-    API->SetOffset(root_->GetScreenRect().TopLeft());
-    API->SetParentCropRect(root_->GetScreenRect());
-    API->SetCropRect(root_->GetScreenRect());
-    root_->DrawTree(API);
+    RenderWidgetTree(root_.get(), API);
   }
 
 #ifndef _WIN32
@@ -1210,16 +1207,21 @@ void Application::TakeScreenshot() {
   b->SetDestBlendAlpha(0, renderer::BlendFactor::kZero);
   draw_api_->GetDevice()->SetRenderState(b.get());
 
-  const Rect saved_crop_rect = draw_api_->GetCropRect();
-  draw_api_->SetCropRect(Rect(0, 0, x_res_, y_res_));
-  draw_api_->DrawRect(Rect(0, 0, x_res_, y_res_), Color{0xff000000});
-  draw_api_->FlushDrawBuffer();
+  {
+    ScopedDrawState draw_state_guard(draw_api_.get());
+    const Rect full_rect(0, 0, x_res_, y_res_);
+    draw_api_->SetParentCropRect(full_rect);
+    draw_api_->SetCropRect(full_rect);
+    draw_api_->SetOffset(Point(0, 0));
+    draw_api_->SetOpacity(255);
+    draw_api_->DrawRect(full_rect, Color{0xff000000});
+    draw_api_->FlushDrawBuffer();
+  }
 
   auto fname = std::format("Screenshots/{:s}_{:04d}.png", screen_shot_name_,
                            maxcnt + 1);
   draw_api_->GetDevice()->TakeScreenShot(fname);
 
-  draw_api_->SetCropRect(saved_crop_rect);
   draw_api_->SetUIRenderState();
 }
 
