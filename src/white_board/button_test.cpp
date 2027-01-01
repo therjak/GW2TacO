@@ -146,5 +146,55 @@ TEST(ButtonTest, SetTextAndGetContentSizeUseFontMetrics) {
   EXPECT_EQ(content.y, 18);
 }
 
+TEST(ButtonTest, RightAndMiddleMouseButtonsDoNotCaptureOrFireCommand) {
+  TestButtonApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto container_owner = std::make_unique<CommandCountingContainer>();
+  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 400, 400));
+  CommandCountingContainer* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  Button* btn = Button::Create(container, Rect(50, 50, 150, 90), "Click");
+
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 100, 70));
+  app.DispatchPendingMessages();
+  ASSERT_EQ(btn->GetState(), WB_STATE_HOVER);
+
+  // Right-down followed by left-up must not capture, activate, or fire command.
+  app.Send(Message(&app, WBM_RIGHTBUTTONDOWN, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(btn->GetState(), WB_STATE_HOVER);
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
+  app.Send(Message(&app, WBM_RIGHTBUTTONUP, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(container->command_count(), 0);
+
+  // Middle-down followed by left-up must not capture, activate, or fire.
+  app.Send(Message(&app, WBM_MIDDLEBUTTONDOWN, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(btn->GetState(), WB_STATE_HOVER);
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
+  app.Send(Message(&app, WBM_MIDDLEBUTTONUP, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(container->command_count(), 0);
+
+  // Releasing right/middle button during a left-button press must not cancel
+  // the left-button capture.
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 100, 70));
+  app.Send(Message(&app, WBM_RIGHTBUTTONUP, 0, 100, 70));
+  app.Send(Message(&app, WBM_MIDDLEBUTTONUP, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), btn);
+  EXPECT_EQ(btn->GetState(), WB_STATE_ACTIVE);
+
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(container->command_count(), 1);
+}
+
 }  // namespace
 }  // namespace gui
