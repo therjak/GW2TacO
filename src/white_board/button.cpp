@@ -93,8 +93,6 @@ bool Button::MessageProc(const Message& message) {
       break;
 
     case WBM_LEFTBUTTONDOWN:
-    case WBM_RIGHTBUTTONDOWN:
-    case WBM_MIDDLEBUTTONDOWN:
       if (IsEnabled()) SetCapture();
       return true;
 
@@ -110,13 +108,6 @@ bool Button::MessageProc(const Message& message) {
       }
       return true;
     }
-
-    case WBM_RIGHTBUTTONUP:
-    case WBM_MIDDLEBUTTONUP:
-      if (GetApplication()->GetMouseCaptureItem() == this) {
-        GetApplication()->ReleaseCapture();
-      }
-      return true;
   }
 
   return Widget::MessageProc(message);
