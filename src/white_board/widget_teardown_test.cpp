@@ -635,5 +635,23 @@ TEST(WidgetTeardownTest,
   app.FlushTrash();
 }
 
+TEST(WidgetTeardownTest, AddToTrashIgnoresNullAndTransfersOwnership) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Passing nullptr must be a safe no-op.
+  app.AddToTrash(nullptr);
+  app.FlushTrash();
+
+  auto orphan = std::make_unique<HoverCallbackWidget>();
+  orphan->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+  Widget* raw = orphan.get();
+  app.AddToTrash(std::move(orphan));
+  EXPECT_EQ(orphan, nullptr);
+  EXPECT_TRUE(raw->MarkedForDeletion());
+
+  app.FlushTrash();
+}
+
 }  // namespace
 }  // namespace gui

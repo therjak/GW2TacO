@@ -82,7 +82,7 @@ class Application : public renderer::WindowHandlerPlatform {
   Font* GetFont(std::string_view FontName);
   Font* GetDefaultFont();
   bool SetDefaultFont(std::string_view FontName);
-  void AddToTrash(std::unique_ptr<Widget>&& item);
+  void AddToTrash(std::unique_ptr<Widget> item);
 
   bool GetCtrlState() const { return ctrl_; }
   bool GetAltState() const { return alt_; }

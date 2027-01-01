@@ -767,12 +767,10 @@ bool Application::SetDefaultFont(std::string_view FontName) {
   return true;
 }
 
-void Application::AddToTrash(std::unique_ptr<Widget>&& item) {
+void Application::AddToTrash(std::unique_ptr<Widget> item) {
+  if (!item) return;
   std::scoped_lock l(trash_mutex_);
-  auto it = std::find(trash_.begin(), trash_.end(), item);
-  if (it == trash_.end()) {
-    trash_.emplace_back(std::move(item));
-  }
+  trash_.emplace_back(std::move(item));
 }
 
 bool Application::LoadXMLLayout(std::string_view XML) {
