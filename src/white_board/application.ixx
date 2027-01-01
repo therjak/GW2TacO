@@ -57,7 +57,7 @@ class Application : public renderer::WindowHandlerPlatform {
 
   void RegisterItem(Widget* Item);
   void UnRegisterItem(Widget* Item);
-  void UnRegisterSubtree(Widget* Item);
+  void UnRegisterSubtree(Widget* Item, Widget* surviving_parent = nullptr);
   Widget* FindItemByGuid(WBGUID Guid, const TCHAR* type = nullptr) const;
 
   template <typename... Args>
