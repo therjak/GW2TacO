@@ -105,6 +105,7 @@ class DrawAPI {
   void SetCropToClient(const Widget* i);
 
   void FlushDrawBuffer();
+  static size_t MaxBatchVertices(DrawMode mode);
   renderer::Device* GetDevice();
   renderer::ConstantBuffer* GetResolutionData();
 

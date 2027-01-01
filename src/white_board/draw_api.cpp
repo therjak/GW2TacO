@@ -341,6 +341,24 @@ void DrawAPI::AddDisplayTri(const Point& _p1, const Point& _p2,
   }
 }
 
+size_t DrawAPI::MaxBatchVertices(DrawMode mode) {
+  size_t stride = 1;
+  switch (mode) {
+    case DrawMode::WBD_RECTANGLES:
+      stride = 4;
+      break;
+    case DrawMode::WBD_LINES:
+      stride = 2;
+      break;
+    case DrawMode::WBD_TRIANGLES:
+      stride = 3;
+      break;
+    default:
+      break;
+  }
+  return (static_cast<size_t>(VertexBufferVertexCount) / stride) * stride;
+}
+
 void DrawAPI::RenderDisplayList() {
   if (display_list_.empty()) return;
   if (!vertex_buffer_) return;
@@ -353,20 +371,22 @@ void DrawAPI::RenderDisplayList() {
 
   device_->SetVertexBuffer(vertex_buffer_.get(), 0);
 
-  int32_t VxCount = display_list_.size();
-  while (VxCount > 0) {
-    const int32_t Count = std::min(VxCount, VertexBufferVertexCount);
+  const size_t max_chunk_vertices = MaxBatchVertices(draw_mode_);
+  size_t offset = 0;
+  while (offset < display_list_.size()) {
+    const size_t count =
+        std::min(display_list_.size() - offset, max_chunk_vertices);
+    const int32_t count_i32 = static_cast<int32_t>(count);
 
     void* Buffer = nullptr;
 
-    if (!vertex_buffer_->Lock(&Buffer, 0, Count * sizeof(Vertex),
+    if (!vertex_buffer_->Lock(&Buffer, 0, count * sizeof(Vertex),
                               renderer::kLockDiscard)) {
       Log_Err("[gui] Error locking UI Vertex Buffer during draw.");
       return;
     }
 
-    memcpy(Buffer, &display_list_[display_list_.size() - VxCount],
-           Count * sizeof(Vertex));
+    memcpy(Buffer, &display_list_[offset], count * sizeof(Vertex));
 
     if (!vertex_buffer_->UnLock()) {
       Log_Err("[gui] Error unlocking UI Vertex Buffer during draw.");
@@ -375,21 +395,21 @@ void DrawAPI::RenderDisplayList() {
 
     switch (draw_mode_) {
       case DrawMode::WBD_RECTANGLES:
-        if (!device_->DrawIndexedTriangles(Count / 2, Count)) {
-          Log_Err("[gui] Error drawing UI Triangles ({:d} {:d})", Count / 2,
-                  Count);
+        if (!device_->DrawIndexedTriangles(count_i32 / 2, count_i32)) {
+          Log_Err("[gui] Error drawing UI Triangles ({:d} {:d})", count_i32 / 2,
+                  count_i32);
           return;
         }
         break;
       case DrawMode::WBD_LINES:
-        if (!device_->DrawLines(Count / 2)) {
-          Log_Err("[gui] Error drawing UI Lines ({:d})", Count / 2);
+        if (!device_->DrawLines(count_i32 / 2)) {
+          Log_Err("[gui] Error drawing UI Lines ({:d})", count_i32 / 2);
           return;
         }
         break;
       case DrawMode::WBD_TRIANGLES:
-        if (!device_->DrawTriangles(Count / 3)) {
-          Log_Err("[gui] Error drawing UI Triangles ({:d})", Count / 3);
+        if (!device_->DrawTriangles(count_i32 / 3)) {
+          Log_Err("[gui] Error drawing UI Triangles ({:d})", count_i32 / 3);
           return;
         }
         break;
@@ -397,7 +417,7 @@ void DrawAPI::RenderDisplayList() {
         break;
     }
 
-    VxCount -= Count;
+    offset += count;
   }
 
   display_list_.clear();
