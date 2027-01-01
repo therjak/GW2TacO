@@ -761,9 +761,9 @@ Font* Application::GetFont(std::string_view FontName) {
 Font* Application::GetDefaultFont() { return default_font_; }
 
 bool Application::SetDefaultFont(std::string_view FontName) {
-  Font* f = GetFont(FontName);
-  if (!f) return false;
-  default_font_ = f;
+  auto it = fonts_.find(std::string(FontName));
+  if (it == fonts_.end()) return false;
+  default_font_ = it->second.get();
   return true;
 }
 
