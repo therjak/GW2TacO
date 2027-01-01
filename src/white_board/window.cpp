@@ -12,6 +12,7 @@ module whiteboard;
 
 import :application;
 import :font;
+import :style_parser;
 import :window;
 
 using math::Point;

@@ -13,6 +13,7 @@ import :application;
 import :button;
 import :context_menu;
 import :font;
+import :style_parser;
 
 using math::Point;
 using math::Rect;
