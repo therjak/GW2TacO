@@ -716,6 +716,7 @@ bool TextBox::MessageProc(const Message& message) {
     case WBM_FOCUSGAINED:
       if (message.GetTarget() == GetGuid()) {
         original_text_ = text_;
+        pending_high_surrogate_ = 0;
         if (GetChildInFocus()) GetChildInFocus()->ClearFocus();
         return true;
       }
@@ -723,6 +724,7 @@ bool TextBox::MessageProc(const Message& message) {
 
     case WBM_FOCUSLOST:
       if (message.GetTarget() == GetGuid()) {
+        pending_high_surrogate_ = 0;
         if (GetParent() && GetParent()->GetChildInFocus() == this) {
           GetParent()->SetChildInFocus(nullptr);
         }
@@ -977,6 +979,7 @@ bool TextBox::MessageProc(const Message& message) {
       }
 
       if (message.Key() == VK_BACK) {
+        pending_high_surrogate_ = 0;
         if (selection_start_ == selection_end_) {
           if (!cursor_pos_) return true;
           const int32_t prev = Utf8PrevPos(text_, cursor_pos_);
@@ -990,11 +993,13 @@ bool TextBox::MessageProc(const Message& message) {
       }
 
       if (message.Key() == VK_ESCAPE) {
+        pending_high_surrogate_ = 0;
         selection_start_ = selection_end_ = selection_origin_ = cursor_pos_;
         return true;  // shouldn't produce text
       }
 
       if ((flags_ & WB_TEXTBOX_SINGLELINE) && message.Key() == VK_RETURN) {
+        pending_high_surrogate_ = 0;
         return true;  // already handled in the keydown message
       }
 
@@ -1004,8 +1009,26 @@ bool TextBox::MessageProc(const Message& message) {
 
       if (message.Key() == VK_RETURN) Key = '\n';
 
+      // Combine UTF-16 surrogate pairs delivered across two WM_CHAR messages.
+      if (Key >= 0xD800 && Key <= 0xDBFF) {
+        pending_high_surrogate_ = static_cast<uint16_t>(Key);
+        return true;
+      }
+      if (Key >= 0xDC00 && Key <= 0xDFFF) {
+        if (pending_high_surrogate_ == 0) {
+          return true;
+        }
+        const uint32_t hi = pending_high_surrogate_;
+        const uint32_t lo = static_cast<uint32_t>(Key);
+        pending_high_surrogate_ = 0;
+        Key = static_cast<int32_t>(0x10000u + ((hi - 0xD800u) << 10) +
+                                   (lo - 0xDC00u));
+      } else {
+        pending_high_surrogate_ = 0;
+      }
+
       // Encode Unicode codepoint as UTF-8 into an explicit-length buffer.
-      if (Key <= 0 || Key > 0x10FFFF || (Key >= 0xD800 && Key <= 0xDFFF)) {
+      if (Key <= 0 || Key > 0x10FFFF) {
         return true;
       }
       const uint32_t cp = static_cast<uint32_t>(Key);
@@ -1040,7 +1063,7 @@ bool TextBox::MessageProc(const Message& message) {
         history_.back()->grouped_with_prev_ = true;
       }
 
-      PostCharInsertion(cursor_pos_, message.Key());
+      PostCharInsertion(cursor_pos_, Key);
 
       desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
       OnTextChange();
