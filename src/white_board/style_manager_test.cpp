@@ -176,5 +176,57 @@ TEST(StyleManagerTest, NullRootItemIsHandledSafely) {
   sm.ApplyStyles(nullptr);
 }
 
+TEST(StyleManagerTest,
+     GetElementsBySelectorDeduplicatesNestedMatchesAndHandlesWhitespace) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto outer1_ptr = std::make_unique<TestBasePanel>();
+  outer1_ptr->AddClass("outer");
+  outer1_ptr->Initialize(app.GetRoot(), Rect(0, 0, 300, 300));
+  TestBasePanel* outer1 = outer1_ptr.get();
+  app.GetRoot()->AddChild(std::move(outer1_ptr));
+
+  auto outer2_ptr = std::make_unique<TestBasePanel>();
+  outer2_ptr->AddClass("outer");
+  outer2_ptr->Initialize(outer1, Rect(0, 0, 200, 200));
+  TestBasePanel* outer2 = outer2_ptr.get();
+  outer1->AddChild(std::move(outer2_ptr));
+
+  auto outer3_ptr = std::make_unique<TestBasePanel>();
+  outer3_ptr->AddClass("outer");
+  outer3_ptr->Initialize(outer2, Rect(0, 0, 100, 100));
+  TestBasePanel* outer3 = outer3_ptr.get();
+  outer2->AddChild(std::move(outer3_ptr));
+
+  auto inner_ptr = std::make_unique<TestDerivedPanel>();
+  inner_ptr->AddClass("inner");
+  inner_ptr->Initialize(outer3, Rect(0, 0, 50, 50));
+  TestDerivedPanel* inner = inner_ptr.get();
+  outer3->AddChild(std::move(inner_ptr));
+
+  // Nested .outer ancestors must not produce duplicate matches for .inner.
+  const auto inner_matches =
+      StyleManager::GetElementsBySelector(app.GetRoot(), ".outer .inner");
+  ASSERT_EQ(inner_matches.size(), 1u);
+  EXPECT_EQ(inner_matches[0], inner);
+
+  const auto nested_outer =
+      StyleManager::GetElementsBySelector(app.GetRoot(), ".outer .outer");
+  ASSERT_EQ(nested_outer.size(), 2u);
+  EXPECT_EQ(nested_outer[0], outer2);
+  EXPECT_EQ(nested_outer[1], outer3);
+
+  const auto deep_matches = StyleManager::GetElementsBySelector(
+      app.GetRoot(), ".outer\t.outer\n.inner");
+  ASSERT_EQ(deep_matches.size(), 1u);
+  EXPECT_EQ(deep_matches[0], inner);
+
+  // Empty and whitespace-only selectors must return no elements.
+  EXPECT_TRUE(StyleManager::GetElementsBySelector(app.GetRoot(), "").empty());
+  EXPECT_TRUE(
+      StyleManager::GetElementsBySelector(app.GetRoot(), "   \t\n  ").empty());
+}
+
 }  // namespace
 }  // namespace gui
