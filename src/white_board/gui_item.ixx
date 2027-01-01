@@ -534,10 +534,8 @@ class GuiType : public Parent {
   }
 
   [[nodiscard]] bool InstanceOf(std::string_view name) const override {
-    if (name == std::string(TypeName.value)) return true;
-    // This looks like a bug but seems to work
-    if (Widget::InstanceOf(name)) return true;
-    return false;
+    if (name == std::string_view(TypeName.value)) return true;
+    return Parent::InstanceOf(name);
   }
 
   static const std::string& GetClassName() {

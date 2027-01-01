@@ -126,5 +126,18 @@ TEST(GuiItemTest, SetChildAsBottommostAndTopmostReorderAndBoundsCheck) {
   EXPECT_EQ(container->GetChild(2), a);
 }
 
+class TestBasePanel : public GuiType<"basepanel", Widget> {};
+class TestDerivedPanel : public GuiType<"derivedpanel", TestBasePanel> {};
+
+TEST(GuiItemTest, GuiTypeInstanceOfWalksIntermediateParentClasses) {
+  TestDerivedPanel panel;
+
+  EXPECT_EQ(panel.GetType(), "derivedpanel");
+  EXPECT_TRUE(panel.InstanceOf("derivedpanel"));
+  EXPECT_TRUE(panel.InstanceOf("basepanel"));
+  EXPECT_TRUE(panel.InstanceOf("guiitem"));
+  EXPECT_FALSE(panel.InstanceOf("button"));
+}
+
 }  // namespace
 }  // namespace gui
