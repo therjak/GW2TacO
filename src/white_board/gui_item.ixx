@@ -30,6 +30,7 @@ typedef uint32_t WBGUID;
 class DrawAPI;
 class Application;
 class Message;
+class Widget;
 
 constexpr int32_t WBMarginKeep = (INT_MAX);
 

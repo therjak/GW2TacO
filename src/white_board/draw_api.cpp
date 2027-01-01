@@ -18,7 +18,6 @@ module;
 
 module whiteboard;
 
-import :application;
 import :draw_api;
 import math;
 
@@ -463,18 +462,18 @@ DrawAPI::DrawAPI()
       crop_rect_(0, 0, 0, 0),
       draw_mode_(DrawMode::WBD_RECTANGLES),
       opacity_(255),
-      app_(nullptr),
+      viewport_size_(0, 0),
       atlas_(nullptr),
       device_(nullptr) {}
 
 DrawAPI::~DrawAPI() = default;
 
-bool DrawAPI::Initialize(Application* Application, renderer::Device* Dev,
-                         Atlas* atlas) {
-  app_ = Application;
+bool DrawAPI::Initialize(renderer::Device* Dev, Atlas* atlas,
+                         math::Size ViewportSize) {
   device_ = Dev;
   atlas_ = atlas;
-  if (!app_ || !device_ || !atlas_) return false;
+  viewport_size_ = ViewportSize;
+  if (!device_ || !atlas_) return false;
 
   vertex_buffer_ = device_->CreateVertexBufferDynamic(
       sizeof(Vertex) * VertexBufferRectCount * 4);
@@ -825,8 +824,8 @@ void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
 }
 
 void DrawAPI::SetUIRenderState() {
-  if (!device_ || !app_ || !atlas_ || !resolution_data_) return;
-  device_->SetViewport(Rect(0, 0, app_->GetXRes(), app_->GetYRes()));
+  if (!device_ || !atlas_ || !resolution_data_) return;
+  device_->SetViewport(Rect(0, 0, viewport_size_.x, viewport_size_.y));
   device_->SetIndexBuffer(rect_index_buffer_.get());
 
   device_->SetRenderState(gui_blend_state_.get());
@@ -848,8 +847,8 @@ void DrawAPI::SetUIRenderState() {
 
   resolution_data_->Reset();
 
-  Vector4 Resolution = Vector4(static_cast<float>(app_->GetXRes()),
-                               static_cast<float>(app_->GetYRes()), 0, 1);
+  Vector4 Resolution = Vector4(static_cast<float>(viewport_size_.x),
+                               static_cast<float>(viewport_size_.y), 0, 1);
   resolution_data_->AddData(&Resolution, sizeof(Vector4));
   resolution_data_->Upload();
   device_->SetShaderConstants(resolution_data_.get());
@@ -1047,9 +1046,8 @@ void DrawAPI::DrawAtlasElementRotated(AtlasHandle h, const Rect& position,
                   rotation);
 }
 
-void DrawAPI::SetCropToClient(const Widget* i) {
-  if (!i) return;
-  SetCropRect(GetCropRect() | i->ClientToScreen(i->GetClientRect()));
+void DrawAPI::IntersectCropRect(const Rect& r) {
+  SetCropRect(GetCropRect() | r);
 }
 
 void DrawAPI::FlushDrawBuffer() { RenderDisplayList(); }

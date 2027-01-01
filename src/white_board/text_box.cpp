@@ -167,7 +167,7 @@ void TextBox::OnDraw(DrawAPI* API) {
 
   const bool Focus = InFocus() && !GetChildInFocus();  // speedup
 
-  API->SetCropToClient(this);
+  API->IntersectCropRect(ClientToScreen(GetClientRect()));
 
   Color color = GetDisplayDescriptor().GetColor(i, WB_ITEM_FONTCOLOR);
   Color BackgroundColor(0x00000000);

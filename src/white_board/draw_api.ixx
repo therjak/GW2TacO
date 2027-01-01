@@ -19,9 +19,6 @@ import math;
 
 export namespace gui {
 
-class Application;
-class Widget;
-
 struct DisplayLine {
   math::Point p1, p2;
   float u1 = 0, v1 = 0, u2 = 0, v2 = 0;
@@ -45,19 +42,12 @@ struct Vertex {
 enum class DrawMode : uint8_t { WBD_RECTANGLES, WBD_LINES, WBD_TRIANGLES };
 
 class DrawAPI {
-  friend class Application;
-  // these are the only things that need to access the
-  // renderdisplaylist function
-
-  friend class Widget;
-  // screen space top left corner of the client rect for
-  // the currently drawn item
-
  public:
   DrawAPI();
   virtual ~DrawAPI();
 
-  bool Initialize(Application* App, renderer::Device* Device, Atlas* Atlas);
+  bool Initialize(renderer::Device* Device, Atlas* Atlas,
+                  math::Size ViewportSize = math::Size(0, 0));
 
   void DrawRect(const math::Rect& r, Color color);
   void DrawRect(const math::Rect& r, float u1, float v1, float u2, float v2);
@@ -84,7 +74,10 @@ class DrawAPI {
 
   void SetOffset(const math::Point& p);
   void SetCropRect(const math::Rect& r);
+  void IntersectCropRect(const math::Rect& r);
   void SetParentCropRect(const math::Rect& r) { parent_crop_rect_ = r; };
+  void SetViewportSize(math::Size size) { viewport_size_ = size; }
+  [[nodiscard]] math::Size GetViewportSize() const { return viewport_size_; }
   math::Rect& GetCropRect() { return crop_rect_; }
   math::Rect& GetParentCropRect() { return parent_crop_rect_; }
   math::Point& GetOffset() { return offset_; }
@@ -102,7 +95,6 @@ class DrawAPI {
                         Color color = Color(0xffffffff));
   void DrawAtlasElementRotated(AtlasHandle h, const math::Rect& Position,
                                Color color, float rotation);
-  void SetCropToClient(const Widget* i);
 
   void FlushDrawBuffer();
   static size_t MaxBatchVertices(DrawMode mode);
@@ -151,7 +143,7 @@ class DrawAPI {
   math::Rect crop_rect_;
   DrawMode draw_mode_;
   uint8_t opacity_;
-  Application* app_;
+  math::Size viewport_size_{0, 0};
 
   std::vector<Vertex> display_list_;
   Atlas* atlas_;
