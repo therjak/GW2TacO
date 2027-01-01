@@ -408,5 +408,36 @@ TEST(GuiItemTest, BoxChildSpacingHandlesValidAndMalformedValuesWithoutThrow) {
   EXPECT_FALSE(box->ApplyStyle("child-spacing", "99999999999999999", {}));
 }
 
+TEST(GuiItemTest, WindowClientClickDoesNotCaptureAndTitleBarClickCaptures) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Window* win = Window::Create(app.GetRoot(), Rect(100, 100, 300, 300), "Win",
+                               WB_WINDOW_TITLE | WB_WINDOW_MOVEABLE |
+                                   WB_WINDOW_RESIZABLE | WB_WINDOW_CLOSEABLE);
+
+  // Click inside client area (center of window): must not capture mouse.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 200, 200));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 200, 200));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseItem(), win);
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(win->GetDragMode(), 0u);
+
+  // Click on title bar (non-client top strip, away from close button/corners):
+  // must capture mouse and enter WB_DRAGMODE_MOVE.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 200, 108));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 200, 108));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), win);
+  EXPECT_EQ(win->GetDragMode(), WB_DRAGMODE_MOVE);
+
+  // Release left button: must release capture and clear drag mode.
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 200, 108));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(win->GetDragMode(), 0u);
+}
+
 }  // namespace
 }  // namespace gui
