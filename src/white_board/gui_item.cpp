@@ -550,9 +550,14 @@ void Widget::CalculateClientPosition() {
   VScrollbar.visible_ = false;
   AdjustClientAreaToFitScrollbars();
 
-  if (p != ClientToScreen(Point(0, 0)) || screen_rect_.Width() < 0) {
-    // this updates all child items for the new position
+  if (screen_rect_.Width() < 0) {
     UpdateScreenRect();
+  }
+  if (p != ClientToScreen(Point(0, 0))) {
+    // Update all child items for the new client origin.
+    for (auto& c : children_) {
+      c->UpdateScreenRect();
+    }
   }
 }
 

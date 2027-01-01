@@ -524,5 +524,37 @@ TEST(GuiItemTest, DetachedWidgetWithoutApplicationAndNullAddChildAreSafe) {
   EXPECT_EQ(detached.GetFont(WB_STATE_HOVER), nullptr);
 }
 
+TEST(GuiItemTest, ClientPaddingChangeUpdatesDescendantScreenRects) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto parent_owner = std::make_unique<TestGuiItem>();
+  parent_owner->Initialize(app.GetRoot(), Rect(10, 20, 310, 220));
+  TestGuiItem* parent = parent_owner.get();
+  app.GetRoot()->AddChild(std::move(parent_owner));
+
+  auto child_owner = std::make_unique<TestGuiItem>();
+  child_owner->Initialize(parent, Rect(5, 7, 105, 107));
+  TestGuiItem* child = child_owner.get();
+  parent->AddChild(std::move(child_owner));
+
+  auto grandchild_owner = std::make_unique<TestGuiItem>();
+  grandchild_owner->Initialize(child, Rect(3, 4, 53, 54));
+  TestGuiItem* grandchild = grandchild_owner.get();
+  child->AddChild(std::move(grandchild_owner));
+
+  EXPECT_EQ(parent->GetScreenRect(), Rect(10, 20, 310, 220));
+  EXPECT_EQ(child->GetScreenRect(), Rect(15, 27, 115, 127));
+  EXPECT_EQ(grandchild->GetScreenRect(), Rect(18, 31, 68, 81));
+
+  // Changing parent's top/left client padding moves ClientToScreen(0, 0)
+  // without changing parent's own screen_rect_; descendants must still update.
+  parent->SetClientPadding(12, 18, 0, 0);
+
+  EXPECT_EQ(parent->GetScreenRect(), Rect(10, 20, 310, 220));
+  EXPECT_EQ(child->GetScreenRect(), Rect(27, 45, 127, 145));
+  EXPECT_EQ(grandchild->GetScreenRect(), Rect(30, 49, 80, 99));
+}
+
 }  // namespace
 }  // namespace gui
