@@ -165,5 +165,35 @@ TEST(AtlasTest, OptimizeAndResetRepackAndMaintainValidWhitePixelUV) {
   EXPECT_EQ(uv1.Size(), Size(16, 16));
 }
 
+TEST(AtlasTest, DeleteImageRefusesToDeleteInternalWhitePixel) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(8 * 8 * 4, 0xFF);
+
+  // Atlas constructs its internal 2x2 white pixel immediately before the first
+  // user image handle is issued.
+  const AtlasHandle user_handle =
+      atlas.AddImage(pixels.data(), 8, 8, Rect(0, 0, 8, 8));
+  ASSERT_GT(user_handle, 1);
+  const AtlasHandle white_pixel_handle = user_handle - 1;
+  ASSERT_EQ(atlas.GetSize(white_pixel_handle), Size(2, 2));
+
+  // Attempting to delete the internal white pixel must be ignored so
+  // white_pixel_ cannot dangle across Optimize() / Reset().
+  atlas.DeleteImage(white_pixel_handle);
+
+  EXPECT_EQ(atlas.GetSize(white_pixel_handle), Size(2, 2));
+  Rect uv;
+  EXPECT_TRUE(atlas.RequestImageUse(white_pixel_handle, &uv));
+  EXPECT_EQ(uv.Size(), Size(2, 2));
+
+  EXPECT_TRUE(atlas.Optimize());
+  atlas.Reset();
+  const math::Vector2 wp = atlas.GetWhitePixelUV();
+  EXPECT_GE(wp.x, 0.0f);
+  EXPECT_LT(wp.x, 64.0f);
+  EXPECT_GE(wp.y, 0.0f);
+  EXPECT_LT(wp.y, 64.0f);
+}
+
 }  // namespace
 }  // namespace gui
