@@ -21,6 +21,7 @@ import :css_item;
 import :draw_api;
 import :font;
 import :message_enum;
+import :scrollbar;
 import :skin;
 import renderer;
 
@@ -82,48 +83,6 @@ enum ItemVisualComponent {
   WB_ITEM_COUNT,  // don't remove this, used as array size
 };
 
-enum ScrollDragMode {
-  WB_SCROLLDRAG_NONE = 0,
-  WB_SCROLLDRAG_BUTTON1,
-  WB_SCROLLDRAG_UP,
-  WB_SCROLLDRAG_THUMB,
-  WB_SCROLLDRAG_DOWN,
-  WB_SCROLLDRAG_BUTTON2,
-};
-
-class ScrollbarParams {
- public:
-  ScrollbarParams()
-      : enabled_(false),
-        dynamic_(false),
-        visible_(false),
-        min_scroll_(0),
-        max_scroll_(0),
-        scroll_pos_(0),
-        view_size_(0),
-        drag_mode_(WB_SCROLLDRAG_NONE),
-        drag_start_position_(0) {}
-
-  bool enabled_;  // determines whether the scrollbar will be displayed at all
-  bool dynamic_;  // if true the scrollbar disappears when not needed
-  bool visible_;  // if true the client area has been adjusted so the scrollbar
-                  // can fit
-
-  // position data
-  int32_t min_scroll_, max_scroll_;
-  int32_t scroll_pos_;
-  int32_t view_size_;
-
-  // dragging data
-  ScrollDragMode drag_mode_;
-  int32_t drag_start_position_;
-};
-
-struct ScrollState {
-  ScrollbarParams horizontal;
-  ScrollbarParams vertical;
-};
-
 class DisplayState {
  public:
   DisplayState() = default;
@@ -170,6 +129,7 @@ class CssPropertyBatch {
 class Widget : public CSS {
   friend Application;  // so we don't directly expose the message handling
                        // functions to the user
+  friend class ScrollController;
  public:
   ~Widget() override;
 
@@ -461,18 +421,8 @@ class Widget : public CSS {
 
   [[nodiscard]] virtual bool Focusable() const;
 
-  ScrollState& EnsureScrollState();
-  bool HandleScrollbarMessage(const Message& message);
-  virtual void AdjustClientAreaToFitScrollbars();
-  virtual void ScrollbarHelperFunct(ScrollbarParams& s, int32_t* r,
-                                    bool ScrollbarNeeded);
-  virtual bool ScrollbarRequired(const ScrollbarParams& s);
-  virtual void DrawScrollbarButton(DrawAPI* API, ScrollbarParams& s,
-                                   math::Rect& r, ItemVisualComponent Button);
-  virtual void DrawHScrollbar(DrawAPI* API);
-  virtual void DrawVScrollbar(DrawAPI* API);
-  virtual void HandleHScrollbarClick(ScrollDragMode m);
-  virtual void HandleVScrollbarClick(ScrollDragMode m);
+  ScrollController& EnsureScrollState();
+  void AdjustClientAreaToFitScrollbars();
   virtual bool AllowMouseHighlightWhileCaptureItem() const { return false; }
 
   bool ScanPXValue(std::string_view Value, int32_t* Result,
@@ -483,7 +433,6 @@ class Widget : public CSS {
   Widget* ChildSearcherFunct(std::string_view value,
                              std::string_view type = "");
 
-  ItemState GetScrollbarState(ItemVisualComponent Component, math::Rect r);
   void MarkSubtreeForDeletion();
   virtual void ChangeContentOffset(math::Point ContentOff);
 
@@ -517,10 +466,8 @@ class Widget : public CSS {
   bool disabled_ = false;
   bool force_mouse_transparent_ = false;
   std::atomic<bool> marked_for_deletion_{false};
-  int32_t scrollbar_size_ = 16;
-  int32_t scrollbar_button_size_ = 16;
-  int32_t scrollbar_thumb_minimal_size_ = 4;
-  std::unique_ptr<ScrollState> scroll_state_;
+  ScrollbarMetrics scroll_metrics_;
+  std::unique_ptr<ScrollController> scroll_state_;
 
   void* data_ = nullptr;
 };
