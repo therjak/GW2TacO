@@ -155,6 +155,7 @@ class Application : public renderer::WindowHandlerPlatform {
 
  private:
   bool Initialize();
+  void ReleaseOSMouseCapture();
   bool GenerateGUIFromXML(Widget* Root, xml::XMLDocument* doc);
   bool SendMessageToItem(const Message& Message, Widget* Target);
   void ProcessMessage(Message& message);
@@ -192,6 +193,7 @@ class Application : public renderer::WindowHandlerPlatform {
   bool destroying_ = false;
   bool updating_mouse_item_ = false;
   bool mouse_item_update_pending_ = false;
+  bool releasing_os_capture_ = false;
   bool screenshot_requested_ = false;
   std::string screen_shot_name_;
   MouseClickRepeatMode click_repeater_mode_;

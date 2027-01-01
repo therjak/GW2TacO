@@ -225,6 +225,16 @@ int32_t Application::GetKeyboardRepeatTime() {
   return GetKeyboardRepeatIntervalMs();
 }
 
+void Application::ReleaseOSMouseCapture() {
+  struct ScopedFlag {
+    bool& flag;
+    bool prev;
+    explicit ScopedFlag(bool& f) : flag(f), prev(f) { flag = true; }
+    ~ScopedFlag() { flag = prev; }
+  } guard(releasing_os_capture_);
+  SetMouseCapture(false);
+}
+
 LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   switch (uMsg) {
     case WM_ACTIVATE:
@@ -236,7 +246,7 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
         middle_ = false;
         click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
         ReleaseCapture();
-        SetMouseCapture(false);
+        ReleaseOSMouseCapture();
       }
       break;
     case WM_CANCELMODE:
@@ -245,9 +255,10 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
       middle_ = false;
       click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
       ReleaseCapture();
-      SetMouseCapture(false);
+      ReleaseOSMouseCapture();
       break;
     case WM_CAPTURECHANGED:
+      if (releasing_os_capture_) break;
       left_ = false;
       right_ = false;
       middle_ = false;
@@ -277,7 +288,7 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_LBUTTONUP: {
       left_ = false;
-      if (!left_ && !right_ && !middle_) SetMouseCapture(false);
+      if (!left_ && !right_ && !middle_) ReleaseOSMouseCapture();
       Point ap = GetClientMousePos();
       Send(Message(this, WBM_LEFTBUTTONUP, 0, ap.x, ap.y));
       if (click_repeater_mode_ == MouseClickRepeatMode::WB_MCR_LEFT) {
@@ -302,7 +313,7 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_RBUTTONUP: {
       right_ = false;
-      if (!left_ && !right_ && !middle_) SetMouseCapture(false);
+      if (!left_ && !right_ && !middle_) ReleaseOSMouseCapture();
       Point ap = GetClientMousePos();
       Send(Message(this, WBM_RIGHTBUTTONUP, 0, ap.x, ap.y));
       if (click_repeater_mode_ == MouseClickRepeatMode::WB_MCR_RIGHT) {
@@ -327,7 +338,7 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_MBUTTONUP: {
       middle_ = false;
-      if (!left_ && !right_ && !middle_) SetMouseCapture(false);
+      if (!left_ && !right_ && !middle_) ReleaseOSMouseCapture();
       Point ap = GetClientMousePos();
       Send(Message(this, WBM_MIDDLEBUTTONUP, 0, ap.x, ap.y));
       if (click_repeater_mode_ == MouseClickRepeatMode::WB_MCR_MIDDLE) {
