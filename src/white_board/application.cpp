@@ -1142,17 +1142,24 @@ bool Application::GenerateGUIFromXMLNode(Widget* Root, const xml::XMLNode& node,
 
 Widget* Application::GenerateUIItem(Widget* Root, const xml::XMLNode& node,
                                     const Rect& Pos) {
-  if (factory_callbacks_.find(node.GetNodeName()) != factory_callbacks_.end()) {
-    return factory_callbacks_[node.GetNodeName()](Root, node, Pos);
+  const std::string tag_name = node.GetNodeName();
+  const auto it = factory_callbacks_.find(tag_name);
+  if (it != factory_callbacks_.end() && it->second) {
+    return it->second(Root, node, Pos);
   }
 
-  Log_Err("[xml2gui] Unknown tag: '{:s}'", node.GetNodeName());
+  Log_Err("[xml2gui] Unknown tag: '{:s}'", tag_name);
   return nullptr;
 }
 
 void Application::RegisterUIFactoryCallback(std::string_view ElementName,
                                             FactoryCallback FactoryCallback) {
-  factory_callbacks_[std::string(ElementName)] = FactoryCallback;
+  const std::string key(ElementName);
+  if (!FactoryCallback) {
+    factory_callbacks_.erase(key);
+    return;
+  }
+  factory_callbacks_[key] = FactoryCallback;
 }
 
 int32_t Application::ParseScreenshotIndex(std::string_view file_name,
