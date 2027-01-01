@@ -436,6 +436,67 @@ void Widget::CalculateWindowPosition(const Size& s) {
                                                   GetPosition()));
 }
 
+void Widget::MarkLayoutDirty() {
+  layout_dirty_ = true;
+  for (Widget* p = parent_; p; p = p->parent_) {
+    if (p->subtree_layout_dirty_) break;
+    p->subtree_layout_dirty_ = true;
+  }
+}
+
+void LayoutWidgetTree(Widget* root) {
+  if (!root || !root->IsLayoutDirty()) return;
+
+  auto layout_node = [](this auto&& self, Widget* node,
+                        bool parent_origin_changed) -> void {
+    if (!node || node->MarkedForDeletion()) return;
+    if (!node->layout_dirty_ && !node->subtree_layout_dirty_ &&
+        !parent_origin_changed) {
+      return;
+    }
+
+    const bool self_dirty = node->layout_dirty_;
+    node->layout_dirty_ = false;
+    node->subtree_layout_dirty_ = false;
+
+    const Point prev_client_origin = node->ClientToScreen(Point(0, 0));
+    const Rect prev_screen_rect = node->screen_rect_;
+
+    if (self_dirty) {
+      node->CalculateClientPosition();
+    }
+
+    if (self_dirty || parent_origin_changed) {
+      if (node->parent_) {
+        node->screen_rect_ = node->position_ +
+                             node->parent_->ClientToScreen(Point(0, 0)) +
+                             node->parent_->content_offset_;
+      } else {
+        node->screen_rect_ = node->position_;
+      }
+    }
+
+    if (node->app_ && prev_screen_rect != node->screen_rect_) {
+      const Point mouse_pos = node->GetMousePos();
+      if (prev_screen_rect.Contains(mouse_pos) !=
+          node->screen_rect_.Contains(mouse_pos)) {
+        node->app_->RequestHoverUpdate();
+      }
+    }
+
+    const bool child_origin_changed =
+        prev_client_origin != node->ClientToScreen(Point(0, 0));
+
+    for (Widget* c : SnapshotChildren(node->children_)) {
+      if (node->MarkedForDeletion()) break;
+      if (c->MarkedForDeletion()) continue;
+      self(c, child_origin_changed);
+    }
+  };
+
+  layout_node(root, false);
+}
+
 void RenderWidgetTree(Widget* root, DrawAPI* api) {
   if (!root || !api) return;
 
@@ -481,6 +542,7 @@ void Widget::ApplyPosition(const Rect& Pos) {
   position_ = Pos;
   CalculateClientPosition();
   UpdateScreenRect();
+  layout_dirty_ = false;
 
   const Rect r2 = GetScreenRect();
 
@@ -646,7 +708,9 @@ void Widget::AddChild(std::unique_ptr<Widget>&& Item) {
   if (marked_for_deletion_.load(std::memory_order_acquire)) {
     Item->MarkSubtreeForDeletion();
   }
+  Widget* added = Item.get();
   children_.emplace_back(std::move(Item));
+  added->MarkLayoutDirty();
 }
 
 void Widget::RemoveChild(const Widget* Item) {
@@ -659,6 +723,7 @@ void Widget::RemoveChild(const Widget* Item) {
     std::swap(item, *it);
     item->parent_ = nullptr;
     children_.erase(it);
+    MarkLayoutDirty();
     if (Application* app = app_) {
       app->UnRegisterSubtree(item.get(), this);
       app->AddToTrash(std::move(item));
@@ -1311,6 +1376,7 @@ void Widget::ContentChanged() {
 void Widget::ChangeContentOffset(Point ContentOff) {
   if (ContentOff == content_offset_) return;
   content_offset_ = ContentOff;
+  MarkLayoutDirty();
   for (uint32_t x = 0; x < NumChildren(); x++) GetChild(x)->UpdateScreenRect();
 }
 

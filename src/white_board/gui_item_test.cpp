@@ -1227,5 +1227,45 @@ TEST(GuiItemTest, RenderWidgetTreeOrdersDrawsAndRestoresDrawState) {
   EXPECT_EQ(api.GetOpacity(), 200u);
 }
 
+TEST(GuiItemTest, LayoutWidgetTreeReconcilesDirtySubtreeAndClearsFlags) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto parent_owner = std::make_unique<TestGuiItem>();
+  parent_owner->Initialize(app.GetRoot(), Rect(10, 20, 310, 220));
+  TestGuiItem* parent = parent_owner.get();
+  app.GetRoot()->AddChild(std::move(parent_owner));
+
+  auto child_owner = std::make_unique<TestGuiItem>();
+  child_owner->Initialize(parent, Rect(5, 7, 105, 107));
+  TestGuiItem* child = child_owner.get();
+  parent->AddChild(std::move(child_owner));
+
+  // Adding children marks the subtree dirty up to root.
+  EXPECT_TRUE(app.GetRoot()->IsLayoutDirty());
+  EXPECT_TRUE(parent->IsLayoutDirty());
+  EXPECT_TRUE(child->IsLayoutDirty());
+
+  LayoutWidgetTree(app.GetRoot());
+
+  // After layout pass, all dirty flags are cleared and screen rects are exact.
+  EXPECT_FALSE(app.GetRoot()->IsLayoutDirty());
+  EXPECT_FALSE(parent->IsLayoutDirty());
+  EXPECT_FALSE(child->IsLayoutDirty());
+  EXPECT_EQ(parent->GetScreenRect(), Rect(10, 20, 310, 220));
+  EXPECT_EQ(child->GetScreenRect(), Rect(15, 27, 115, 127));
+
+  // Marking leaf dirty propagates only up to root; LayoutWidgetTree clears it.
+  child->MarkLayoutDirty();
+  EXPECT_TRUE(app.GetRoot()->IsLayoutDirty());
+  EXPECT_TRUE(parent->IsLayoutDirty());
+  EXPECT_TRUE(child->IsLayoutDirty());
+
+  LayoutWidgetTree(app.GetRoot());
+  EXPECT_FALSE(app.GetRoot()->IsLayoutDirty());
+  EXPECT_FALSE(parent->IsLayoutDirty());
+  EXPECT_FALSE(child->IsLayoutDirty());
+}
+
 }  // namespace
 }  // namespace gui

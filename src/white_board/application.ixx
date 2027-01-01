@@ -73,6 +73,7 @@ class Application : public renderer::WindowHandlerPlatform {
 
   Widget* GetMouseItem();
   Widget* GetMouseCaptureItem();
+  void RequestHoverUpdate();
 
   bool InitFont(std::string_view FontName, FontDescription* Font);
   Font* GetFont(std::string_view FontName);
@@ -142,7 +143,6 @@ class Application : public renderer::WindowHandlerPlatform {
  protected:
   LRESULT WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
   virtual void UpdateMouseItem();
-  void RequestHoverUpdate();
   void ProcessPendingMessages();
   void RecordFrameTime(int32_t frame_time_ms);
   void CleanTrash();
