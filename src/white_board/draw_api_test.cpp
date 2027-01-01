@@ -358,5 +358,34 @@ TEST(DrawAPITest, NullOrZeroDimAtlasAndNullDeviceAreSafeNoOps) {
   EXPECT_TRUE(api.DisplayList().empty());
 }
 
+TEST(DrawAPITest, DrawAtlasElementRotatedDoesNotCullSpriteRotatingIntoCrop) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(16 * 16 * 4, 255);
+  const AtlasHandle handle =
+      atlas.AddImage(pixels.data(), 16, 16, Rect(0, 0, 16, 16));
+  ASSERT_NE(handle, 0u);
+
+  TestDrawAPI api;
+  api.BindAtlas(&atlas);
+  api.SetParentCropRect(Rect(0, 0, 100, 100));
+  api.SetCropRect(Rect(0, 0, 100, 100));
+
+  // Unrotated rect [102, 112] x [20, 80] is outside crop [0, 100] x [0, 100],
+  // but rotated 90 degrees around (107, 50) it spans [77, 137] x [45, 55] and
+  // enters the crop rect.
+  constexpr float kHalfPi = 1.5707963267948966f;
+  api.DrawAtlasElementRotated(handle, Rect(102, 20, 112, 80),
+                              Color(0xffffffff), kHalfPi);
+
+  ASSERT_GE(api.DisplayList().size(), 3u);
+  EXPECT_EQ(api.DisplayList().size() % 3u, 0u);
+  for (const Vertex& v : api.DisplayList()) {
+    EXPECT_GE(v.pos.x, -1e-4f);
+    EXPECT_LE(v.pos.x, 100.0f + 1e-4f);
+    EXPECT_GE(v.pos.y, -1e-4f);
+    EXPECT_LE(v.pos.y, 100.0f + 1e-4f);
+  }
+}
+
 }  // namespace
 }  // namespace gui

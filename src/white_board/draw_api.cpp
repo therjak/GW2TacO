@@ -391,6 +391,11 @@ void DrawAPI::RenderDisplayList() {
   if (display_list_.empty()) return;
   if (!vertex_buffer_ || !device_) return;
 
+  struct DisplayListClearGuard {
+    std::vector<Vertex>& list;
+    ~DisplayListClearGuard() { list.clear(); }
+  } clear_guard{display_list_};
+
   // update texture atlas if needed
   if (atlas_ &&
       device_->GetTexture(renderer::Sampler::kPs0) == atlas_->GetTexture()) {
@@ -1005,10 +1010,27 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
 void DrawAPI::DrawAtlasElementRotated(AtlasHandle h, const Rect& position,
                                       Color color, float rotation) {
   if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
+  if (position.Width() <= 0 || position.Height() <= 0) return;
+  if (crop_rect_.Width() <= 0 || crop_rect_.Height() <= 0) return;
 
   const Rect pos = position + offset_;
+  const Vector2 tl(static_cast<float>(pos.x1), static_cast<float>(pos.y1));
+  const Vector2 br(static_cast<float>(pos.x2), static_cast<float>(pos.y2));
+  const Vector2 center = (tl + br) / 2.0f;
+  const auto a = math::Rotate2D(Vector2(tl.x, tl.y), center, rotation);
+  const auto b = math::Rotate2D(Vector2(br.x, tl.y), center, rotation);
+  const auto c = math::Rotate2D(Vector2(br.x, br.y), center, rotation);
+  const auto d = math::Rotate2D(Vector2(tl.x, br.y), center, rotation);
 
-  if (!crop_rect_.Intersects(pos)) {
+  const float min_x = std::min({a.x, b.x, c.x, d.x});
+  const float max_x = std::max({a.x, b.x, c.x, d.x});
+  const float min_y = std::min({a.y, b.y, c.y, d.y});
+  const float max_y = std::max({a.y, b.y, c.y, d.y});
+
+  if (max_x <= static_cast<float>(crop_rect_.x1) ||
+      min_x >= static_cast<float>(crop_rect_.x2) ||
+      max_y <= static_cast<float>(crop_rect_.y1) ||
+      min_y >= static_cast<float>(crop_rect_.y2)) {
     // pre-cull invisible items to spare unneeded atlas use
     return;
   }
