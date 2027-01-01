@@ -542,13 +542,26 @@ void Widget::OnMouseLeave() {
 
 void Widget::CalculateClientPosition() {
   const Point p = ClientToScreen(Point(0, 0));
+  const Rect prev_client_rect = client_rect_;
+  const bool prev_h_visible = HScrollbar.visible_;
+  const bool prev_v_visible = VScrollbar.visible_;
 
   client_rect_ = GetPositionDescriptor().GetPadding(GetWindowRect().Size(),
                                                     GetBorderSizes());
 
   HScrollbar.visible_ = false;
   VScrollbar.visible_ = false;
-  AdjustClientAreaToFitScrollbars();
+  ScrollbarHelperFunct(VScrollbar, &client_rect_.x2,
+                       ScrollbarRequired(VScrollbar));
+  ScrollbarHelperFunct(HScrollbar, &client_rect_.y2,
+                       ScrollbarRequired(HScrollbar));
+
+  if (app_ &&
+      (HScrollbar.visible_ != prev_h_visible ||
+       VScrollbar.visible_ != prev_v_visible) &&
+      client_rect_ != prev_client_rect) {
+    app_->Send(Message(app_, WBM_CLIENTAREACHANGED, GetGuid()));
+  }
 
   if (screen_rect_.Width() < 0) {
     UpdateScreenRect();
