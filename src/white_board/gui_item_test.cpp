@@ -514,5 +514,27 @@ TEST(GuiItemTest, ApplyStyleHandlesEmptyPropertyAndHighOpacityWithoutUB) {
       Color(0x00000000));
 }
 
+TEST(GuiItemTest, WindowNullTitleCtorAndTitleElementPosPreservedAfterStyle) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Passing nullptr for title must not invoke UB.
+  Window* win =
+      Window::Create(app.GetRoot(), Rect(50, 50, 350, 250), nullptr);
+  EXPECT_EQ(win->GetTitle(), "");
+
+  const Rect expected_title_pos =
+      win->GetElementPos(WindowElement::WB_WINELEMENT_TITLE);
+  EXPECT_EQ(expected_title_pos.Width(), win->GetWindowRect().Width());
+  EXPECT_EQ(expected_title_pos.Height(), 15);
+
+  // Applying a non-pseudo style must not shrink WB_WINELEMENT_TITLE to 10x10.
+  EXPECT_TRUE(win->ApplyStyle("border", "2px", {}));
+  const Rect after_style_pos =
+      win->GetElementPos(WindowElement::WB_WINELEMENT_TITLE);
+  EXPECT_EQ(after_style_pos.Width(), win->GetWindowRect().Width());
+  EXPECT_EQ(after_style_pos.Height(), 15);
+}
+
 }  // namespace
 }  // namespace gui
