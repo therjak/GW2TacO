@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <windows.h>
 
 #include <memory>
 #include <utility>
@@ -17,9 +18,29 @@ class TestBoxApplication : public Application {
   void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
     SetRoot(Root::Create(bounds));
   }
+
+  void SetCtrlStateForTest(bool ctrl) {
+    InjectMessage(ctrl ? WM_KEYDOWN : WM_KEYUP, VK_CONTROL, 0);
+  }
 };
 
-class TestBoxChild : public Widget {};
+class TestBoxChild : public Widget {
+ public:
+  int move_count() const { return move_count_; }
+  int resize_count() const { return resize_count_; }
+  void ResetCounts() {
+    move_count_ = 0;
+    resize_count_ = 0;
+  }
+
+ protected:
+  void OnMove(const math::Point& /*p*/) override { ++move_count_; }
+  void OnResize(const math::Size& /*s*/) override { ++resize_count_; }
+
+ private:
+  int move_count_ = 0;
+  int resize_count_ = 0;
+};
 
 TEST(BoxTest, RearrangeHandlesEmptyFixedOnlyAndOverflowingChildren) {
   TestBoxApplication app;
@@ -195,6 +216,63 @@ TEST(BoxTest, FillSizingWithCenterAndRightBottomAlignmentUsesPostFillSizes) {
 
   EXPECT_EQ(vw1->GetPosition(), Rect(0, 0, 20, 100));
   EXPECT_EQ(vw2->GetPosition(), Rect(0, 110, 20, 210));
+}
+
+TEST(BoxTest, RepositionChildReportsAccurateMovedAndResizedFlags) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 0, 200, 200));
+  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
+
+  auto child_owner = std::make_unique<TestBoxChild>();
+  child_owner->Initialize(vbox, Rect(0, 0, 50, 30));
+  TestBoxChild* child = child_owner.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(child_owner));
+  child->ResetCounts();
+
+  // Resize only (same TopLeft): OnResize fires, OnMove must NOT fire.
+  Message resize_only(&app, WBM_REPOSITION, child->GetGuid(),
+                      Rect(0, 0, 80, 40), false, true);
+  EXPECT_TRUE(static_cast<Widget*>(vbox)->MessageProc(resize_only));
+  EXPECT_EQ(child->move_count(), 0);
+  EXPECT_EQ(child->resize_count(), 1);
+
+  child->ResetCounts();
+  // Move only (same Size): OnMove fires, OnResize must NOT fire.
+  Message move_only(&app, WBM_REPOSITION, child->GetGuid(),
+                    Rect(10, 15, 90, 55), true, false);
+  EXPECT_TRUE(static_cast<Widget*>(vbox)->MessageProc(move_only));
+  EXPECT_GE(child->move_count(), 1);
+  EXPECT_EQ(child->resize_count(), 0);
+}
+
+TEST(BoxTest, MouseWheelOnlyConsumesWhenChildrenOverflowClientHeight) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+  app.SetCtrlStateForTest(true);
+
+  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 0, 100, 100));
+  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
+  vbox->EnableVScrollbar(true, false);
+
+  auto c1 = std::make_unique<TestBoxChild>();
+  c1->Initialize(vbox, Rect(0, 0, 50, 40));
+  static_cast<Widget*>(vbox)->AddChild(std::move(c1));
+
+  // Children height (40) <= client height (100): wheel must not be consumed.
+  Message wheel_down(&app, WBM_MOUSEWHEEL, vbox->GetGuid(), -1);
+  EXPECT_FALSE(static_cast<Widget*>(vbox)->MessageProc(wheel_down));
+  EXPECT_EQ(vbox->GetVScrollbarPos(), 0);
+
+  // Add another child so total height (200) > client height (100): wheel must
+  // be consumed and scroll down.
+  auto c2 = std::make_unique<TestBoxChild>();
+  c2->Initialize(vbox, Rect(0, 0, 50, 160));
+  static_cast<Widget*>(vbox)->AddChild(std::move(c2));
+
+  EXPECT_TRUE(static_cast<Widget*>(vbox)->MessageProc(wheel_down));
+  EXPECT_GT(vbox->GetVScrollbarPos(), 0);
 }
 
 }  // namespace
