@@ -213,33 +213,39 @@ bool Window::MessageProc(const Message& message) {
     case WBM_LEFTBUTTONDOWN:
       if (Widget::MessageProc(message)) return true;
       if (GetMouseItem() == this) {
-        SetCapture();
-        SavePosition();
-
         if (style_ & WB_WINDOW_CLOSEABLE) {
           if (GetElementPos(WindowElement::WB_WINELEMENT_CLOSE)
                   .Contains(ScreenToClient(message.GetPosition()))) {
             drag_mode_ = WB_DRAGMODE_CLOSEBUTTON;
+            SetCapture();
+            SavePosition();
             return true;
           }
         }
 
         if (style_ & WB_WINDOW_RESIZABLE) {
-          drag_mode_ = GetBorderSelectionArea(message.GetPosition());
-          if (drag_mode_ & WB_DRAGMASK) return true;
+          const uint32_t area = GetBorderSelectionArea(message.GetPosition());
+          if (area & WB_DRAGMASK) {
+            drag_mode_ = area;
+            SetCapture();
+            SavePosition();
+            return true;
+          }
         }
 
         if (style_ & WB_WINDOW_MOVEABLE) {
           if (!GetClientRect().Contains(
                   ScreenToClient(message.GetPosition()))) {
             drag_mode_ = WB_DRAGMODE_MOVE;
+            SetCapture();
+            SavePosition();
             return true;
           }
         }
 
         drag_mode_ = 0;
       }
-      break;
+      return false;
 
     case WBM_MOUSEMOVE:
       if (Widget::MessageProc(message)) return true;
@@ -269,7 +275,7 @@ bool Window::MessageProc(const Message& message) {
           return true;
         }
       }
-      break;
+      return false;
 
     case WBM_LEFTBUTTONUP:
       if (Widget::MessageProc(message)) return true;
@@ -290,7 +296,7 @@ bool Window::MessageProc(const Message& message) {
           return b;
         }
       }
-      break;
+      return false;
 
     case WBM_CLOSE:
       if (message.GetTarget() == GetGuid()) {
