@@ -251,5 +251,85 @@ TEST(DrawAPITest, MaxBatchVerticesAlignsToPrimitiveStride) {
   EXPECT_EQ(tri_batch, 16383u);
 }
 
+TEST(DrawAPITest, ZeroSizedAndInvertedRectsEmitNoVerticesOrNaNs) {
+  TestDrawAPI api;
+  api.SetParentCropRect(Rect(0, 0, 100, 100));
+  api.SetCropRect(Rect(0, 0, 100, 100));
+
+  // Zero-width and zero-height partially outside crop_rect_ previously divided
+  // by 0 and emitted NaN UVs.
+  api.DrawRect(Rect(10, -10, 10, 50), 0.0f, 0.0f, 1.0f, 1.0f,
+               Color(0xffffffff));
+  api.DrawRect(Rect(-10, 10, 50, 10), 0.0f, 0.0f, 1.0f, 1.0f,
+               Color(0xffffffff));
+  api.DrawRect(Rect(50, 50, 10, 10), 0.0f, 0.0f, 1.0f, 1.0f, Color(0xffffffff));
+  api.DrawRectRotated(Rect(10, -10, 10, 50), 0.0f, 0.0f, 1.0f, 1.0f,
+                      Color(0xffffffff), 0.5f);
+  EXPECT_TRUE(api.DisplayList().empty());
+}
+
+TEST(DrawAPITest, DrawRectRotatedClipsAfterRotationInsideCropRect) {
+  TestDrawAPI api;
+  const Rect crop(0, 0, 100, 100);
+  api.SetParentCropRect(crop);
+  api.SetCropRect(crop);
+
+  // 40x40 square centered at (90, 50) rotated 45 deg extends past x = 100.
+  constexpr float kQuarterPi = 0.78539816339f;
+  api.DrawRectRotated(Rect(70, 30, 110, 70), 0.0f, 0.0f, 1.0f, 1.0f,
+                      Color(0xffffffff), kQuarterPi);
+
+  const auto& vertices = api.DisplayList();
+  ASSERT_GE(vertices.size(), 3u);
+  EXPECT_EQ(vertices.size() % 3u, 0u);
+  for (const Vertex& v : vertices) {
+    EXPECT_FALSE(std::isnan(v.pos.x));
+    EXPECT_FALSE(std::isnan(v.pos.y));
+    EXPECT_FALSE(std::isnan(v.uv.x));
+    EXPECT_FALSE(std::isnan(v.uv.y));
+    EXPECT_GE(v.pos.x, -1e-4f);
+    EXPECT_LE(v.pos.x, 100.0f + 1e-4f);
+    EXPECT_GE(v.pos.y, -1e-4f);
+    EXPECT_LE(v.pos.y, 100.0f + 1e-4f);
+  }
+}
+
+TEST(DrawAPITest, LinesAndTrianglesRespectOpacity) {
+  Atlas atlas(64, 64);
+  TestDrawAPI api;
+  api.BindAtlas(&atlas);
+  api.SetParentCropRect(Rect(0, 0, 100, 100));
+  api.SetCropRect(Rect(0, 0, 100, 100));
+
+  // Opacity 0 must emit no line or triangle vertices.
+  api.SetOpacity(0);
+  api.DrawLine(Point(10, 10), Point(90, 90), Color(0xffffffff),
+               Color(0xffffffff));
+  api.DrawTriangle(Point(10, 10), Point(90, 10), Point(50, 90), 0.0f, 0.0f,
+                   1.0f, 0.0f, 0.5f, 1.0f, Color(0xffffffff), Color(0xffffffff),
+                   Color(0xffffffff));
+  EXPECT_TRUE(api.DisplayList().empty());
+
+  // Half opacity scales vertex alpha for both lines and triangles.
+  api.SetOpacity(128);
+  api.DrawLine(Point(10, 10), Point(90, 90), Color(0xffffffff),
+               Color(0xffffffff));
+  ASSERT_EQ(api.DisplayList().size(), 2u);
+  EXPECT_EQ(api.DisplayList()[0].color.A(), 128u);
+  EXPECT_EQ(api.DisplayList()[1].color.A(), 128u);
+
+  TestDrawAPI tri_api;
+  tri_api.SetParentCropRect(Rect(0, 0, 100, 100));
+  tri_api.SetCropRect(Rect(0, 0, 100, 100));
+  tri_api.SetOpacity(128);
+  tri_api.DrawTriangle(Point(10, 10), Point(90, 10), Point(50, 90), 0.0f, 0.0f,
+                       1.0f, 0.0f, 0.5f, 1.0f, Color(0xffffffff),
+                       Color(0xffffffff), Color(0xffffffff));
+  ASSERT_EQ(tri_api.DisplayList().size(), 3u);
+  for (const Vertex& v : tri_api.DisplayList()) {
+    EXPECT_EQ(v.color.A(), 128u);
+  }
+}
+
 }  // namespace
 }  // namespace gui

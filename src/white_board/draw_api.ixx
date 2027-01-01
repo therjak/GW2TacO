@@ -119,7 +119,8 @@ class DrawAPI {
   void SetAtlas(Atlas* atlas) { atlas_ = atlas; }
 
  private:
-  static constexpr size_t kMaxClippedTriangleVertices = 7;
+  // Up to 7 vertices for a clipped triangle, 8 for a clipped convex quad.
+  static constexpr size_t kMaxClippedTriangleVertices = 8;
 
   void AddDisplayRect(const math::Rect& r, float u1, float v1, float u2,
                       float v3, Color a);
