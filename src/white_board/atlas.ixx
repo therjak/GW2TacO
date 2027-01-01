@@ -104,6 +104,7 @@ class Atlas {
 
  private:
   bool PackImage(AtlasImage* img);
+  bool RequestImageUseLocked(AtlasHandle h, math::Rect* UV);
 
   void FlushCache();
   AtlasNode* GetNodeCached(AtlasHandle Handle);
@@ -125,7 +126,7 @@ class Atlas {
   // recalculated on each optimization and reset
   math::Point white_pixel_position_;
 
-  std::mutex mtx_;
+  mutable std::mutex mtx_;
 };
 
 }  // namespace gui
