@@ -50,8 +50,8 @@ Application::Application()
     : WindowHandlerPlatform(),
       draw_api_(std::make_unique<DrawAPI>()),
       last_frame_time_(0),
-      mouse_capture_item_(nullptr),
-      mouse_item_(nullptr),
+      mouse_capture_item_guid_(0),
+      mouse_item_guid_(0),
       skin_(std::make_unique<Skin>()),
       root_(nullptr),
       default_font_(nullptr),
@@ -76,8 +76,8 @@ Application::Application()
 
 Application::~Application() {
   destroying_ = true;
-  mouse_capture_item_ = nullptr;
-  mouse_item_ = nullptr;
+  mouse_capture_item_guid_ = 0;
+  mouse_item_guid_ = 0;
   root_.reset();
   CleanTrash();
   items_.clear();
@@ -104,9 +104,7 @@ bool Application::SendMessageToItem(const Message& message, Widget* Target) {
   }
 
   for (size_t i = message_path.size(); i > 0; --i) {
-    const WBGUID guid = message_path[i - 1];
-    Widget* item = (root_ && guid == root_->GetGuid()) ? root_.get()
-                                                       : FindItemByGuid(guid);
+    Widget* item = ResolveItem(message_path[i - 1]);
     if (!item || item->MarkedForDeletion()) continue;
     if (item->MessageProc(message)) return true;
   }
@@ -141,13 +139,13 @@ void Application::ProcessMessage(Message& message) {
       mid_down_pos_ = Point(message.GetPosition());
     }
 
-    if (mouse_capture_item_) {
-      if (mouse_capture_item_->MarkedForDeletion()) {
-        mouse_capture_item_ = nullptr;
+    if (Widget* capture = GetMouseCaptureItem()) {
+      if (capture->MarkedForDeletion()) {
+        mouse_capture_item_guid_ = 0;
       } else {
         // mouse messages are captured by this item, send
         // them directly there
-        mouse_capture_item_->MessageProc(message);
+        capture->MessageProc(message);
         return;
       }
     }
@@ -186,9 +184,7 @@ void Application::ProcessMessage(Message& message) {
   }
 
   for (size_t i = message_path.size(); i > 0; --i) {
-    const WBGUID guid = message_path[i - 1];
-    Widget* item = (root_ && guid == root_->GetGuid()) ? root_.get()
-                                                       : FindItemByGuid(guid);
+    Widget* item = ResolveItem(message_path[i - 1]);
     if (!item || item->MarkedForDeletion()) continue;
     if (item->MessageProc(message)) return;
   }
@@ -517,23 +513,24 @@ void Application::RegisterItem(Widget* Item) {
 
 void Application::UnRegisterItem(Widget* Item) {
   if (!Item) return;
-  if (mouse_capture_item_ &&
-      (mouse_capture_item_ == Item ||
-       mouse_capture_item_->FindItemInParentTree(Item))) {
-    mouse_capture_item_ = nullptr;
+  Widget* capture = GetMouseCaptureItem();
+  if (capture && (capture == Item || capture->FindItemInParentTree(Item))) {
+    mouse_capture_item_guid_ = 0;
   }
+
+  Widget* current_mouse = GetMouseItem();
+  const bool was_mouse_item =
+      current_mouse &&
+      (current_mouse == Item || current_mouse->FindItemInParentTree(Item));
+
   items_.erase(Item->GetGuid());
 
-  const bool was_mouse_item =
-      mouse_item_ &&
-      (mouse_item_ == Item || mouse_item_->FindItemInParentTree(Item));
   if (was_mouse_item) {
     Widget* surviving = Item->GetParent();
-    if (surviving && surviving != root_.get() &&
-        FindItemByGuid(surviving->GetGuid()) != surviving) {
+    if (surviving && ResolveItem(surviving->GetGuid()) != surviving) {
       surviving = nullptr;
     }
-    mouse_item_ = surviving;
+    mouse_item_guid_ = surviving ? surviving->GetGuid() : 0;
   }
 
   // Read cached screen_rect_ directly rather than calling virtual
@@ -557,19 +554,20 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
 
   auto unregister_node = [&](auto&& self, Widget* node) -> void {
     if (!node) return;
-    if (mouse_capture_item_ &&
-        (mouse_capture_item_ == node ||
-         mouse_capture_item_->FindItemInParentTree(node))) {
-      mouse_capture_item_ = nullptr;
-    }
-    if (items_.erase(node->GetGuid()) > 0) {
-      any_erased = true;
+    Widget* capture = GetMouseCaptureItem();
+    if (capture && (capture == node || capture->FindItemInParentTree(node))) {
+      mouse_capture_item_guid_ = 0;
     }
 
-    if (mouse_item_ &&
-        (mouse_item_ == node || mouse_item_->FindItemInParentTree(node))) {
-      mouse_item_ = nullptr;
+    Widget* current_mouse = GetMouseItem();
+    if (current_mouse &&
+        (current_mouse == node || current_mouse->FindItemInParentTree(node))) {
+      mouse_item_guid_ = 0;
       was_mouse_item = true;
+    }
+
+    if (items_.erase(node->GetGuid()) > 0) {
+      any_erased = true;
     }
 
     if (node->GetScreenRect().Contains(mouse_pos_)) {
@@ -585,11 +583,11 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
   unregister_node(unregister_node, Item);
 
   if (was_mouse_item) {
-    if (surviving_parent && surviving_parent != root_.get() &&
-        FindItemByGuid(surviving_parent->GetGuid()) != surviving_parent) {
+    if (surviving_parent &&
+        ResolveItem(surviving_parent->GetGuid()) != surviving_parent) {
       surviving_parent = nullptr;
     }
-    mouse_item_ = surviving_parent;
+    mouse_item_guid_ = surviving_parent ? surviving_parent->GetGuid() : 0;
   }
 
   if (!destroying_ && (was_mouse_item || (any_erased && contained_mouse))) {
@@ -662,17 +660,23 @@ Widget* Application::FindItemByGuid(WBGUID Guid, const TCHAR* type) const {
   return nullptr;
 }
 
+Widget* Application::ResolveItem(WBGUID guid) const {
+  if (guid == 0) return nullptr;
+  if (root_ && guid == root_->GetGuid()) return root_.get();
+  return FindItemByGuid(guid);
+}
+
 void Application::Send(const Message& message) {
   std::scoped_lock l(message_buffer_mutex_);
   message_buffer_.emplace_back(message);
 }
 
 Widget* Application::SetCapture(Widget* Capturer) {
+  Widget* old = GetMouseCaptureItem();
   if (Capturer && Capturer->MarkedForDeletion()) {
-    return mouse_capture_item_;
+    return old;
   }
-  Widget* old = mouse_capture_item_;
-  mouse_capture_item_ = Capturer;
+  mouse_capture_item_guid_ = Capturer ? Capturer->GetGuid() : 0;
   if (old && old != Capturer && !destroying_ && !old->MarkedForDeletion()) {
     old->OnCaptureLost();
   }
@@ -680,8 +684,8 @@ Widget* Application::SetCapture(Widget* Capturer) {
 }
 
 bool Application::ReleaseCapture() {
-  Widget* old = mouse_capture_item_;
-  mouse_capture_item_ = nullptr;
+  Widget* old = GetMouseCaptureItem();
+  mouse_capture_item_guid_ = 0;
   if (old && !destroying_ && !old->MarkedForDeletion()) {
     old->OnCaptureLost();
   }
@@ -701,21 +705,14 @@ void Application::UpdateMouseItem() {
     ~UpdateMouseItemGuard() { active = false; }
   } guard{updating_mouse_item_};
 
-  auto resolve_widget = [&](WBGUID guid) -> Widget* {
-    if (root_ && guid == root_->GetGuid()) {
-      return root_.get();
-    }
-    return FindItemByGuid(guid);
-  };
-
   constexpr int kMaxMouseUpdatePasses = 16;
   for (int pass = 0; pass < kMaxMouseUpdatePasses; ++pass) {
     mouse_item_update_pending_ = false;
     if (destroying_) break;
 
-    Widget* const mouse_item_old = mouse_item_;
+    Widget* const mouse_item_old = GetMouseItem();
     Widget* const mouse_item_new = GetItemUnderMouse(mouse_pos_, WBM_MOUSEMOVE);
-    mouse_item_ = mouse_item_new;
+    mouse_item_guid_ = mouse_item_new ? mouse_item_new->GetGuid() : 0;
 
     if (mouse_item_new != mouse_item_old) {
       std::vector<WBGUID> leave_guids;
@@ -738,14 +735,14 @@ void Application::UpdateMouseItem() {
 
       for (WBGUID guid : leave_guids) {
         if (destroying_) break;
-        Widget* item = resolve_widget(guid);
+        Widget* item = ResolveItem(guid);
         if (!item || item->MarkedForDeletion()) continue;
         item->OnMouseLeave();
       }
 
       for (WBGUID guid : enter_guids) {
         if (destroying_) break;
-        Widget* item = resolve_widget(guid);
+        Widget* item = ResolveItem(guid);
         if (!item || item->MarkedForDeletion()) continue;
         item->OnMouseEnter();
       }
@@ -765,9 +762,11 @@ void Application::CleanTrash() {
   }
 }
 
-Widget* Application::GetMouseItem() { return mouse_item_; }
+Widget* Application::GetMouseItem() { return ResolveItem(mouse_item_guid_); }
 
-Widget* Application::GetMouseCaptureItem() { return mouse_capture_item_; }
+Widget* Application::GetMouseCaptureItem() {
+  return ResolveItem(mouse_capture_item_guid_);
+}
 
 bool Application::InitFont(std::string_view FontName, FontDescription* Font) {
   if (!Font) return false;
