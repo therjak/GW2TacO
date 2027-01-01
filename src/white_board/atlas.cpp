@@ -2,6 +2,9 @@ module;
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -71,6 +74,19 @@ AtlasImage::AtlasImage()
       handle_(atlas_handle.fetch_add(1, std::memory_order_relaxed)),
       required_(false) {}
 
+namespace {
+
+bool ComputeRgbaBufferSize(int32_t width, int32_t height, size_t* out_size) {
+  if (width <= 0 || height <= 0) return false;
+  const uint64_t pixels =
+      static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+  if (pixels > std::numeric_limits<size_t>::max() / 4) return false;
+  *out_size = static_cast<size_t>(pixels * 4);
+  return true;
+}
+
+}  // namespace
+
 AtlasImage::AtlasImage(const uint8_t* SourceImage, int32_t SrcXRes,
                        int32_t SrcYRes, const Rect& Source)
     : image_(nullptr),
@@ -78,32 +94,37 @@ AtlasImage::AtlasImage(const uint8_t* SourceImage, int32_t SrcXRes,
       y_res_(Source.Height()),
       handle_(atlas_handle.fetch_add(1, std::memory_order_relaxed)),
       required_(false) {
-  if (Source.Area() > 0) {
-    image_ = std::make_unique<uint8_t[]>(x_res_ * y_res_ * 4);
-    memset(image_.get(), 0, x_res_ * y_res_ * 4);
+  size_t byte_size = 0;
+  if (!SourceImage || SrcXRes <= 0 || SrcYRes <= 0 ||
+      !ComputeRgbaBufferSize(x_res_, y_res_, &byte_size)) {
+    x_res_ = 0;
+    y_res_ = 0;
+    return;
+  }
 
-    uint8_t* i = image_.get();
+  if (Source.x1 < 0 || Source.y1 < 0 || Source.x2 > SrcXRes ||
+      Source.y2 > SrcYRes) {
+    Log_Err("[gui] Atlas source image out of bounds, failed to add image");
+    x_res_ = 0;
+    y_res_ = 0;
+    return;
+  }
 
-    for (int32_t y = 0; y < y_res_; y++) {
-      if (y + Source.y1 < 0 || y + Source.y1 >= SrcYRes) {
-        Log_Err("[gui] Atlas source image out of bounds, failed to add image");
-        return;
-      }
+  image_ = std::make_unique<uint8_t[]>(byte_size);
+  memset(image_.get(), 0, byte_size);
 
-      for (int32_t x = 0; x < x_res_; x++) {
-        if (x + Source.x1 < 0 || x + Source.x1 >= SrcXRes) {
-          Log_Err(
-              "[gui] Atlas source image out of bounds, failed to add image");
-          return;
-        }
+  uint8_t* dst = image_.get();
+  const size_t src_stride = static_cast<size_t>(SrcXRes);
 
-        const int32_t k = (x + Source.x1 + (y + Source.y1) * SrcXRes) * 4;
-        i[0] = SourceImage[k + 0];
-        i[1] = SourceImage[k + 1];
-        i[2] = SourceImage[k + 2];
-        i[3] = SourceImage[k + 3];
-        i += 4;
-      }
+  for (int32_t y = 0; y < y_res_; y++) {
+    const size_t src_y = static_cast<size_t>(y + Source.y1);
+    for (int32_t x = 0; x < x_res_; x++) {
+      const size_t k = (static_cast<size_t>(x + Source.x1) + src_y * src_stride) * 4;
+      dst[0] = SourceImage[k + 0];
+      dst[1] = SourceImage[k + 1];
+      dst[2] = SourceImage[k + 2];
+      dst[3] = SourceImage[k + 3];
+      dst += 4;
     }
   }
 }
@@ -125,12 +146,16 @@ bool AtlasImage::IsRequired() { return required_; }
 Atlas::Atlas(int32_t XSize, int32_t YSize)
     : x_res_(XSize),
       y_res_(YSize),
-      image_(std::make_unique<uint8_t[]>(XSize * YSize * 4)),
+      image_(nullptr),
       atlas_(nullptr),
       texture_update_needed_(false),
       root_(std::make_unique<AtlasNode>()) {
+  size_t byte_size = 0;
+  if (ComputeRgbaBufferSize(x_res_, y_res_, &byte_size)) {
+    image_ = std::make_unique<uint8_t[]>(byte_size);
+    memset(image_.get(), 0, byte_size);
+  }
   FlushCache();
-  memset(image_.get(), 0, x_res_ * y_res_ * 4);
   root_->area_ = Rect(0, 0, x_res_, y_res_);
   root_->occupied_ = false;
 
@@ -199,7 +224,13 @@ bool Atlas::InitializeTexture(renderer::Device* Device) {
 }
 
 AtlasHandle Atlas::AddImage(uint8_t* i, int32_t xs, int32_t ys, const Rect& a) {
-  if (a.Width() == 0 || a.Height() == 0) return 0;
+  if (!i || xs <= 0 || ys <= 0 || a.Width() <= 0 || a.Height() <= 0) {
+    return 0;
+  }
+  if (a.x1 < 0 || a.y1 < 0 || a.x2 > xs || a.y2 > ys) {
+    Log_Err("[gui] Atlas source image out of bounds, failed to add image");
+    return 0;
+  }
 
   std::lock_guard<std::mutex> lockGuard(mtx_);
 
@@ -427,6 +458,10 @@ bool Atlas::Reset() {
 }
 
 bool Atlas::Resize(renderer::Device* Device, int32_t XSize, int32_t YSize) {
+  if (!Device) return false;
+  size_t byte_size = 0;
+  if (!ComputeRgbaBufferSize(XSize, YSize, &byte_size)) return false;
+
   std::lock_guard<std::mutex> lockGuard(mtx_);
 
   root_.reset();
@@ -437,8 +472,8 @@ bool Atlas::Resize(renderer::Device* Device, int32_t XSize, int32_t YSize) {
   x_res_ = XSize;
   y_res_ = YSize;
 
-  image_ = std::make_unique<uint8_t[]>(x_res_ * y_res_ * 4);
-  memset(image_.get(), 0, x_res_ * y_res_ * 4);
+  image_ = std::make_unique<uint8_t[]>(byte_size);
+  memset(image_.get(), 0, byte_size);
 
   root_ = std::make_unique<AtlasNode>();
   root_->area_ = Rect(0, 0, x_res_, y_res_);
@@ -447,7 +482,6 @@ bool Atlas::Resize(renderer::Device* Device, int32_t XSize, int32_t YSize) {
   dictionary_.clear();
   white_pixel_->TagRequired();
 
-  if (!Device) return false;
   atlas_ = Device->CreateTexture2D(x_res_, y_res_, image_.get());
   if (!atlas_) return false;
 

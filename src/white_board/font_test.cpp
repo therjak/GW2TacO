@@ -247,5 +247,48 @@ TEST(FontTest, LoadBMFontBinaryParsesCommonCharsAndKerningAndRejectsInvalid) {
   EXPECT_EQ(font.GetHeight("AV\nAV"), 36);
 }
 
+TEST(FontTest, InitializeRejectsOutOfBoundsGlyphUVs) {
+  Atlas atlas(64, 64);
+
+  // Glyph UV extending past right edge (x=28, width=8 -> x2=36 > 32).
+  {
+    FontDescription desc;
+    const std::string fnt =
+        "info face=\"Test\" size=16\n"
+        "common lineHeight=16 base=12\n"
+        "char id=65 x=28 y=0 width=8 height=8 xoffset=0 yoffset=0 xadvance=8\n";
+    ASSERT_TRUE(LoadTextFont(desc, fnt, 32, 32));
+
+    Font font(&atlas);
+    EXPECT_FALSE(font.Initialize(&desc));
+  }
+
+  // Glyph UV extending past bottom edge (y=30, height=4 -> y2=34 > 32).
+  {
+    FontDescription desc;
+    const std::string fnt =
+        "info face=\"Test\" size=16\n"
+        "common lineHeight=16 base=12\n"
+        "char id=65 x=0 y=30 width=8 height=4 xoffset=0 yoffset=0 xadvance=8\n";
+    ASSERT_TRUE(LoadTextFont(desc, fnt, 32, 32));
+
+    Font font(&atlas);
+    EXPECT_FALSE(font.Initialize(&desc));
+  }
+
+  // Glyph UV with negative origin.
+  {
+    FontDescription desc;
+    const std::string fnt =
+        "info face=\"Test\" size=16\n"
+        "common lineHeight=16 base=12\n"
+        "char id=65 x=-2 y=0 width=8 height=8 xoffset=0 yoffset=0 xadvance=8\n";
+    ASSERT_TRUE(LoadTextFont(desc, fnt, 32, 32));
+
+    Font font(&atlas);
+    EXPECT_FALSE(font.Initialize(&desc));
+  }
+}
+
 }  // namespace
 }  // namespace gui

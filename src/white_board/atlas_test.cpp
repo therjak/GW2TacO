@@ -195,5 +195,26 @@ TEST(AtlasTest, DeleteImageRefusesToDeleteInternalWhitePixel) {
   EXPECT_LT(wp.y, 64.0f);
 }
 
+TEST(AtlasTest, AddImageRejectsNullNegativeInvertedAndOutOfBoundsRects) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(8 * 8 * 4, 0xFF);
+
+  // Null pixel pointer and non-positive source dimensions.
+  EXPECT_EQ(atlas.AddImage(nullptr, 8, 8, Rect(0, 0, 8, 8)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 0, 8, Rect(0, 0, 4, 4)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), -8, 8, Rect(0, 0, 4, 4)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, -8, Rect(0, 0, 4, 4)), 0);
+
+  // Inverted rect (Area() == 64 > 0, but negative width and height).
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(8, 8, 0, 0)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(6, 0, 2, 4)), 0);
+
+  // Out-of-bounds rects (negative origin or extending past source bounds).
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(-1, 0, 4, 4)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(0, -1, 4, 4)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(4, 0, 10, 4)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(0, 4, 4, 10)), 0);
+}
+
 }  // namespace
 }  // namespace gui
