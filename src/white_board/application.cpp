@@ -6,11 +6,13 @@ module;
 #include <charconv>
 #include <clocale>
 #include <cstdio>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -368,7 +370,7 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 
       switch (wParam) {
         case VK_SNAPSHOT:
-          TakeScreenshot();
+          screenshot_requested_ = true;
           break;
       }
 
@@ -604,6 +606,10 @@ void Application::Display(DrawAPI* API) {
 #endif
 
   API->RenderDisplayList();
+  if (screenshot_requested_) {
+    screenshot_requested_ = false;
+    TakeScreenshot();
+  }
   device_->EndScene();
   device_->Flip(vsync_);
 
@@ -1128,7 +1134,8 @@ int32_t Application::ParseScreenshotIndex(std::string_view file_name,
 void Application::TakeScreenshot() {
   if (!draw_api_ || !draw_api_->GetDevice()) return;
 
-  CreateDirectory("Screenshots", nullptr);
+  std::error_code ec;
+  std::filesystem::create_directory("Screenshots", ec);
 
   int32_t maxcnt = 0;
   {
@@ -1144,6 +1151,7 @@ void Application::TakeScreenshot() {
   draw_api_->FlushDrawBuffer();
 
   auto b = draw_api_->GetDevice()->CreateBlendState();
+  if (!b) return;
   b->SetBlendEnable(0, true);
   b->SetIndependentBlend(true);
   b->SetSrcBlend(0, renderer::BlendFactor::kZero);
@@ -1152,14 +1160,16 @@ void Application::TakeScreenshot() {
   b->SetDestBlendAlpha(0, renderer::BlendFactor::kZero);
   draw_api_->GetDevice()->SetRenderState(b.get());
 
+  const Rect saved_crop_rect = draw_api_->GetCropRect();
   draw_api_->SetCropRect(Rect(0, 0, x_res_, y_res_));
   draw_api_->DrawRect(Rect(0, 0, x_res_, y_res_), Color{0xff000000});
   draw_api_->FlushDrawBuffer();
 
-  auto fname = std::format("Screenshots\\{:s}_{:04d}.png", screen_shot_name_,
+  auto fname = std::format("Screenshots/{:s}_{:04d}.png", screen_shot_name_,
                            maxcnt + 1);
   draw_api_->GetDevice()->TakeScreenShot(fname);
 
+  draw_api_->SetCropRect(saved_crop_rect);
   draw_api_->SetUIRenderState();
 }
 

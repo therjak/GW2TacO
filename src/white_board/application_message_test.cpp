@@ -495,6 +495,27 @@ TEST(ApplicationMessageTest, NullSafeApplicationAndRootOperationsDoNotCrash) {
   EXPECT_TRUE(static_cast<Widget*>(detached_root.get())->MessageProc(resize));
 }
 
+TEST(ApplicationMessageTest, SnapshotKeyUpDefersTakeScreenshotOutOfWindowProc) {
+  class ScreenshotTrackingApplication : public TestApplication {
+   public:
+    LRESULT CallWindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
+      return WindowProc(uMsg, wParam, lParam);
+    }
+
+    void TakeScreenshot() override { ++screenshot_calls_; }
+    int screenshot_calls() const { return screenshot_calls_; }
+
+   private:
+    int screenshot_calls_ = 0;
+  };
+
+  ScreenshotTrackingApplication app;
+  app.InitHeadlessRoot();
+
+  app.CallWindowProc(WM_KEYUP, VK_SNAPSHOT, 0);
+  EXPECT_EQ(app.screenshot_calls(), 0);
+}
+
 class ReentrantDispatchWidget : public Widget {
  public:
   explicit ReentrantDispatchWidget(TestApplication* app) : app_(app) {}
