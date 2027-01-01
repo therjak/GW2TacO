@@ -2,6 +2,7 @@ module;
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -2278,8 +2279,11 @@ Font* Widget::GetFont(ItemState State) {
 }
 
 void Widget::ApplyOpacity(DrawAPI* API) {
+  if (!API) return;
   Color o = GetDisplayDescriptor().GetColor(GetState(), WB_ITEM_OPACITY);
-  API->SetOpacity(static_cast<uint8_t>(o.A() * opacity_multiplier_));
+  const float scaled =
+      std::clamp(static_cast<float>(o.A()) * opacity_multiplier_, 0.0f, 255.0f);
+  API->SetOpacity(static_cast<uint8_t>(scaled));
 }
 
 Size Widget::GetClientWindowSizeDifference() {
@@ -2438,6 +2442,11 @@ bool Widget::ScrollbarsEnabled() {
 }
 
 void Widget::SetTreeOpacityMultiplier(float OpacityMul) {
+  if (std::isnan(OpacityMul)) {
+    OpacityMul = 0.0f;
+  } else {
+    OpacityMul = std::clamp(OpacityMul, 0.0f, 1.0f);
+  }
   opacity_multiplier_ = OpacityMul;
   for (auto& c : children_) {
     c->SetTreeOpacityMultiplier(OpacityMul);

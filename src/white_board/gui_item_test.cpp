@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -36,6 +37,7 @@ class TestGuiItem : public Widget {
   }
 
   void CallDrawBorder(DrawAPI* api) { DrawBorder(api); }
+  void CallApplyOpacity(DrawAPI* api) { ApplyOpacity(api); }
   void CallSetChildAsTopmost(int32_t index) { SetChildAsTopmost(index); }
   void CallSetChildAsBottommost(int32_t index) { SetChildAsBottommost(index); }
   void CallScrollbarDisplayHelper(const ScrollbarParams& s, int32_t* a1,
@@ -611,6 +613,41 @@ TEST(GuiItemTest, ScrollingDoesNotEmitSpuriousClientAreaChangedMessages) {
   widget->SetVScrollbarParameters(0, 100, 100);
   app.DispatchPendingMessages();
   EXPECT_EQ(widget->client_area_changed_count(), 2);
+}
+
+TEST(GuiItemTest, OpacityMultiplierClampsOutOfRangeValuesAndApplyOpacityIsSafe) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto parent_owner = std::make_unique<TestGuiItem>();
+  parent_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestGuiItem* parent = parent_owner.get();
+  app.GetRoot()->AddChild(std::move(parent_owner));
+
+  auto child_owner = std::make_unique<TestGuiItem>();
+  child_owner->Initialize(parent, Rect(0, 0, 50, 50));
+  TestGuiItem* child = child_owner.get();
+  parent->AddChild(std::move(child_owner));
+
+  parent->SetTreeOpacityMultiplier(-0.5f);
+  EXPECT_FLOAT_EQ(parent->GetTreeOpacityMultiplier(), 0.0f);
+  EXPECT_FLOAT_EQ(child->GetTreeOpacityMultiplier(), 0.0f);
+
+  parent->SetTreeOpacityMultiplier(2.5f);
+  EXPECT_FLOAT_EQ(parent->GetTreeOpacityMultiplier(), 1.0f);
+  EXPECT_FLOAT_EQ(child->GetTreeOpacityMultiplier(), 1.0f);
+
+  parent->SetTreeOpacityMultiplier(std::numeric_limits<float>::quiet_NaN());
+  EXPECT_FLOAT_EQ(parent->GetTreeOpacityMultiplier(), 0.0f);
+  EXPECT_FLOAT_EQ(child->GetTreeOpacityMultiplier(), 0.0f);
+
+  parent->SetTreeOpacityMultiplier(0.5f);
+  EXPECT_FLOAT_EQ(parent->GetTreeOpacityMultiplier(), 0.5f);
+  EXPECT_FLOAT_EQ(child->GetTreeOpacityMultiplier(), 0.5f);
+
+  DrawAPI api;
+  parent->CallApplyOpacity(nullptr);
+  parent->CallApplyOpacity(&api);
 }
 
 }  // namespace
