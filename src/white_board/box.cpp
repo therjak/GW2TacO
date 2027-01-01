@@ -489,6 +489,7 @@ void Box::SetSizing(BoxAxis axis, BoxSizing siz) {
 
 Widget* Box::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos) {
   auto box = Box::Create(Root, Pos);
+  if (!box) return nullptr;
 
   if (node.HasAttribute("clickthrough")) {
     int32_t b = 0;

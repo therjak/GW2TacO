@@ -148,6 +148,7 @@ Font* CssPropertyBatch::GetFont(Application* app, ItemState State) {
 bool CssPropertyBatch::ApplyStyle(Widget* Owner, std::string_view prop,
                                   std::string_view value,
                                   const std::vector<std::string>& pseudo) {
+  if (!Owner) return false;
   if (Owner->InterpretPositionString(*this, prop, value, pseudo)) return true;
   if (Owner->InterpretDisplayString(*this, prop, value, pseudo)) return true;
   return false;
@@ -427,6 +428,7 @@ bool Widget::MessageProc(const Message& message) {
 void Widget::DrawBackgroundItem(DrawAPI* API, DisplayProperties& Descriptor,
                                 const Rect& Pos, ItemState i,
                                 ItemVisualComponent v) {
+  if (!API) return;
   Color bck = Descriptor.GetColor(i, WB_ITEM_BACKGROUNDCOLOR);
   if (bck.A()) {
     // API->SetCropRect(ClientToScreen(Pos));
@@ -1181,6 +1183,7 @@ ItemState Widget::GetScrollbarState(ItemVisualComponent Component, Rect r) {
 bool Widget::GetHScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
                                      Rect* Scrolldown, Rect* button2) {
   if (!HScrollbar.enabled_ || !HScrollbar.visible_) return false;
+  if (!button1 || !Scrollup || !Thumb || !Scrolldown || !button2) return false;
 
   Rect r = Rect(GetClientRect().BottomLeft(),
                 GetClientRect().BottomRight() + Point(0, scrollbar_size_));
@@ -1282,6 +1285,7 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
 bool Widget::GetVScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
                                      Rect* Scrolldown, Rect* button2) {
   if (!VScrollbar.enabled_ || !VScrollbar.visible_) return false;
+  if (!button1 || !Scrollup || !Thumb || !Scrolldown || !button2) return false;
 
   Rect r = Rect(GetClientRect().TopRight(),
                 GetClientRect().BottomRight() + Point(scrollbar_size_, 0));

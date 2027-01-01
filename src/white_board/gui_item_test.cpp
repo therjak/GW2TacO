@@ -14,6 +14,7 @@
 
 import math;
 import whiteboard;
+import xml;
 
 namespace gui {
 namespace {
@@ -789,6 +790,63 @@ TEST(GuiItemTest, CssUnitParsingRejectsGarbageUnitsAndNonFiniteFloats) {
   const Rect after_invalid = widget->GetPositionDescriptor().GetPosition(
       math::Size(200, 200), math::Size(0, 0), Rect(0, 0, 50, 50));
   EXPECT_EQ(after_invalid.x1, 80);
+}
+
+TEST(GuiItemTest, NullSafeFactoriesAndWidgetHelpersDoNotCrash) {
+  xml::XMLDocument doc;
+  ASSERT_TRUE(doc.LoadFromString(
+      R"(<root clickthrough="1" text="hello" title="win" singleline="1" />)"));
+  const xml::XMLNode node = doc.GetDocumentNode();
+  const Rect bounds(0, 0, 100, 40);
+
+  EXPECT_EQ(Box::Factory(nullptr, node, bounds), nullptr);
+  EXPECT_EQ(Button::Factory(nullptr, node, bounds), nullptr);
+  EXPECT_EQ(Label::Factory(nullptr, node, bounds), nullptr);
+  EXPECT_EQ(Window::Factory(nullptr, node, bounds), nullptr);
+  EXPECT_EQ(TextBox::Factory(nullptr, node, bounds), nullptr);
+
+  CssPropertyBatch batch;
+  EXPECT_FALSE(batch.ApplyStyle(nullptr, "width", "10px", {}));
+
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot();
+
+  class NullHelperWidget : public Widget {
+   public:
+    void CallDrawBackgroundWithNullApi() {
+      DrawBackgroundItem(nullptr, GetDisplayDescriptor(), GetWindowRect(),
+                         WB_STATE_NORMAL, WB_ITEM_BACKGROUNDIMAGE);
+    }
+    bool CallHScrollbarRectsWithNull() {
+      Rect r;
+      return GetHScrollbarRectangles(nullptr, &r, &r, &r, &r) ||
+             GetHScrollbarRectangles(&r, nullptr, &r, &r, &r) ||
+             GetHScrollbarRectangles(&r, &r, nullptr, &r, &r) ||
+             GetHScrollbarRectangles(&r, &r, &r, nullptr, &r) ||
+             GetHScrollbarRectangles(&r, &r, &r, &r, nullptr);
+    }
+    bool CallVScrollbarRectsWithNull() {
+      Rect r;
+      return GetVScrollbarRectangles(nullptr, &r, &r, &r, &r) ||
+             GetVScrollbarRectangles(&r, nullptr, &r, &r, &r) ||
+             GetVScrollbarRectangles(&r, &r, nullptr, &r, &r) ||
+             GetVScrollbarRectangles(&r, &r, &r, nullptr, &r) ||
+             GetVScrollbarRectangles(&r, &r, &r, &r, nullptr);
+    }
+  };
+
+  auto widget_owner = std::make_unique<NullHelperWidget>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  NullHelperWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  widget->EnableHScrollbar(true, true);
+  widget->EnableVScrollbar(true, true);
+  widget->ApplyStyle("background-color", "#ff0000", {});
+
+  widget->CallDrawBackgroundWithNullApi();
+  EXPECT_FALSE(widget->CallHScrollbarRectsWithNull());
+  EXPECT_FALSE(widget->CallVScrollbarRectsWithNull());
 }
 
 }  // namespace

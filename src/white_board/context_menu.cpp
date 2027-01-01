@@ -21,6 +21,7 @@ using math::Size;
 namespace gui {
 
 void ContextMenu::OnDraw(DrawAPI* API) {
+  if (!API) return;
   const ItemState i = GetState();
   Font* Font = GetFont(i);
   const auto text_transform = static_cast<TextTransform>(
@@ -54,7 +55,9 @@ void ContextMenu::OnDraw(DrawAPI* API) {
 
       // draw separator
       if (id != 0xffffffff) {
-        GetApplication()->GetSkin()->RenderElement(API, id, separatorRect);
+        if (Application* app = GetApplication(); app && app->GetSkin()) {
+          app->GetSkin()->RenderElement(API, id, separatorRect);
+        }
       } else {
         API->DrawRect(separatorRect,
                       GetDisplayDescriptor().GetColor(i, WB_ITEM_BORDERCOLOR));

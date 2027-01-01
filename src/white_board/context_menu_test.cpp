@@ -290,5 +290,25 @@ TEST(ContextMenuTest, SubMenuClickChecksHierarchyFromRootNotSelf) {
   app.FlushTrash();
 }
 
+TEST(ContextMenuTest, OnDrawWithNullApiDoesNotCrash) {
+  TestContextMenuApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  TestContextMenu* menu =
+      TestContextMenu::CreateForTest(app.GetRoot(), Rect(10, 10, 110, 110), 0);
+  ASSERT_NE(menu, nullptr);
+  menu->AddItem("Item", 1);
+  menu->AddSeparator();
+
+  app.Display(nullptr);
+
+  DrawAPI api;
+  api.SetParentCropRect(Rect(0, 0, 800, 600));
+  api.SetCropRect(Rect(0, 0, 800, 600));
+  app.Display(&api);
+
+  app.FlushTrash();
+}
+
 }  // namespace
 }  // namespace gui

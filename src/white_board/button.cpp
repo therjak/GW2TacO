@@ -136,6 +136,7 @@ bool Button::IsPushed() { return pushed_; }
 
 Widget* Button::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos) {
   auto button = Button::Create(Root, Pos);
+  if (!button) return nullptr;
   if (node.HasAttribute("text")) button->SetText(node.GetAttribute("text"));
   return button;
 }

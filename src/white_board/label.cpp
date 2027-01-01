@@ -50,6 +50,7 @@ bool Label::Initialize(Widget* Parent, const Rect& Position) {
 
 Widget* Label::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos) {
   auto label = Label::Create(Root, Pos);
+  if (!label) return nullptr;
   if (node.HasAttribute("text")) label->SetText(node.GetAttribute("text"));
   return label;
 }
