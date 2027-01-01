@@ -71,6 +71,12 @@ class TextBox : public GuiType<"textbox", Widget> {
                          const math::Rect& Pos);
 
   virtual void SetSelection(int32_t start, int32_t end);
+  [[nodiscard]] int32_t GetSelectionStart() const { return selection_start_; }
+  [[nodiscard]] int32_t GetSelectionEnd() const { return selection_end_; }
+  [[nodiscard]] std::string_view GetSelectedText() const {
+    return std::string_view(text_).substr(selection_start_,
+                                          selection_end_ - selection_start_);
+  }
   void SetCursorPos(int32_t pos, bool Selecting);
   [[nodiscard]] bool NeedsKeyboardFocus() const override { return true; }
 
@@ -81,6 +87,7 @@ class TextBox : public GuiType<"textbox", Widget> {
                   int32_t CursorPosAfter, bool ChangeHistory = true);
   void RemoveText(int32_t Position, int32_t Length, int32_t CursorPosAfter,
                   bool ChangeHistory = true);
+  virtual void SelectWord(int32_t CharacterInWord);
 
   std::string text_;
   std::string original_text_;  // for escape cancel
@@ -113,8 +120,6 @@ class TextBox : public GuiType<"textbox", Widget> {
   virtual bool ColoredText() { return false; }
   virtual void OnCursorPosChange(int32_t CursorPos) {}
   virtual void PostCharInsertion(int32_t CursorPos, int32_t Key){};
-
-  virtual void SelectWord(int32_t CharacterInWord);
 
   void SetTextInternal(std::string_view val, bool EnableUndo = false,
                        bool nonHumanInteraction = false);

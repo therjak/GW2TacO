@@ -176,9 +176,7 @@ bool TextBox::Initialize(Widget* Parent, const Rect& Position) {
 }
 
 void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
-  Font* Font = GetFont(GetState());
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
-
+  pos = std::clamp(pos, 0, static_cast<int32_t>(text_.size()));
   cursor_blink_start_time_ = global_timer.GetTime();
 
   if (!Selecting) {
@@ -190,6 +188,13 @@ void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
     selection_start_ = std::min(cursor_pos_, selection_origin_);
     selection_end_ = std::max(cursor_pos_, selection_origin_);
   }
+
+  Font* Font = GetFont(GetState());
+  if (!Font) {
+    OnCursorPosChange(cursor_pos_);
+    return;
+  }
+  const int32_t TabWidth = Font->GetWidth(' ') * 4;
 
   // adjust scrollbars so cursor is visible
 
@@ -875,16 +880,20 @@ void TextBox::SetTextInternal(std::string_view val, bool EnableUndo,
 }
 
 void TextBox::OnTextChange(bool nonHumanInteraction /* = false*/) {
+  if (GetApplication()) {
+    GetApplication()->Send(
+        Message(GetApplication(), WBM_TEXTCHANGED, GetGuid(),
+                GetFocusItem() == this && !nonHumanInteraction));
+  }
+
   // calculate new scrollbar data
   const ItemState i = GetState();
   Font* Font = GetFont(i);
+  if (!Font) return;
+
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
   const int32_t TabWidth = Font->GetWidth(' ') * 4;
-
-  GetApplication()->Send(
-      Message(GetApplication(), WBM_TEXTCHANGED, GetGuid(),
-              GetFocusItem() == this && !nonHumanInteraction));
 
   Point Size = Point(0, Font->GetLineHeight());
   int32_t XSize = 0;
@@ -1034,9 +1043,10 @@ void TextBox::SelectWord(int32_t CharacterInWord) {
 
   const bool IsWhiteSpace =
       std::isspace(static_cast<unsigned char>(text_[CharacterInWord]));
-  const bool IsAlNum =
-      std::isalnum(static_cast<unsigned char>(text_[CharacterInWord]));
-  if (!IsWhiteSpace && !IsAlNum) {
+  const bool IsWordChar =
+      std::isalnum(static_cast<unsigned char>(text_[CharacterInWord])) ||
+      text_[CharacterInWord] == '_';
+  if (!IsWhiteSpace && !IsWordChar) {
     SetCursorPos(CharacterInWord, false);
     SetCursorPos(CharacterInWord + 1, true);
     return;
@@ -1056,19 +1066,17 @@ void TextBox::SelectWord(int32_t CharacterInWord) {
            text_[End] != '\n' && text_[End] != '\r') {
       End++;
     }
-    End = std::min(static_cast<int32_t>(text_.size()) - 1, End);
   } else {
-    while ((Start >= 0 &&
-            std::isalnum(static_cast<unsigned char>(text_[Start]))) ||
-           text_[Start] == '_') {
+    while (Start >= 0 &&
+           (std::isalnum(static_cast<unsigned char>(text_[Start])) ||
+            text_[Start] == '_')) {
       Start--;
     }
-    while ((End < static_cast<int32_t>(text_.size()) &&
-            std::isalnum(static_cast<unsigned char>(text_[End]))) ||
-           text_[End] == '_') {
+    while (End < static_cast<int32_t>(text_.size()) &&
+           (std::isalnum(static_cast<unsigned char>(text_[End])) ||
+            text_[End] == '_')) {
       End++;
     }
-    End = std::min(static_cast<int32_t>(text_.size()) - 1, End);
   }
 
   Start++;
