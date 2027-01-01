@@ -762,5 +762,42 @@ TEST(WidgetTeardownTest, MarkedForDeletionPropagatesToDescendants) {
   app.FlushTrash();
 }
 
+TEST(WidgetTeardownTest,
+     UnRegisterItemUsesCachedScreenRectWithoutVirtualDispatchInDestructor) {
+  class OverrideScreenRectWidget : public Widget {
+   public:
+    explicit OverrideScreenRectWidget(int* get_screen_rect_calls)
+        : get_screen_rect_calls_(get_screen_rect_calls) {}
+
+    math::Rect GetScreenRect() const override {
+      ++(*get_screen_rect_calls_);
+      return Widget::GetScreenRect();
+    }
+
+   private:
+    int* get_screen_rect_calls_;
+  };
+
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  int get_screen_rect_calls = 0;
+  auto widget =
+      std::make_unique<OverrideScreenRectWidget>(&get_screen_rect_calls);
+  widget->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  OverrideScreenRectWidget* raw = widget.get();
+  app.GetRoot()->AddChild(std::move(widget));
+
+  // Position mouse inside widget so UnRegisterItem checks screen_rect_.
+  app.SetMousePosForTest(Point(50, 50));
+  get_screen_rect_calls = 0;
+
+  // Direct delete triggers ~Widget() -> app_->UnRegisterItem(this).
+  delete raw;
+
+  EXPECT_EQ(get_screen_rect_calls, 0);
+  EXPECT_EQ(app.GetMouseItem(), app.GetRoot());
+}
+
 }  // namespace
 }  // namespace gui
