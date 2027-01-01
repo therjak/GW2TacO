@@ -439,5 +439,55 @@ TEST(GuiItemTest, WindowClientClickDoesNotCaptureAndTitleBarClickCaptures) {
   EXPECT_EQ(win->GetDragMode(), 0u);
 }
 
+class CommandCountingContainer : public Widget {
+ public:
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_COMMAND) {
+      ++command_count_;
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  int command_count() const { return command_count_; }
+
+ private:
+  int command_count_ = 0;
+};
+
+TEST(GuiItemTest, ButtonOnlyFiresCommandWhenItOwnedMouseCapture) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto container_owner = std::make_unique<CommandCountingContainer>();
+  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 400, 400));
+  CommandCountingContainer* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  Button* btn = Button::Create(container, Rect(50, 50, 150, 90), "Click");
+
+  // 1. Mouse-up over button without prior press on button: no WBM_COMMAND.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 100, 70));
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(container->command_count(), 0);
+
+  // 2. Press on button + release outside button: releases capture, no command.
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 100, 70));
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 300, 300));
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 300, 300));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(container->command_count(), 0);
+
+  // 3. Press on button + release on button: fires WBM_COMMAND once.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 100, 70));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 100, 70));
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(container->command_count(), 1);
+}
+
 }  // namespace
 }  // namespace gui

@@ -98,20 +98,24 @@ bool Button::MessageProc(const Message& message) {
       if (IsEnabled()) SetCapture();
       return true;
 
-    case WBM_LEFTBUTTONUP:
-      GetApplication()->ReleaseCapture();
-      if (GetApplication()->GetMouseItem() == this && IsEnabled()) {
-        GetApplication()->Send(
-            Message(GetApplication(), WBM_COMMAND, GetGuid()));
+    case WBM_LEFTBUTTONUP: {
+      const bool had_capture =
+          (GetApplication()->GetMouseCaptureItem() == this);
+      if (had_capture) {
+        GetApplication()->ReleaseCapture();
+        if (GetApplication()->GetMouseItem() == this && IsEnabled()) {
+          GetApplication()->Send(
+              Message(GetApplication(), WBM_COMMAND, GetGuid()));
+        }
       }
       return true;
+    }
 
     case WBM_RIGHTBUTTONUP:
-      GetApplication()->ReleaseCapture();
-      return true;
-
     case WBM_MIDDLEBUTTONUP:
-      GetApplication()->ReleaseCapture();
+      if (GetApplication()->GetMouseCaptureItem() == this) {
+        GetApplication()->ReleaseCapture();
+      }
       return true;
   }
 
