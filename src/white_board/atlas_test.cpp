@@ -121,5 +121,49 @@ TEST(AtlasTest, ConcurrentAddRequestDeleteOptimizeAndResetAreThreadSafe) {
   EXPECT_EQ(uv.Size(), Size(8, 8));
 }
 
+TEST(AtlasTest, InvalidHandlesAndZeroAreaImagesReturnEmpty) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(8 * 8 * 4, 0xFF);
+
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(0, 0, 0, 8)), 0);
+  EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(0, 0, 8, 0)), 0);
+
+  Rect uv;
+  EXPECT_TRUE(atlas.RequestImageUse(0, &uv));
+  EXPECT_EQ(uv, Rect(0, 0, 0, 0));
+  EXPECT_FALSE(atlas.RequestImageUse(99999, &uv));
+  EXPECT_EQ(atlas.GetSize(99999), Size(0, 0));
+}
+
+TEST(AtlasTest, OptimizeAndResetRepackAndMaintainValidWhitePixelUV) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(16 * 16 * 4, 0xCC);
+
+  const AtlasHandle h1 =
+      atlas.AddImage(pixels.data(), 16, 16, Rect(0, 0, 16, 16));
+  const AtlasHandle h2 =
+      atlas.AddImage(pixels.data(), 16, 16, Rect(0, 0, 16, 16));
+  ASSERT_NE(h1, 0);
+  ASSERT_NE(h2, 0);
+
+  Rect uv1;
+  Rect uv2;
+  ASSERT_TRUE(atlas.RequestImageUse(h1, &uv1));
+  ASSERT_TRUE(atlas.RequestImageUse(h2, &uv2));
+  EXPECT_FALSE(uv1.Intersects(uv2));
+
+  EXPECT_TRUE(atlas.Optimize());
+  const math::Vector2 wp_after_opt = atlas.GetWhitePixelUV();
+  EXPECT_GE(wp_after_opt.x, 0.0f);
+  EXPECT_LT(wp_after_opt.x, 64.0f);
+  EXPECT_GE(wp_after_opt.y, 0.0f);
+  EXPECT_LT(wp_after_opt.y, 64.0f);
+
+  // After Reset(), previously packed images can still be re-requested on demand.
+  atlas.Reset();
+  ASSERT_TRUE(atlas.RequestImageUse(h1, &uv1));
+  EXPECT_EQ(uv1.Size(), Size(16, 16));
+}
+
 }  // namespace
 }  // namespace gui

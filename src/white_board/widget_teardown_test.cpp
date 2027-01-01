@@ -228,27 +228,33 @@ TEST(WidgetTeardownTest,
   TestWidget* background =
       TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
 
-  // Create a container owned directly (not via RemoveChild) with a child under
-  // it so ~Widget() itself runs UnRegisterItem(container).
-  auto container =
-      TestWidget::CreateOwned(app.GetRoot(), Rect(0, 0, 200, 200));
-  TestWidget* leaf = TestWidget::CreateChild(container.get(), Rect(0, 0, 200, 200));
+  // Attach container under root with a leaf child, then delete container
+  // directly (not via RemoveChild) so ~Widget() itself runs
+  // UnRegisterItem(container) while leaf is both hovered and captured.
+  TestWidget* container =
+      TestWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestWidget* leaf =
+      TestWidget::CreateChild(container, Rect(0, 0, 200, 200));
 
   const WBGUID container_guid = container->GetGuid();
   const WBGUID leaf_guid = leaf->GetGuid();
 
-  // Point mouse_capture_item_ to the descendant leaf.
+  // Point both mouse_item_ and mouse_capture_item_ to the descendant leaf.
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), leaf);
+
   app.SetCapture(leaf);
   ASSERT_EQ(app.GetMouseCaptureItem(), leaf);
 
   // Destroy container directly. ~Widget() must unregister container before
   // nulling leaf->parent_, so FindItemInParentTree(container) matches leaf.
-  container.reset();
+  delete container;
 
   EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
   EXPECT_EQ(app.FindItemByGuid(container_guid), nullptr);
   EXPECT_EQ(app.FindItemByGuid(leaf_guid), nullptr);
-  EXPECT_NE(app.GetMouseItem(), leaf);
+  EXPECT_EQ(app.GetMouseItem(), background);
   EXPECT_EQ(app.FindItemByGuid(background->GetGuid()), background);
 }
 
