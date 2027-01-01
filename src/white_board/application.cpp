@@ -3,6 +3,7 @@ module;
 #include <windows.h>
 
 #include <algorithm>
+#include <charconv>
 #include <clocale>
 #include <cstdio>
 #include <format>
@@ -1025,6 +1026,20 @@ void Application::RegisterUIFactoryCallback(std::string_view ElementName,
   factory_callbacks_[std::string(ElementName)] = FactoryCallback;
 }
 
+int32_t Application::ParseScreenshotIndex(std::string_view file_name,
+                                          std::string_view prefix) {
+  if (!file_name.starts_with(prefix)) return -1;
+  std::string_view rest = file_name.substr(prefix.size());
+  if (!rest.starts_with('_')) return -1;
+  rest.remove_prefix(1);
+
+  int32_t index = -1;
+  const auto [ptr, ec] =
+      std::from_chars(rest.data(), rest.data() + rest.size(), index);
+  if (ec != std::errc{} || index < 0) return -1;
+  return index;
+}
+
 void Application::TakeScreenshot() {
   CreateDirectory("Screenshots", nullptr);
 
@@ -1034,13 +1049,8 @@ void Application::TakeScreenshot() {
     FileList fl(s, "Screenshots");
 
     for (auto& File : fl.Files) {
-      if (File.FileName.find(screen_shot_name_) == std::string::npos) {
-        auto s2 = screen_shot_name_ + "_%d";
-
-        int32_t no = -1;
-        sscanf(File.FileName.c_str(), s2.c_str(), &no);
-        maxcnt = std::max(maxcnt, no);
-      }
+      const int32_t no = ParseScreenshotIndex(File.FileName, screen_shot_name_);
+      maxcnt = std::max(maxcnt, no);
     }
   }
 
