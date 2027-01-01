@@ -1009,5 +1009,43 @@ TEST(ApplicationMessageTest,
   EXPECT_EQ(app.GetMouseItem(), mover);
 }
 
+TEST(ApplicationMessageTest,
+     SameBatchClickAtUnchangedPosFlushesDirtyHoverBeforeDispatch) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+  // Position mouse at (50, 50) over root.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+
+  class ClickCheckWidget : public Widget {
+   public:
+    bool saw_self_as_mouse_item = false;
+
+    bool MessageProc(const Message& message) override {
+      if (message.Get() == WBM_LEFTBUTTONDOWN) {
+        saw_self_as_mouse_item = (GetMouseItem() == this);
+        return true;
+      }
+      return Widget::MessageProc(message);
+    }
+  };
+
+  auto widget_owner = std::make_unique<ClickCheckWidget>();
+  widget_owner->Initialize(app.GetRoot(), Rect(200, 200, 300, 300));
+  ClickCheckWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  // Move widget under (50, 50) and click at the unchanged (50, 50) in one
+  // batch.
+  app.Send(Message(&app, WBM_REPOSITION, widget->GetGuid(),
+                   Rect(0, 0, 100, 100), true, false));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 50, 50));
+  app.DispatchPendingMessages();
+
+  EXPECT_TRUE(widget->saw_self_as_mouse_item);
+  EXPECT_EQ(app.GetMouseItem(), widget);
+}
+
 }  // namespace
 }  // namespace gui

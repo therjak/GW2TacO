@@ -113,11 +113,15 @@ void Application::ProcessMessage(Message& message) {
   if (message.IsMouseMessage()) {
     if (message.Get() != WBM_MOUSEWHEEL) {
       const Point msg_pos = Point(message.GetPosition());
-      if (msg_pos != mouse_pos_ || message.Get() == WBM_MOUSEMOVE) {
+      if (msg_pos != mouse_pos_ || message.Get() == WBM_MOUSEMOVE ||
+          hover_dirty_) {
         mouse_pos_ = msg_pos;
         hover_dirty_ = false;
         UpdateMouseItem();
       }
+    } else if (hover_dirty_) {
+      hover_dirty_ = false;
+      UpdateMouseItem();
     }
 
     if (message.Get() == WBM_LEFTBUTTONDOWN) {
