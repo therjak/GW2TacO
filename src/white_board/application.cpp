@@ -491,7 +491,12 @@ void Application::UnRegisterItem(Widget* Item) {
       mouse_item_ &&
       (mouse_item_ == Item || mouse_item_->FindItemInParentTree(Item));
   if (was_mouse_item) {
-    mouse_item_ = nullptr;
+    Widget* surviving = Item->GetParent();
+    if (surviving && surviving != root_.get() &&
+        FindItemByGuid(surviving->GetGuid()) != surviving) {
+      surviving = nullptr;
+    }
+    mouse_item_ = surviving;
   }
 
   if (!destroying_ &&
@@ -500,8 +505,12 @@ void Application::UnRegisterItem(Widget* Item) {
   }
 }
 
-void Application::UnRegisterSubtree(Widget* Item) {
+void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
   if (!Item) return;
+
+  if (!surviving_parent) {
+    surviving_parent = Item->GetParent();
+  }
 
   bool was_mouse_item = false;
   bool contained_mouse = false;
@@ -532,6 +541,14 @@ void Application::UnRegisterSubtree(Widget* Item) {
   };
 
   unregister_node(unregister_node, Item);
+
+  if (was_mouse_item) {
+    if (surviving_parent && surviving_parent != root_.get() &&
+        FindItemByGuid(surviving_parent->GetGuid()) != surviving_parent) {
+      surviving_parent = nullptr;
+    }
+    mouse_item_ = surviving_parent;
+  }
 
   if (!destroying_ && (was_mouse_item || contained_mouse)) {
     UpdateMouseItem();

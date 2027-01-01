@@ -552,5 +552,88 @@ TEST(WidgetTeardownTest,
   EXPECT_EQ(app.GetMouseItem(), overlay);
 }
 
+TEST(WidgetTeardownTest,
+     RemovingHoveredChildDoesNotDuplicateOnMouseEnterOnSurvivingParent) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* parent =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+  HoverCallbackWidget* sibling =
+      HoverCallbackWidget::CreateChild(parent, Rect(0, 0, 200, 200));
+  HoverCallbackWidget* top_child =
+      HoverCallbackWidget::CreateChild(parent, Rect(0, 0, 200, 200));
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), top_child);
+  ASSERT_EQ(parent->enter_count(), 1);
+  ASSERT_EQ(sibling->enter_count(), 0);
+
+  // Removing top_child via MarkForDeletion() reveals sibling underneath;
+  // parent stayed hovered and must not receive a duplicate OnMouseEnter().
+  top_child->MarkForDeletion();
+  EXPECT_EQ(app.GetMouseItem(), sibling);
+  EXPECT_EQ(sibling->enter_count(), 1);
+  EXPECT_EQ(parent->enter_count(), 1);
+  EXPECT_EQ(parent->leave_count(), 0);
+
+  // Direct delete of sibling leaves mouse over parent itself; parent still
+  // must not receive a duplicate OnMouseEnter().
+  delete sibling;
+  EXPECT_EQ(app.GetMouseItem(), parent);
+  EXPECT_EQ(parent->enter_count(), 1);
+  EXPECT_EQ(parent->leave_count(), 0);
+
+  app.FlushTrash();
+}
+
+class TransparentHoverContainer : public HoverCallbackWidget {
+ public:
+  static TransparentHoverContainer* CreateChild(Widget* parent,
+                                                const Rect& pos) {
+    auto widget = std::make_unique<TransparentHoverContainer>();
+    widget->Initialize(parent, pos);
+    TransparentHoverContainer* raw = widget.get();
+    parent->AddChild(std::move(widget));
+    return raw;
+  }
+
+  bool IsMouseTransparent(const Point& /*client_point*/,
+                          MessageType /*message_type*/) override {
+    return true;
+  }
+};
+
+TEST(WidgetTeardownTest,
+     RemovingHoveredChildFiresOnMouseLeaveOnTransparentSurvivingParent) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* background =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+  TransparentHoverContainer* transparent_parent =
+      TransparentHoverContainer::CreateChild(app.GetRoot(),
+                                             Rect(0, 0, 200, 200));
+  HoverCallbackWidget* opaque_child = HoverCallbackWidget::CreateChild(
+      transparent_parent, Rect(0, 0, 200, 200));
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), opaque_child);
+  ASSERT_EQ(transparent_parent->enter_count(), 1);
+  ASSERT_EQ(transparent_parent->leave_count(), 0);
+
+  // Removing opaque_child causes hit-testing to fall through
+  // transparent_parent onto background; transparent_parent must receive
+  // OnMouseLeave().
+  opaque_child->MarkForDeletion();
+  EXPECT_EQ(app.GetMouseItem(), background);
+  EXPECT_EQ(transparent_parent->leave_count(), 1);
+  EXPECT_EQ(background->enter_count(), 1);
+
+  app.FlushTrash();
+}
+
 }  // namespace
 }  // namespace gui
