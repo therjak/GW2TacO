@@ -157,6 +157,20 @@ bool CssPropertyBatch::ApplyStyle(Widget* Owner, std::string_view prop,
 //////////////////////////////////////////////////////////////////////////
 // Widget
 
+namespace {
+
+std::vector<Widget*> SnapshotChildren(
+    const std::vector<std::unique_ptr<Widget>>& children) {
+  std::vector<Widget*> snapshot;
+  snapshot.reserve(children.size());
+  for (const auto& child : children) {
+    snapshot.push_back(child.get());
+  }
+  return snapshot;
+}
+
+}  // namespace
+
 void Widget::UpdateScreenRect() {
   const Rect sr = screen_rect_;
 
@@ -379,8 +393,11 @@ bool Widget::MessageProc(const Message& message) {
         if (message.Resized()) {
           OnResize(message.Rectangle().Size());
         }
-        for (auto& c : children_) {
-          c->CalculateWindowPosition(GetClientRect().Size());
+        const Size client_size = GetClientRect().Size();
+        for (Widget* c : SnapshotChildren(children_)) {
+          if (MarkedForDeletion()) break;
+          if (c->MarkedForDeletion()) continue;
+          c->CalculateWindowPosition(client_size);
         }
 
         return true;
@@ -624,7 +641,9 @@ void Widget::DrawTree(DrawAPI* API) {
   // crop children to client rect
   API->SetCropRect(ClientToScreen(GetClientRect()));
 
-  for (auto& c : children_) {
+  for (Widget* c : SnapshotChildren(children_)) {
+    if (MarkedForDeletion()) break;
+    if (c->MarkedForDeletion()) continue;
     c->DrawTree(API);
   }
 
@@ -686,9 +705,13 @@ Widget* Widget::GetItemUnderMouse(const Point& Pos, const Rect& CropRect,
 
   LocalCropRect = LocalCropRect | ClientToScreen(GetClientRect());
 
-  for (int32_t x = children_.size(); x > 0; x--) {
-    Widget* Res =
-        children_[x - 1]->GetItemUnderMouse(Pos, LocalCropRect, message_type);
+  const std::vector<Widget*> children_snapshot = SnapshotChildren(children_);
+  for (auto it = children_snapshot.rbegin(); it != children_snapshot.rend();
+       ++it) {
+    if (MarkedForDeletion()) return nullptr;
+    Widget* child = *it;
+    if (child->MarkedForDeletion()) continue;
+    Widget* Res = child->GetItemUnderMouse(Pos, LocalCropRect, message_type);
     if (Res) return Res;
   }
 
@@ -718,7 +741,9 @@ void Widget::CollectInputRects(const Rect& crop_rect,
     return;
   }
 
-  for (auto& child : children_) {
+  for (Widget* child : SnapshotChildren(children_)) {
+    if (MarkedForDeletion()) break;
+    if (child->MarkedForDeletion()) continue;
     child->CollectInputRects(child_crop_rect, out_rects, true);
   }
 }
@@ -2527,7 +2552,9 @@ void Widget::SetTreeOpacityMultiplier(float OpacityMul) {
     OpacityMul = std::clamp(OpacityMul, 0.0f, 1.0f);
   }
   opacity_multiplier_ = OpacityMul;
-  for (auto& c : children_) {
+  for (Widget* c : SnapshotChildren(children_)) {
+    if (MarkedForDeletion()) break;
+    if (c->MarkedForDeletion()) continue;
     c->SetTreeOpacityMultiplier(OpacityMul);
   }
 }

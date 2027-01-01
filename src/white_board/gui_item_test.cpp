@@ -849,5 +849,176 @@ TEST(GuiItemTest, NullSafeFactoriesAndWidgetHelpersDoNotCrash) {
   EXPECT_FALSE(widget->CallVScrollbarRectsWithNull());
 }
 
+TEST(GuiItemTest, ChildrenMutationDuringVirtualTraversalDoesNotInvalidate) {
+  class MutatingChild : public Widget {
+   public:
+    MutatingChild(Widget* sibling_to_delete, int* visit_counter)
+        : sibling_to_delete_(sibling_to_delete),
+          visit_counter_(visit_counter) {}
+
+    Widget* GetItemUnderMouse(const Point& Pos, const Rect& CropRect,
+                              MessageType message_type) override {
+      ++(*visit_counter_);
+      MutateParent();
+      return Widget::GetItemUnderMouse(Pos, CropRect, message_type);
+    }
+
+    void CalculateWindowPosition(const math::Size& s) override {
+      ++(*visit_counter_);
+      MutateParent();
+      Widget::CalculateWindowPosition(s);
+    }
+
+    void SetTreeOpacityMultiplier(float OpacityMul) override {
+      ++(*visit_counter_);
+      MutateParent();
+      Widget::SetTreeOpacityMultiplier(OpacityMul);
+    }
+
+   private:
+    void MutateParent() {
+      if (mutated_ || !GetParent()) return;
+      mutated_ = true;
+      Widget* parent = GetParent();
+      // Add enough siblings to force children_ vector reallocation.
+      for (int i = 0; i < 16; ++i) {
+        auto extra = std::make_unique<TestGuiItem>();
+        extra->Initialize(parent, Rect(0, 0, 10, 10));
+        parent->AddChild(std::move(extra));
+      }
+      // Mark the second sibling for deletion so traversal skips it.
+      if (sibling_to_delete_) {
+        sibling_to_delete_->MarkForDeletion();
+      }
+      SetTopmost();
+    }
+
+    Widget* sibling_to_delete_ = nullptr;
+    int* visit_counter_ = nullptr;
+    bool mutated_ = false;
+  };
+
+  class CountingChild : public Widget {
+   public:
+    explicit CountingChild(int* counter) : counter_(counter) {}
+
+    Widget* GetItemUnderMouse(const Point& Pos, const Rect& CropRect,
+                              MessageType message_type) override {
+      ++(*counter_);
+      return Widget::GetItemUnderMouse(Pos, CropRect, message_type);
+    }
+
+    void CalculateWindowPosition(const math::Size& s) override {
+      ++(*counter_);
+      Widget::CalculateWindowPosition(s);
+    }
+
+    void SetTreeOpacityMultiplier(float OpacityMul) override {
+      ++(*counter_);
+      Widget::SetTreeOpacityMultiplier(OpacityMul);
+    }
+
+   private:
+    int* counter_ = nullptr;
+  };
+
+  // 1. Mutation during GetItemUnderMouse (reverse child traversal).
+  {
+    TestGuiItemApplication app;
+    app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+    int deleted_visits = 0;
+    int surviving_visits = 0;
+    int mutator_visits = 0;
+
+    auto surviving_owner = std::make_unique<CountingChild>(&surviving_visits);
+    surviving_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+
+    auto deleted_owner = std::make_unique<CountingChild>(&deleted_visits);
+    deleted_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+    Widget* deleted_child = deleted_owner.get();
+
+    // Placed last so reverse traversal visits mutator first.
+    auto mutator_owner =
+        std::make_unique<MutatingChild>(deleted_child, &mutator_visits);
+    mutator_owner->Initialize(app.GetRoot(), Rect(100, 100, 150, 150));
+
+    app.GetRoot()->AddChild(std::move(surviving_owner));
+    app.GetRoot()->AddChild(std::move(deleted_owner));
+    app.GetRoot()->AddChild(std::move(mutator_owner));
+
+    app.Send(Message(&app, WBM_MOUSEMOVE, 0, 25, 25));
+    app.DispatchPendingMessages();
+
+    EXPECT_GE(mutator_visits, 1);
+    EXPECT_EQ(deleted_visits, 0);
+    EXPECT_GE(surviving_visits, 1);
+  }
+
+  // 2. Mutation during WBM_REPOSITION (CalculateWindowPosition).
+  {
+    TestGuiItemApplication app;
+    app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+    int deleted_visits = 0;
+    int surviving_visits = 0;
+    int mutator_visits = 0;
+
+    auto deleted_owner = std::make_unique<CountingChild>(&deleted_visits);
+    deleted_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+    Widget* deleted_child = deleted_owner.get();
+
+    auto mutator_owner =
+        std::make_unique<MutatingChild>(deleted_child, &mutator_visits);
+    mutator_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+
+    auto surviving_owner = std::make_unique<CountingChild>(&surviving_visits);
+    surviving_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+
+    app.GetRoot()->AddChild(std::move(mutator_owner));
+    app.GetRoot()->AddChild(std::move(deleted_owner));
+    app.GetRoot()->AddChild(std::move(surviving_owner));
+
+    app.Send(Message(&app, WBM_REPOSITION, app.GetRoot()->GetGuid(),
+                     Rect(0, 0, 500, 500), false, true));
+    app.DispatchPendingMessages();
+
+    EXPECT_EQ(mutator_visits, 1);
+    EXPECT_EQ(deleted_visits, 0);
+    EXPECT_EQ(surviving_visits, 1);
+  }
+
+  // 3. Mutation during SetTreeOpacityMultiplier.
+  {
+    TestGuiItemApplication app;
+    app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+    int deleted_visits = 0;
+    int surviving_visits = 0;
+    int mutator_visits = 0;
+
+    auto deleted_owner = std::make_unique<CountingChild>(&deleted_visits);
+    deleted_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+    Widget* deleted_child = deleted_owner.get();
+
+    auto mutator_owner =
+        std::make_unique<MutatingChild>(deleted_child, &mutator_visits);
+    mutator_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+
+    auto surviving_owner = std::make_unique<CountingChild>(&surviving_visits);
+    surviving_owner->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+
+    app.GetRoot()->AddChild(std::move(mutator_owner));
+    app.GetRoot()->AddChild(std::move(deleted_owner));
+    app.GetRoot()->AddChild(std::move(surviving_owner));
+
+    app.GetRoot()->SetTreeOpacityMultiplier(0.5f);
+
+    EXPECT_EQ(mutator_visits, 1);
+    EXPECT_EQ(deleted_visits, 0);
+    EXPECT_EQ(surviving_visits, 1);
+  }
+}
+
 }  // namespace
 }  // namespace gui
