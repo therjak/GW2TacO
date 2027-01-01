@@ -62,17 +62,13 @@ class Application : public renderer::WindowHandlerPlatform {
 
   template <typename... Args>
   Widget* FindItemByGuids(WBGUID Guid, Args... args) const {
-    int len = sizeof...(Args);
-    const TCHAR* vals[] = {args...};
-
-    if (!len) return FindItemByGuid(Guid);
-
-    for (int x = 0; x < len; x++) {
-      auto item = FindItemByGuid(Guid, vals[x]);
-      if (item) return item;
+    if constexpr (sizeof...(Args) == 0) {
+      return FindItemByGuid(Guid);
+    } else {
+      Widget* item = nullptr;
+      ((item = FindItemByGuid(Guid, args), item != nullptr) || ...);
+      return item;
     }
-
-    return nullptr;
   }
 
   virtual void Send(const Message& message);
