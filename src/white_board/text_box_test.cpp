@@ -573,5 +573,29 @@ TEST(TextBoxTest, SetTextAndUndoRespectNoSelectionFlag) {
   EXPECT_EQ(box->GetSelectionStart(), box->GetSelectionEnd());
 }
 
+TEST(TextBoxTest, DetachedTextBoxHandlesInputAndClipboardWithoutApplication) {
+  TestTextBox box(WB_TEXTBOX_SINGLELINE);
+  box.Initialize(nullptr, Rect(0, 0, 200, 40));
+  box.SetText("hello");
+  box.SetFocus();
+  box.SetSelection(0, 5);
+
+  box.DispatchMessage(
+      Message(nullptr, WBM_KEYDOWN, box.GetGuid(),
+              Message::keyboard{'C', WB_KBSTATE_CTRL}));
+  box.DispatchMessage(
+      Message(nullptr, WBM_KEYDOWN, box.GetGuid(),
+              Message::keyboard{'V', WB_KBSTATE_CTRL}));
+  box.DispatchMessage(Message(nullptr, WBM_LEFTBUTTONUP, box.GetGuid(), 5, 5));
+  box.DispatchMessage(
+      Message(nullptr, WBM_KEYDOWN, box.GetGuid(),
+              Message::keyboard{VK_RETURN, 0}));
+  box.SetFocus();
+  box.DispatchMessage(
+      Message(nullptr, WBM_KEYDOWN, box.GetGuid(),
+              Message::keyboard{VK_ESCAPE, 0}));
+  EXPECT_EQ(box.GetText(), "hello");
+}
+
 }  // namespace
 }  // namespace gui

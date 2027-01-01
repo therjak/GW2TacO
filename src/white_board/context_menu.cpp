@@ -373,12 +373,15 @@ void ContextMenu::SpawnSubMenu(int32_t itemidx) {
   // We need to select the parent as we are restricted to draw within the parent
   // rect.
   auto sm = ContextMenu::Create(parent, newpos, target_);
+  if (!sm) return;
   sub_menu_ = sm;
   sub_menu_idx_ = itemidx;
-  GetApplication()->ApplyStyle(sub_menu_);
   sub_menu_->parent_menu_ = this;
-  // message control must stay with the root item
-  GetApplication()->SetCapture(GetContextRoot());
+  if (Application* app = GetApplication()) {
+    app->ApplyStyle(sub_menu_);
+    // message control must stay with the root item
+    app->SetCapture(GetContextRoot());
+  }
 
   for (auto& child : items_[itemidx]->children_) {
     ContextItem* olditm = child.get();

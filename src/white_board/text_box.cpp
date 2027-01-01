@@ -458,9 +458,11 @@ void TextBox::Copy() {
 
   if (strt == end) return;
 
+  Application* app = GetApplication();
+  if (!app) return;
   std::string out(text_.substr(strt, end - strt));
   out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
-  if (GetApplication()->SetClipboardText(out)) {
+  if (app->SetClipboardText(out)) {
     higlight_start_time_ = global_timer.GetTime();
   } else {
     Log_Warn("[gui] Failed to set clipboard");
@@ -468,8 +470,10 @@ void TextBox::Copy() {
 }
 
 void TextBox::Paste() {
+  Application* app = GetApplication();
+  if (!app) return;
   std::string s;
-  if (GetApplication()->GetClipboardText(s)) {
+  if (app->GetClipboardText(s)) {
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     if (flags_ & WB_TEXTBOX_SINGLELINE) {
       s.erase(std::remove(s.begin(), s.end(), '\n'), s.end());
@@ -770,14 +774,15 @@ bool TextBox::MessageProc(const Message& message) {
       if (GetMouseItem() != this) break;
       if (Widget::MessageProc(message)) return true;
       SetCapture();
-      SetCursorPos(GetCursorPosMouse(), GetApplication()->GetShiftState());
+      SetCursorPos(GetCursorPosMouse(),
+                   GetApplication() && GetApplication()->GetShiftState());
       desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
       return true;
 
     case WBM_LEFTBUTTONDBLCLK:
       if (GetMouseItem() != this) break;
       if (Widget::MessageProc(message)) return true;
-      if (GetApplication()->GetShiftState()) return true;
+      if (GetApplication() && GetApplication()->GetShiftState()) return true;
       SelectWord(GetCursorPosMouse());
       return true;
 
@@ -801,7 +806,9 @@ bool TextBox::MessageProc(const Message& message) {
 
     case WBM_LEFTBUTTONUP:
       if (Widget::MessageProc(message)) return true;
-      GetApplication()->ReleaseCapture();
+      if (Application* app = GetApplication()) {
+        app->ReleaseCapture();
+      }
       return true;
 
     case WBM_KEYDOWN: {
@@ -905,8 +912,9 @@ bool TextBox::MessageProc(const Message& message) {
 
         case VK_RETURN:
           if (flags_ & WB_TEXTBOX_SINGLELINE) {
-            GetApplication()->Send(
-                Message(GetApplication(), WBM_COMMAND, GetGuid()));
+            if (Application* app = GetApplication()) {
+              app->Send(Message(app, WBM_COMMAND, GetGuid()));
+            }
             ClearFocus();
             return true;
           }
@@ -937,8 +945,9 @@ bool TextBox::MessageProc(const Message& message) {
         case VK_ESCAPE:
           if ((flags_ & WB_TEXTBOX_SINGLELINE)) {
             SetTextInternal(original_text_, false, false);
-            GetApplication()->Send(
-                Message(GetApplication(), WBM_COMMAND, GetGuid()));
+            if (Application* app = GetApplication()) {
+              app->Send(Message(app, WBM_COMMAND, GetGuid()));
+            }
             ClearFocus();
             return true;
           }
