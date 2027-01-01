@@ -31,6 +31,10 @@ class TestApplication : public Application {
     external_update_mouse_item_counter_ = external_counter;
   }
 
+  void SetOnUpdateMouseItem(std::function<void()> callback) {
+    on_update_mouse_item_ = std::move(callback);
+  }
+
   int UpdateMouseItemCalls() const { return update_mouse_item_calls_; }
 
  protected:
@@ -39,12 +43,16 @@ class TestApplication : public Application {
     if (external_update_mouse_item_counter_) {
       ++(*external_update_mouse_item_counter_);
     }
+    if (on_update_mouse_item_) {
+      on_update_mouse_item_();
+    }
     Application::UpdateMouseItem();
   }
 
  private:
   int update_mouse_item_calls_ = 0;
   int* external_update_mouse_item_counter_ = nullptr;
+  std::function<void()> on_update_mouse_item_;
 };
 
 class TestWidget : public Widget {
@@ -341,6 +349,44 @@ TEST(WidgetTeardownTest,
   EXPECT_EQ(app.GetRoot()->NumChildren(), 0u);
   EXPECT_EQ(app.GetRoot()->GetChildInFocus(), nullptr);
   EXPECT_EQ(app.FindItemByGuid(child_guid), nullptr);
+}
+
+TEST(WidgetTeardownTest, RemoveChildUnregistersSubtreeBeforeMovingToTrash) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  bool child_destroyed = false;
+  TestWidget* child = TestWidget::CreateChild(
+      app.GetRoot(), Rect(0, 0, 100, 100), [&] { child_destroyed = true; });
+  const WBGUID child_guid = child->GetGuid();
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), child);
+
+  bool saw_update_mouse_item = false;
+  bool marked_for_deletion_during_unregister = true;
+  app.SetOnUpdateMouseItem([&] {
+    saw_update_mouse_item = true;
+    // UnRegisterSubtree must already have unregistered child before
+    // UpdateMouseItem, and child must not yet be in trash_ where CleanTrash
+    // could free it mid-unregister.
+    EXPECT_EQ(app.FindItemByGuid(child_guid), nullptr);
+    marked_for_deletion_during_unregister = child->MarkedForDeletion();
+    app.FlushTrash();
+    EXPECT_FALSE(child_destroyed);
+  });
+
+  app.GetRoot()->RemoveChild(child);
+
+  EXPECT_TRUE(saw_update_mouse_item);
+  EXPECT_FALSE(marked_for_deletion_during_unregister);
+  EXPECT_FALSE(child_destroyed);
+  EXPECT_TRUE(child->MarkedForDeletion());
+
+  app.SetOnUpdateMouseItem({});
+  app.FlushTrash();
+  EXPECT_TRUE(child_destroyed);
 }
 
 }  // namespace
