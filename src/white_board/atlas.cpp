@@ -303,44 +303,39 @@ bool Atlas::Optimize(bool DebugMode) {
   dictionary_.clear();
   FlushCache();
 
-  int32_t RequiredCount = 0;
-  for (auto& x : image_storage_) {
-    RequiredCount += x.second->IsRequired() ? 1 : 0;
+  if (!white_pixel_ || !PackImage(white_pixel_)) {
+    return false;
   }
-
   white_pixel_->TagRequired();
-
-  if (RequiredCount) {
-    std::vector<AtlasImage*> images;
-    for (auto& x : image_storage_) {
-      images.push_back(x.second.get());
-    }
-    std::sort(images.begin(), images.end(),
-              [](const AtlasImage* a, const AtlasImage* b) {
-                const Size ra = a->GetSize();
-                const Size rb = b->GetSize();
-                // As sort creates an ascending order and we want the largest
-                // first, return true if a > b.
-                if (ra.x != rb.x) return ra.x > rb.x;
-                return ra.y > rb.y;
-              });
-
-    for (auto& x : images) {
-      if (x->IsRequired()) {
-        if (!PackImage(x)) {
-          return false;
-        }
-      }
-    }
-  } else {
-    if (!PackImage(white_pixel_)) return false;
-  }
 
   Rect r;
   RequestImageUseLocked(white_pixel_->GetHandle(), &r);
   white_pixel_position_ = r.TopLeft() + Point(1, 1);
-
   texture_update_needed_ = true;
+
+  std::vector<AtlasImage*> images;
+  for (auto& x : image_storage_) {
+    if (x.second.get() != white_pixel_ && x.second->IsRequired()) {
+      images.push_back(x.second.get());
+    }
+  }
+
+  std::sort(images.begin(), images.end(),
+            [](const AtlasImage* a, const AtlasImage* b) {
+              const Size ra = a->GetSize();
+              const Size rb = b->GetSize();
+              // As sort creates an ascending order and we want the largest
+              // first, return true if a > b.
+              if (ra.x != rb.x) return ra.x > rb.x;
+              return ra.y > rb.y;
+            });
+
+  for (auto& x : images) {
+    if (!PackImage(x)) {
+      return false;
+    }
+  }
+
   return true;
 }
 
