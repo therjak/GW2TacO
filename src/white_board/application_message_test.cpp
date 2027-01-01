@@ -343,5 +343,88 @@ TEST(ApplicationMessageTest,
   EXPECT_FALSE(app.os_capture());
 }
 
+class DeletingDispatchWidget : public Widget {
+ public:
+  DeletingDispatchWidget(Widget** target_to_delete, bool* received_flag)
+      : target_to_delete_(target_to_delete), received_flag_(received_flag) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_COMMAND || message.Get() == WBM_KEYDOWN) {
+      if (received_flag_) *received_flag_ = true;
+      if (target_to_delete_ && *target_to_delete_) {
+        (*target_to_delete_)->MarkForDeletion();
+      }
+      return false;  // Let dispatch continue along the path.
+    }
+    return Widget::MessageProc(message);
+  }
+
+ private:
+  Widget** target_to_delete_;
+  bool* received_flag_;
+};
+
+TEST(ApplicationMessageTest,
+     DispatchSkipsWidgetsMarkedForDeletionByEarlierHandler) {
+  // 1. Top-down SendMessageToItem: parent marks child for deletion; child must
+  //    not receive the message.
+  {
+    TestApplication app;
+    app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+    Widget* child_to_delete = nullptr;
+    bool parent_received = false;
+    bool child_received = false;
+
+    auto parent_owner = std::make_unique<DeletingDispatchWidget>(
+        &child_to_delete, &parent_received);
+    parent_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+    Widget* parent = parent_owner.get();
+    app.GetRoot()->AddChild(std::move(parent_owner));
+
+    auto child_owner =
+        std::make_unique<DeletingDispatchWidget>(nullptr, &child_received);
+    child_owner->Initialize(parent, Rect(0, 0, 100, 100));
+    child_to_delete = child_owner.get();
+    parent->AddChild(std::move(child_owner));
+
+    app.Send(Message(&app, WBM_COMMAND, child_to_delete->GetGuid(), 1));
+    app.DispatchPendingMessages();
+
+    EXPECT_TRUE(parent_received);
+    EXPECT_FALSE(child_received);
+  }
+
+  // 2. Bottom-up focus ProcessMessage: focused child marks parent for deletion;
+  //    parent must not receive the message.
+  {
+    TestApplication app;
+    app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+    Widget* parent_to_delete = nullptr;
+    bool parent_received = false;
+    bool child_received = false;
+
+    auto parent_owner =
+        std::make_unique<DeletingDispatchWidget>(nullptr, &parent_received);
+    parent_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+    parent_to_delete = parent_owner.get();
+    app.GetRoot()->AddChild(std::move(parent_owner));
+
+    auto child_owner = std::make_unique<DeletingDispatchWidget>(
+        &parent_to_delete, &child_received);
+    child_owner->Initialize(parent_to_delete, Rect(0, 0, 100, 100));
+    Widget* child = child_owner.get();
+    parent_to_delete->AddChild(std::move(child_owner));
+    child->SetFocus();
+
+    app.Send(Message(&app, WBM_KEYDOWN, 0, Message::keyboard{'A', 0}));
+    app.DispatchPendingMessages();
+
+    EXPECT_TRUE(child_received);
+    EXPECT_FALSE(parent_received);
+  }
+}
+
 }  // namespace
 }  // namespace gui

@@ -93,14 +93,18 @@ bool Application::SendMessageToItem(const Message& message, Widget* Target) {
     return false;
   }
 
-  std::vector<Widget*> MessagePath;
+  std::vector<WBGUID> message_path;
   while (Target) {
-    MessagePath.push_back(Target);
+    message_path.push_back(Target->GetGuid());
     Target = Target->GetParent();
   }
 
-  for (int32_t x = MessagePath.size() - 1; x >= 0; x--) {
-    if (MessagePath[x]->MessageProc(message)) return true;
+  for (size_t i = message_path.size(); i > 0; --i) {
+    const WBGUID guid = message_path[i - 1];
+    Widget* item = (root_ && guid == root_->GetGuid()) ? root_.get()
+                                                       : FindItemByGuid(guid);
+    if (!item || item->MarkedForDeletion()) continue;
+    if (item->MessageProc(message)) return true;
   }
 
   return false;
@@ -162,16 +166,20 @@ void Application::ProcessMessage(Message& message) {
   // }
 
   // bottom to top version:
-  std::vector<Widget*> MessagePath;
+  std::vector<WBGUID> message_path;
 
   Widget* Target = GetRoot();
   while (Target) {
-    MessagePath.push_back(Target);
+    message_path.push_back(Target->GetGuid());
     Target = Target->GetChildInFocus();
   }
 
-  for (int32_t x = MessagePath.size() - 1; x >= 0; x--) {
-    if (MessagePath[x]->MessageProc(message)) return;
+  for (size_t i = message_path.size(); i > 0; --i) {
+    const WBGUID guid = message_path[i - 1];
+    Widget* item = (root_ && guid == root_->GetGuid()) ? root_.get()
+                                                       : FindItemByGuid(guid);
+    if (!item || item->MarkedForDeletion()) continue;
+    if (item->MessageProc(message)) return;
   }
 }
 
