@@ -502,8 +502,10 @@ void Application::UnRegisterItem(Widget* Item) {
     mouse_item_ = surviving;
   }
 
+  // Read cached screen_rect_ directly rather than calling virtual
+  // GetScreenRect(), as UnRegisterItem() is invoked from ~Widget().
   if (!destroying_ &&
-      (was_mouse_item || Item->GetScreenRect().Contains(mouse_pos_))) {
+      (was_mouse_item || Item->screen_rect_.Contains(mouse_pos_))) {
     UpdateMouseItem();
   }
 }
