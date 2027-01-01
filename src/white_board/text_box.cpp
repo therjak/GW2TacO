@@ -668,7 +668,7 @@ Point TextBox::GetTextStartOffset() {
   return pos;
 }
 
-int32_t TextBox::GetCursorPosMouse() {
+int32_t TextBox::GetCursorPosMouse(const Point& screen_pos) {
   const ItemState i = GetState();
   Font* Font = GetFont(i);
   if (!Font) return static_cast<int32_t>(text_.size());
@@ -676,7 +676,7 @@ int32_t TextBox::GetCursorPosMouse() {
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
   const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
-  const Point mp = ScreenToClient(GetMousePos());
+  const Point mp = ScreenToClient(screen_pos);
   Point Pos = Point(0, 0);
   const Point Offset =
       -Point(GetHScrollbarPos(), GetVScrollbarPos()) + GetTextStartOffset();
@@ -774,7 +774,7 @@ bool TextBox::MessageProc(const Message& message) {
       if (GetMouseItem() != this) break;
       if (Widget::MessageProc(message)) return true;
       SetCapture();
-      SetCursorPos(GetCursorPosMouse(),
+      SetCursorPos(GetCursorPosMouse(message.GetPosition()),
                    GetApplication() && GetApplication()->GetShiftState());
       desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
       return true;
@@ -783,13 +783,13 @@ bool TextBox::MessageProc(const Message& message) {
       if (GetMouseItem() != this) break;
       if (Widget::MessageProc(message)) return true;
       if (GetApplication() && GetApplication()->GetShiftState()) return true;
-      SelectWord(GetCursorPosMouse());
+      SelectWord(GetCursorPosMouse(message.GetPosition()));
       return true;
 
     case WBM_MOUSEMOVE:
       if (Widget::MessageProc(message)) return true;
       if (GetMouseCaptureItem() == this) {
-        SetCursorPos(GetCursorPosMouse(), true);
+        SetCursorPos(GetCursorPosMouse(message.GetPosition()), true);
         desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
       }
       return true;
