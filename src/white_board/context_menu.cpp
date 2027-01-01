@@ -250,28 +250,38 @@ bool ContextMenu::MessageProc(const Message& message) {
 
     case WBM_RIGHTBUTTONDOWN:
     case WBM_LEFTBUTTONDOWN:
-    case WBM_MIDDLEBUTTONDOWN:
-      // need to close the context menu and resend the click
-      if (!MouseInContextHierarchy() && !MarkedForDeletion()) {
-        GetContextRoot()->MarkForDeletion();
-        GetApplication()->ReleaseCapture();
-        // resend message
-        GetApplication()->Send(message);
+    case WBM_MIDDLEBUTTONDOWN: {
+      ContextMenu* root = GetContextRoot();
+      if (root->MarkedForDeletion()) {
         return true;
       }
 
-      GetContextRoot()->pushed_ = true;
-      GetApplication()->SetCapture(GetContextRoot());
+      // need to close the context menu and resend the click
+      if (!root->MouseInContextHierarchy()) {
+        root->MarkForDeletion();
+        if (GetApplication()) {
+          GetApplication()->ReleaseCapture();
+          // resend message
+          GetApplication()->Send(message);
+        }
+        return true;
+      }
+
+      root->pushed_ = true;
+      if (GetApplication()) {
+        GetApplication()->SetCapture(root);
+      }
       if (!MouseOver()) {
         if (sub_menu_) sub_menu_->MessageProc(message);
       }
       return true;
+    }
 
     case WBM_RIGHTBUTTONUP:
     case WBM_LEFTBUTTONUP:
     case WBM_MIDDLEBUTTONUP: {
       ContextMenu* root = GetContextRoot();
-      if (!root->pushed_) {
+      if (root->MarkedForDeletion() || !root->pushed_) {
         // original click doesn't count
         return true;
       }
@@ -282,12 +292,17 @@ bool ContextMenu::MessageProc(const Message& message) {
           const Rect EntryPos = GetItemRect(x);
           if (MouseOver() && EntryPos.Contains(ScreenToClient(GetMousePos()))) {
             root->pushed_ = false;
-            GetApplication()->Send(Message(GetApplication(), WBM_CONTEXTMESSAGE,
-                                           target_, items_[x]->return_id_));
+            if (GetApplication()) {
+              GetApplication()->Send(Message(GetApplication(),
+                                             WBM_CONTEXTMESSAGE, target_,
+                                             items_[x]->return_id_));
+            }
             if (items_[x]->closes_context_) {
               root->MarkForDeletion();
-              GetApplication()->ReleaseCapture();
-            } else {
+              if (GetApplication()) {
+                GetApplication()->ReleaseCapture();
+              }
+            } else if (GetApplication()) {
               GetApplication()->Send(Message(
                   GetApplication(), WBM_REBUILDCONTEXTITEM, target_,
                   Message::menucontext{items_[x]->return_id_, GetGuid()}));
@@ -298,7 +313,7 @@ bool ContextMenu::MessageProc(const Message& message) {
         }
       }
 
-      if (MouseInContextHierarchy()) {
+      if (root->MouseInContextHierarchy()) {
         if (sub_menu_) {
           sub_menu_->MessageProc(message);
         }
@@ -307,9 +322,9 @@ bool ContextMenu::MessageProc(const Message& message) {
       }
 
       // check for off item mouse releases
-      if (!root->MarkedForDeletion()) {
-        root->pushed_ = false;
-        root->MarkForDeletion();
+      root->pushed_ = false;
+      root->MarkForDeletion();
+      if (GetApplication()) {
         GetApplication()->ReleaseCapture();
       }
 
