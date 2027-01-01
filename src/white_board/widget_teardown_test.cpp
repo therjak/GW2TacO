@@ -310,5 +310,30 @@ TEST(WidgetTeardownTest, ContextMenuRepositionAndSubMenuSafeWhenDetached) {
   app.FlushTrash();
 }
 
+TEST(WidgetTeardownTest,
+     DirectDeleteOfAttachedChildDetachesFromParentWithoutDoubleFree) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  int destroy_count = 0;
+  TestWidget* child = TestWidget::CreateChild(
+      app.GetRoot(), Rect(0, 0, 100, 100), [&] { ++destroy_count; });
+  const WBGUID child_guid = child->GetGuid();
+  child->SetFocus();
+
+  ASSERT_EQ(app.GetRoot()->NumChildren(), 1u);
+  ASSERT_EQ(app.GetRoot()->GetChildInFocus(), child);
+  ASSERT_EQ(app.FindItemByGuid(child_guid), child);
+
+  // Directly deleting an attached child must release the parent's owning
+  // unique_ptr before erasing it, avoiding recursive destruction/double-free.
+  delete child;
+
+  EXPECT_EQ(destroy_count, 1);
+  EXPECT_EQ(app.GetRoot()->NumChildren(), 0u);
+  EXPECT_EQ(app.GetRoot()->GetChildInFocus(), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(child_guid), nullptr);
+}
+
 }  // namespace
 }  // namespace gui
