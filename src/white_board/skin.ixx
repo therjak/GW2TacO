@@ -1,6 +1,7 @@
 module;
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -196,8 +197,8 @@ class Skin {
  private:
   SkinElement* GetElement(std::string_view Name);
 
-  std::vector<SkinElement> skin_items_;
-  std::vector<Mosaic> mosaics_;
+  std::deque<SkinElement> skin_items_;
+  std::deque<Mosaic> mosaics_;
 };
 
 }  // namespace gui

@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 import math;
 import whiteboard;
@@ -53,6 +55,30 @@ TEST(SkinTest, AddMosaicParsesHighBitArgbColorsAndIgnoresMalformed) {
       0, 0, 0, 0);
   ASSERT_NE(m, nullptr);
   EXPECT_NE(skin.GetElementID("test_mosaic"), 0xffffffffu);
+}
+
+TEST(SkinTest, AddMosaicPointersRemainStableAcrossManyInsertions) {
+  Skin skin;
+  skin.AddElement("tile", 1, SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH);
+
+  constexpr int kCount = 128;
+  std::vector<Mosaic*> ptrs;
+  ptrs.reserve(kCount);
+  for (int i = 0; i < kCount; ++i) {
+    const std::string name = "mosaic_" + std::to_string(i);
+    Mosaic* m = skin.AddMosaic(name, "tile(top:0; left:0; width:4; height:4)");
+    ASSERT_NE(m, nullptr);
+    ptrs.push_back(m);
+  }
+
+  for (int i = 0; i < kCount; ++i) {
+    const std::string name = "mosaic_" + std::to_string(i);
+    EXPECT_EQ(ptrs[i]->GetName(), name);
+    // Re-adding an existing name must return the exact same stable pointer.
+    EXPECT_EQ(skin.AddMosaic(name, ""), ptrs[i]);
+    EXPECT_NE(skin.GetElementID(name), 0xffffffffu);
+  }
 }
 
 TEST(SkinTest, PositionDescriptorResolvesPixelsRelativeMarginsAndAutoSize) {
