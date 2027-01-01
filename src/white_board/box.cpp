@@ -53,10 +53,7 @@ bool Box::MessageProc(const Message& message) {
     case WBM_MOUSEWHEEL:
       if (GetApplication() && GetApplication()->GetCtrlState() &&
           IsVScrollbarEnabled()) {
-        const Point content = GetContentSize();
         const Rect client = GetClientRect();
-        if (content.y < client.Height()) break;
-
         Rect BRect = Rect(0, 0, 0, 0);
 
         for (uint32_t x = 0; x < NumChildren(); x++) {
@@ -64,6 +61,8 @@ bool Box::MessageProc(const Message& message) {
             BRect = BRect & GetChild(x)->GetPosition();
           }
         }
+
+        if (BRect.Height() <= client.Height()) break;
 
         SetVScrollbarPos(
             std::max(BRect.y1,
@@ -121,8 +120,7 @@ bool Box::MessageProc(const Message& message) {
           r.y1 = o.y1;
           r.y2 = o.y2;
         }
-        Message m(GetApplication(), message.Get(), message.GetTarget(), r,
-                  r.TopLeft() == o.TopLeft(), true);
+        const Message m = i->BuildPositionMessage(r);
         i->MessageProc(m);  // do the resize as the item sees fit
 
         RearrangeChildren();
