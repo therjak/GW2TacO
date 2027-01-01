@@ -3,8 +3,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 import math;
 import whiteboard;
@@ -18,6 +20,10 @@ class TestTextBoxApplication : public Application {
  public:
   void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
     SetRoot(Root::Create(bounds));
+  }
+
+  void InitHeadlessAtlas(int32_t width = 64, int32_t height = 64) {
+    SetAtlas(std::make_unique<Atlas>(width, height));
   }
 };
 
@@ -223,6 +229,156 @@ TEST(TextBoxTest, SelectAllBackspaceDeleteAndCursorNavigationWork) {
   EXPECT_EQ(box->GetSelectionStart(), 1);
   EXPECT_EQ(box->GetSelectionEnd(), 3);
   EXPECT_EQ(box->GetSelectedText(), "de");
+}
+
+TEST(TextBoxTest,
+     Utf8CursorMovementDeletionAndWordSelectionPreserveCodepointBoundaries) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  // "a" (1) + "é" (2) + "★" (3) + "😀" (4) + "z" (1) = 11 bytes.
+  TestTextBox* box = TestTextBox::CreateForTest(
+      app.GetRoot(), "a\xC3\xA9\xE2\x98\x85\xF0\x9F\x98\x80z");
+  box->SetFocus();
+  box->SetCursorPos(0, false);
+
+  const int32_t expected_offsets[] = {1, 3, 6, 10, 11};
+  for (int32_t expected : expected_offsets) {
+    EXPECT_TRUE(box->DispatchMessage(Message(
+        &app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_RIGHT, 0})));
+    EXPECT_EQ(box->GetSelectionStart(), expected);
+  }
+
+  const int32_t reverse_offsets[] = {10, 6, 3, 1, 0};
+  for (int32_t expected : reverse_offsets) {
+    EXPECT_TRUE(box->DispatchMessage(Message(
+        &app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_LEFT, 0})));
+    EXPECT_EQ(box->GetSelectionStart(), expected);
+  }
+
+  // Delete at index 1 removes the entire 2-byte 'é'.
+  box->SetCursorPos(1, false);
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_DELETE, 0})));
+  EXPECT_EQ(box->GetText(), "a\xE2\x98\x85\xF0\x9F\x98\x80z");
+
+  // Backspace right before 'z' removes the entire 4-byte emoji.
+  box->SetCursorPos(8, false);
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{VK_BACK, 0})));
+  EXPECT_EQ(box->GetText(), "a\xE2\x98\x85z");
+
+  // SelectWord selects multi-byte UTF-8 words intact.
+  box->SetText("caf\xC3\xA9 \xE2\x98\x85");
+  box->CallSelectWord(4);  // mid-codepoint byte of 'é'
+  EXPECT_EQ(box->GetSelectedText(), "caf\xC3\xA9");
+  box->CallSelectWord(6);
+  EXPECT_EQ(box->GetSelectedText(), "\xE2\x98\x85");
+}
+
+TEST(TextBoxTest, Utf8GlyphWidthCalculationUsesDecodedCodepoints) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+  app.InitHeadlessAtlas();
+
+  FontDescription desc;
+  std::vector<uint8_t> image(32 * 32 * 4, 0xFF);
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=32 x=0 y=0 width=2 height=2 xoffset=0 yoffset=0 xadvance=5\n"
+      "char id=233 x=4 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=14\n"
+      "char id=9733 x=10 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=18\n";
+  ASSERT_TRUE(desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                                  static_cast<int32_t>(fnt.size()),
+                                  image.data(), 32, 32));
+  ASSERT_TRUE(app.InitFont("default", &desc));
+
+  TestTextBox* box =
+      TestTextBox::CreateForTest(app.GetRoot(), "\xC3\xA9\xE2\x98\x85", 0);
+  int32_t min_scroll = 0;
+  int32_t max_scroll = 0;
+  int32_t view_size = 0;
+  box->GetHScrollbarParameters(&min_scroll, &max_scroll, &view_size);
+  EXPECT_EQ(max_scroll, 32);
+}
+
+TEST(TextBoxTest, SetSelectionClampsOutOfBoundsAndNegativeRangesSafely) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "hello");
+
+  box->SetSelection(100, 200);
+  EXPECT_EQ(box->GetSelectionStart(), 5);
+  EXPECT_EQ(box->GetSelectionEnd(), 5);
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  box->SetSelection(-10, -5);
+  EXPECT_EQ(box->GetSelectionStart(), 0);
+  EXPECT_EQ(box->GetSelectionEnd(), 0);
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  box->SetSelection(-5, 100);
+  EXPECT_EQ(box->GetSelectionStart(), 0);
+  EXPECT_EQ(box->GetSelectionEnd(), 5);
+  EXPECT_EQ(box->GetSelectedText(), "hello");
+}
+
+TEST(TextBoxTest, RepositionPreservesActiveSelection) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "hello world");
+  box->SetSelection(6, 11);
+  ASSERT_EQ(box->GetSelectedText(), "world");
+
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_REPOSITION, box->GetGuid(), Rect(20, 30, 260, 70), true, true)));
+  EXPECT_EQ(box->GetSelectionStart(), 6);
+  EXPECT_EQ(box->GetSelectionEnd(), 11);
+  EXPECT_EQ(box->GetSelectedText(), "world");
+}
+
+TEST(TextBoxTest, NoSelectionFlagBlocksAllSelectionCreation) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(
+      app.GetRoot(), "hello world",
+      WB_TEXTBOX_SINGLELINE | WB_TEXTBOX_NOSELECTION);
+  box->SetFocus();
+  box->SetCursorPos(5, false);
+
+  // Ctrl+A, Shift+Right, Shift+End, SelectWord, and SetSelection must all
+  // keep selection empty.
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{'A', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{VK_RIGHT, WB_KBSTATE_SHIFT})));
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{VK_END, WB_KBSTATE_SHIFT})));
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  box->CallSelectWord(0);
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  box->SetSelection(0, 5);
+  EXPECT_EQ(box->GetSelectedText(), "");
+
+  // Backspace deletes only the single character before cursor, not a hidden
+  // selection.
+  box->SetCursorPos(5, false);
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{VK_BACK, 0})));
+  EXPECT_EQ(box->GetText(), "hell world");
 }
 
 }  // namespace
