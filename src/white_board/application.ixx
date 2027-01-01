@@ -82,6 +82,9 @@ class Application : public renderer::WindowHandlerPlatform {
   Font* GetFont(std::string_view FontName);
   Font* GetDefaultFont();
   bool SetDefaultFont(std::string_view FontName);
+  // Must be called on the UI thread; marks the subtree for deletion,
+  // unregisters it from the application, and defers destruction until
+  // CleanTrash().
   void AddToTrash(std::unique_ptr<Widget> item);
 
   bool GetCtrlState() const { return ctrl_; }
@@ -173,7 +176,6 @@ class Application : public renderer::WindowHandlerPlatform {
   std::unordered_map<WBGUID, Widget*> items_;
   std::mutex message_buffer_mutex_;
   std::vector<Message> message_buffer_;
-  std::recursive_mutex trash_mutex_;
   std::vector<std::unique_ptr<Widget>> trash_;
 
   Widget* mouse_capture_item_;

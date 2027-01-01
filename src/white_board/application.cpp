@@ -708,13 +708,9 @@ void Application::UpdateMouseItem() {
 }
 
 void Application::CleanTrash() {
-  while (true) {
+  while (!trash_.empty()) {
     std::vector<std::unique_ptr<Widget>> local_trash;
-    {
-      std::scoped_lock l(trash_mutex_);
-      if (trash_.empty()) break;
-      std::swap(local_trash, trash_);
-    }
+    std::swap(local_trash, trash_);
     for (auto i = local_trash.size(); i > 0; --i) {
       local_trash[i - 1].reset();
     }
@@ -772,9 +768,8 @@ bool Application::SetDefaultFont(std::string_view FontName) {
 
 void Application::AddToTrash(std::unique_ptr<Widget> item) {
   if (!item) return;
-  UnRegisterSubtree(item.get());
   item->MarkSubtreeForDeletion();
-  std::scoped_lock l(trash_mutex_);
+  UnRegisterSubtree(item.get());
   trash_.emplace_back(std::move(item));
 }
 

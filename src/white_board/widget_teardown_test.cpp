@@ -705,6 +705,39 @@ TEST(WidgetTeardownTest, AddToTrashIgnoresNullAndTransfersOwnership) {
   app.FlushTrash();
 }
 
+TEST(WidgetTeardownTest,
+     AddToTrashMarksSubtreeForDeletionBeforeUnRegisterSubtree) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto orphan = std::make_unique<HoverCallbackWidget>();
+  orphan->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  HoverCallbackWidget* raw = orphan.get();
+  HoverCallbackWidget* child =
+      HoverCallbackWidget::CreateChild(raw, Rect(0, 0, 50, 50));
+
+  app.SetMousePosForTest(Point(25, 25));
+  app.RefreshMouseItem();
+
+  bool saw_update_mouse_item = false;
+  bool raw_marked_during_unregister = false;
+  bool child_marked_during_unregister = false;
+  app.SetOnUpdateMouseItem([&] {
+    saw_update_mouse_item = true;
+    raw_marked_during_unregister = raw->MarkedForDeletion();
+    child_marked_during_unregister = child->MarkedForDeletion();
+  });
+
+  app.AddToTrash(std::move(orphan));
+
+  EXPECT_TRUE(saw_update_mouse_item);
+  EXPECT_TRUE(raw_marked_during_unregister);
+  EXPECT_TRUE(child_marked_during_unregister);
+
+  app.SetOnUpdateMouseItem({});
+  app.FlushTrash();
+}
+
 TEST(WidgetTeardownTest, MarkedForDeletionPropagatesToDescendants) {
   TestApplication app;
   app.InitHeadlessRoot(Rect(0, 0, 800, 600));
