@@ -103,6 +103,9 @@ void DisplayProperties::SetValue(ItemState s, ItemVisualComponent v,
 
 int32_t DisplayProperties::GetValue(ItemState s, ItemVisualComponent v) {
   if (states_[s].IsSet(v)) return states_[s].GetValue(v);
+  if (states_[WB_STATE_NORMAL].IsSet(v)) {
+    return states_[WB_STATE_NORMAL].GetValue(v);
+  }
   return -1;
 }
 
@@ -416,10 +419,16 @@ void Widget::DrawBackgroundItem(DrawAPI* API, DisplayProperties& Descriptor,
       // skin element
       SkinElement* e = app_->GetSkin()->GetElement(id);
       if (e) {
-        const auto AlignX = static_cast<Alignment>(
-            Descriptor.GetValue(i, WB_ITEM_BACKGROUNDALIGNMENT_X));
-        const auto AlignY = static_cast<Alignment>(
-            Descriptor.GetValue(i, WB_ITEM_BACKGROUNDALIGNMENT_Y));
+        const int32_t raw_align_x =
+            Descriptor.GetValue(i, WB_ITEM_BACKGROUNDALIGNMENT_X);
+        const int32_t raw_align_y =
+            Descriptor.GetValue(i, WB_ITEM_BACKGROUNDALIGNMENT_Y);
+        const Alignment AlignX = raw_align_x >= 0
+                                     ? static_cast<Alignment>(raw_align_x)
+                                     : Alignment::LEFT;
+        const Alignment AlignY = raw_align_y >= 0
+                                     ? static_cast<Alignment>(raw_align_y)
+                                     : Alignment::TOP;
         const Size elementsize = e->GetElementSize(API);
         Point offset = Point(0, 0);
         Size size = Pos.Size();

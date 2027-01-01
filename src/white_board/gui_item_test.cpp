@@ -536,5 +536,32 @@ TEST(GuiItemTest, WindowNullTitleCtorAndTitleElementPosPreservedAfterStyle) {
   EXPECT_EQ(after_style_pos.Height(), 15);
 }
 
+TEST(GuiItemTest, DisplayPropertiesGetValueFallsBackToNormalState) {
+  DisplayProperties props;
+
+  // Unset component returns -1.
+  EXPECT_EQ(props.GetValue(WB_STATE_HOVER, WB_ITEM_BACKGROUNDALIGNMENT_X), -1);
+
+  // Value set on WB_STATE_NORMAL is inherited by hover/active/disabled states.
+  props.SetValue(WB_STATE_NORMAL, WB_ITEM_BACKGROUNDALIGNMENT_X,
+                 static_cast<int32_t>(Alignment::RIGHT));
+  EXPECT_EQ(props.GetValue(WB_STATE_NORMAL, WB_ITEM_BACKGROUNDALIGNMENT_X),
+            static_cast<int32_t>(Alignment::RIGHT));
+  EXPECT_EQ(props.GetValue(WB_STATE_HOVER, WB_ITEM_BACKGROUNDALIGNMENT_X),
+            static_cast<int32_t>(Alignment::RIGHT));
+  EXPECT_EQ(props.GetValue(WB_STATE_ACTIVE, WB_ITEM_BACKGROUNDALIGNMENT_X),
+            static_cast<int32_t>(Alignment::RIGHT));
+  EXPECT_EQ(props.GetValue(WB_STATE_DISABLED, WB_ITEM_BACKGROUNDALIGNMENT_X),
+            static_cast<int32_t>(Alignment::RIGHT));
+
+  // State-specific override wins for that state without affecting others.
+  props.SetValue(WB_STATE_HOVER, WB_ITEM_BACKGROUNDALIGNMENT_X,
+                 static_cast<int32_t>(Alignment::CENTER));
+  EXPECT_EQ(props.GetValue(WB_STATE_HOVER, WB_ITEM_BACKGROUNDALIGNMENT_X),
+            static_cast<int32_t>(Alignment::CENTER));
+  EXPECT_EQ(props.GetValue(WB_STATE_ACTIVE, WB_ITEM_BACKGROUNDALIGNMENT_X),
+            static_cast<int32_t>(Alignment::RIGHT));
+}
+
 }  // namespace
 }  // namespace gui
