@@ -1,6 +1,7 @@
 module;
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -23,7 +24,7 @@ using math::Size;
 
 namespace gui {
 
-static AtlasHandle atlas_handle = 1;
+static std::atomic<AtlasHandle> atlas_handle{1};
 
 AtlasNode::AtlasNode() = default;
 
@@ -67,7 +68,7 @@ AtlasImage::AtlasImage()
     : image_(nullptr),
       x_res_(0),
       y_res_(0),
-      handle_(atlas_handle++),
+      handle_(atlas_handle.fetch_add(1, std::memory_order_relaxed)),
       required_(false) {}
 
 AtlasImage::AtlasImage(const uint8_t* SourceImage, int32_t SrcXRes,
@@ -75,7 +76,7 @@ AtlasImage::AtlasImage(const uint8_t* SourceImage, int32_t SrcXRes,
     : image_(nullptr),
       x_res_(Source.Width()),
       y_res_(Source.Height()),
-      handle_(atlas_handle++),
+      handle_(atlas_handle.fetch_add(1, std::memory_order_relaxed)),
       required_(false) {
   if (Source.Area() > 0) {
     image_ = std::make_unique<uint8_t[]>(x_res_ * y_res_ * 4);
@@ -149,10 +150,11 @@ Atlas::Atlas(int32_t XSize, int32_t YSize)
 }
 
 Atlas::~Atlas() {
-  {
-    std::lock_guard<std::mutex> lockGuard(mtx_);
-    image_storage_.clear();
-  }
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+  dictionary_.clear();
+  FlushCache();
+  root_.reset();
+  image_storage_.clear();
 }
 
 bool Atlas::PackImage(AtlasImage* img) {
@@ -191,6 +193,7 @@ bool Atlas::PackImage(AtlasImage* img) {
 
 bool Atlas::InitializeTexture(renderer::Device* Device) {
   if (!Device) return false;
+  std::lock_guard<std::mutex> lockGuard(mtx_);
   atlas_ = Device->CreateTexture2D(x_res_, y_res_, image_.get());
   return atlas_.operator bool();
 }
@@ -208,6 +211,7 @@ AtlasHandle Atlas::AddImage(uint8_t* i, int32_t xs, int32_t ys, const Rect& a) {
 
 bool Atlas::UpdateTexture() {
   // Log_Dbg("Atlas Texture Update Request");
+  std::lock_guard<std::mutex> lockGuard(mtx_);
 
   if (!texture_update_needed_) return true;
 
@@ -235,10 +239,11 @@ bool Atlas::Optimize(bool DebugMode) {
 
   Log_Dbg("[gui] Optimizing Atlas");
 
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+
   memset(image_.get(), 0, x_res_ * y_res_ * 4);
 
   if (DebugMode) {
-    std::lock_guard<std::mutex> lockGuard(mtx_);
     for (auto& x : image_storage_) {
       const auto handle = x.second->GetHandle();
       if (dictionary_.find(handle) != dictionary_.end()) {
@@ -254,44 +259,41 @@ bool Atlas::Optimize(bool DebugMode) {
   dictionary_.clear();
   FlushCache();
 
-  {
-    std::lock_guard<std::mutex> lockGuard(mtx_);
-    int32_t RequiredCount = 0;
+  int32_t RequiredCount = 0;
+  for (auto& x : image_storage_) {
+    RequiredCount += x.second->IsRequired() ? 1 : 0;
+  }
+
+  white_pixel_->TagRequired();
+
+  if (RequiredCount) {
+    std::vector<AtlasImage*> images;
     for (auto& x : image_storage_) {
-      RequiredCount += x.second->IsRequired() ? 1 : 0;
+      images.push_back(x.second.get());
     }
+    std::sort(images.begin(), images.end(),
+              [](const AtlasImage* a, const AtlasImage* b) {
+                const Size ra = a->GetSize();
+                const Size rb = b->GetSize();
+                // As sort creates an ascending order and we want the largest
+                // first, return true if a > b.
+                if (ra.x != rb.x) return ra.x > rb.x;
+                return ra.y > rb.y;
+              });
 
-    white_pixel_->TagRequired();
-
-    if (RequiredCount) {
-      std::vector<AtlasImage*> images;
-      for (auto& x : image_storage_) {
-        images.push_back(x.second.get());
-      }
-      std::sort(images.begin(), images.end(),
-                [](const AtlasImage* a, const AtlasImage* b) {
-                  const Size ra = a->GetSize();
-                  const Size rb = b->GetSize();
-                  // As sort creates an ascending order and we want the largest
-                  // first, return true if a > b.
-                  if (ra.x != rb.x) return ra.x > rb.x;
-                  return ra.y > rb.y;
-                });
-
-      for (auto& x : images) {
-        if (x->IsRequired()) {
-          if (!PackImage(x)) {
-            return false;
-          }
+    for (auto& x : images) {
+      if (x->IsRequired()) {
+        if (!PackImage(x)) {
+          return false;
         }
       }
-    } else {
-      if (!PackImage(white_pixel_)) return false;
     }
+  } else {
+    if (!PackImage(white_pixel_)) return false;
   }
 
   Rect r;
-  RequestImageUse(white_pixel_->GetHandle(), &r);
+  RequestImageUseLocked(white_pixel_->GetHandle(), &r);
   white_pixel_position_ = r.TopLeft() + Point(1, 1);
 
   texture_update_needed_ = true;
@@ -299,35 +301,42 @@ bool Atlas::Optimize(bool DebugMode) {
 }
 
 void Atlas::DeleteImage(const AtlasHandle h) {
-  {
-    std::lock_guard<std::mutex> lockGuard(mtx_);
-    image_storage_.erase(h);
-  }
+  std::lock_guard<std::mutex> lockGuard(mtx_);
 
+  // Detach from node, dictionary, and cache before erasing from image_storage_
+  // so no node or cache entry can reference a freed AtlasImage.
   AtlasNode* n = GetNodeCached(h);
-  if (!n) return;
-  n->image_ = nullptr;
-  dictionary_.erase(h);
+  if (n) {
+    n->image_ = nullptr;
+    dictionary_.erase(h);
+  }
   FlushCache();
-  return;
+  image_storage_.erase(h);
 }
 
-renderer::Texture2D* Atlas::GetTexture() { return atlas_.get(); }
+renderer::Texture2D* Atlas::GetTexture() {
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+  return atlas_.get();
+}
 
 Size Atlas::GetSize(AtlasHandle h) {
+  std::lock_guard<std::mutex> lockGuard(mtx_);
   AtlasNode* n = GetNodeCached(h);
   if (n) return n->GetArea().Size();
 
-  {
-    std::lock_guard<std::mutex> lockGuard(mtx_);
-    auto it = image_storage_.find(h);
-    if (it != image_storage_.end()) return it->second->GetSize();
-  }
+  auto it = image_storage_.find(h);
+  if (it != image_storage_.end()) return it->second->GetSize();
 
   return Size(0, 0);
 }
 
 bool Atlas::RequestImageUse(AtlasHandle h, Rect* r) {
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+  return RequestImageUseLocked(h, r);
+}
+
+bool Atlas::RequestImageUseLocked(AtlasHandle h, Rect* r) {
+  if (!r) return false;
   if (!h) {
     *r = Rect(0, 0, 0, 0);
     return true;
@@ -337,13 +346,10 @@ bool Atlas::RequestImageUse(AtlasHandle h, Rect* r) {
 
   if (!n) {
     // image not on atlas, add it
-    {
-      std::lock_guard<std::mutex> lockGuard(mtx_);
-      auto it = image_storage_.find(h);
-      if (it != image_storage_.end()) {
-        if (PackImage(it->second.get())) {
-          n = GetNodeCached(h);
-        }
+    auto it = image_storage_.find(h);
+    if (it != image_storage_.end()) {
+      if (PackImage(it->second.get())) {
+        n = GetNodeCached(h);
       }
     }
 
@@ -362,7 +368,10 @@ bool Atlas::RequestImageUse(AtlasHandle h, Rect* r) {
   return true;
 }
 
-Point Atlas::GetWhitePixelUV() { return white_pixel_position_; }
+Point Atlas::GetWhitePixelUV() {
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+  return white_pixel_position_;
+}
 
 void Atlas::ClearImageUsageflags() {
   std::lock_guard<std::mutex> lockGuard(mtx_);
@@ -393,6 +402,8 @@ AtlasNode* Atlas::GetNodeCached(AtlasHandle Handle) {
 }
 
 bool Atlas::Reset() {
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+
   root_ = std::make_unique<AtlasNode>();
   root_->area_ = Rect(0, 0, x_res_, y_res_);
   root_->occupied_ = false;
@@ -404,7 +415,7 @@ bool Atlas::Reset() {
   if (!PackImage(white_pixel_)) return false;
 
   Rect r;
-  RequestImageUse(white_pixel_->GetHandle(), &r);
+  RequestImageUseLocked(white_pixel_->GetHandle(), &r);
   white_pixel_position_ = r.TopLeft() + Point(1, 1);
 
   texture_update_needed_ = true;
@@ -412,6 +423,8 @@ bool Atlas::Reset() {
 }
 
 bool Atlas::Resize(renderer::Device* Device, int32_t XSize, int32_t YSize) {
+  std::lock_guard<std::mutex> lockGuard(mtx_);
+
   root_.reset();
   image_.reset();
   atlas_.reset();
@@ -430,12 +443,14 @@ bool Atlas::Resize(renderer::Device* Device, int32_t XSize, int32_t YSize) {
   dictionary_.clear();
   white_pixel_->TagRequired();
 
-  if (!InitializeTexture(Device)) return false;
+  if (!Device) return false;
+  atlas_ = Device->CreateTexture2D(x_res_, y_res_, image_.get());
+  if (!atlas_) return false;
 
   if (!PackImage(white_pixel_)) return false;
 
   Rect r;
-  RequestImageUse(white_pixel_->GetHandle(), &r);
+  RequestImageUseLocked(white_pixel_->GetHandle(), &r);
   white_pixel_position_ = r.TopLeft() + Point(1, 1);
 
   return true;
