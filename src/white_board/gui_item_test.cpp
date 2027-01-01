@@ -556,5 +556,62 @@ TEST(GuiItemTest, ClientPaddingChangeUpdatesDescendantScreenRects) {
   EXPECT_EQ(grandchild->GetScreenRect(), Rect(30, 49, 80, 99));
 }
 
+class ClientAreaObserverWidget : public TestGuiItem {
+ public:
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_CLIENTAREACHANGED &&
+        message.GetTarget() == GetGuid()) {
+      ++client_area_changed_count_;
+    } else if (message.Get() == WBM_VSCROLL &&
+               message.GetTarget() == GetGuid()) {
+      ++vscroll_count_;
+    }
+    return TestGuiItem::MessageProc(message);
+  }
+
+  int client_area_changed_count() const { return client_area_changed_count_; }
+  int vscroll_count() const { return vscroll_count_; }
+
+ private:
+  int client_area_changed_count_ = 0;
+  int vscroll_count_ = 0;
+};
+
+TEST(GuiItemTest, ScrollingDoesNotEmitSpuriousClientAreaChangedMessages) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<ClientAreaObserverWidget>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 100));
+  ClientAreaObserverWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+  app.DispatchPendingMessages();
+
+  EXPECT_EQ(widget->client_area_changed_count(), 0);
+
+  // Enable dynamic vertical scrollbar and make content taller than view so the
+  // scrollbar appears and shrinks the client rect once.
+  widget->EnableVScrollbar(true, true);
+  widget->SetVScrollbarParameters(0, 300, 100);
+  app.DispatchPendingMessages();
+  EXPECT_EQ(widget->client_area_changed_count(), 1);
+
+  // Scrolling while the scrollbar stays visible must not fire
+  // WBM_CLIENTAREACHANGED.
+  widget->SetVScrollbarPos(10, true);
+  widget->SetVScrollbarPos(25, true);
+  widget->SetVScrollbarPos(50, true);
+  app.DispatchPendingMessages();
+  EXPECT_EQ(widget->vscroll_count(), 3);
+  EXPECT_EQ(widget->client_area_changed_count(), 1);
+
+  // Shrinking content back within view hides the scrollbar and expands the
+  // client rect, emitting WBM_CLIENTAREACHANGED once.
+  widget->SetVScrollbarPos(0, true);
+  widget->SetVScrollbarParameters(0, 100, 100);
+  app.DispatchPendingMessages();
+  EXPECT_EQ(widget->client_area_changed_count(), 2);
+}
+
 }  // namespace
 }  // namespace gui
