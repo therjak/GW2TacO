@@ -758,9 +758,8 @@ void Widget::RemoveChild(const Widget* Item) {
     }
     children_.erase(it);
     if (app_) {
-      Widget* raw_item = item.get();
+      app_->UnRegisterSubtree(item.get());
       app_->AddToTrash(std::move(item));
-      app_->UnRegisterSubtree(raw_item);
     }
   }
 }
