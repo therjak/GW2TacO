@@ -1,5 +1,6 @@
 module;
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -17,6 +18,23 @@ using math::Rect;
 using math::Size;
 
 namespace gui {
+
+namespace {
+
+bool ParseInt32(std::string_view s, int32_t& out) {
+  if (s.empty()) return false;
+  const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
+  return ec == std::errc{};
+}
+
+bool ParseHexUint32(std::string_view s, uint32_t& out) {
+  if (s.empty()) return false;
+  const auto [ptr, ec] =
+      std::from_chars(s.data(), s.data() + s.size(), out, 16);
+  return ec == std::errc{};
+}
+
+}  // namespace
 
 //////////////////////////////////////////////////////////////////////////
 // metrics
@@ -467,25 +485,40 @@ Mosaic* Skin::AddMosaic(std::string_view Name, std::string_view Description,
             if (keyvalue.size() > 1) value = Trim(keyvalue[1]);
 
             if (key == "top") {
-              i.SetPositionValue(PositionType::WB_MARGIN_TOP, std::stoi(value));
+              int32_t v = 0;
+              if (ParseInt32(value, v)) {
+                i.SetPositionValue(PositionType::WB_MARGIN_TOP, v);
+              }
             }
             if (key == "left") {
-              i.SetPositionValue(PositionType::WB_MARGIN_LEFT,
-                                 std::stoi(value));
+              int32_t v = 0;
+              if (ParseInt32(value, v)) {
+                i.SetPositionValue(PositionType::WB_MARGIN_LEFT, v);
+              }
             }
             if (key == "right") {
-              i.SetPositionValue(PositionType::WB_MARGIN_RIGHT,
-                                 std::stoi(value));
+              int32_t v = 0;
+              if (ParseInt32(value, v)) {
+                i.SetPositionValue(PositionType::WB_MARGIN_RIGHT, v);
+              }
             }
             if (key == "bottom") {
-              i.SetPositionValue(PositionType::WB_MARGIN_BOTTOM,
-                                 std::stoi(value));
+              int32_t v = 0;
+              if (ParseInt32(value, v)) {
+                i.SetPositionValue(PositionType::WB_MARGIN_BOTTOM, v);
+              }
             }
             if (key == "width") {
-              i.SetPositionValue(PositionType::WB_WIDTH, std::stoi(value));
+              int32_t v = 0;
+              if (ParseInt32(value, v)) {
+                i.SetPositionValue(PositionType::WB_WIDTH, v);
+              }
             }
             if (key == "height") {
-              i.SetPositionValue(PositionType::WB_HEIGHT, std::stoi(value));
+              int32_t v = 0;
+              if (ParseInt32(value, v)) {
+                i.SetPositionValue(PositionType::WB_HEIGHT, v);
+              }
             }
 
             if (key == "repeat-x") i.SetTiling(0, true);
@@ -493,9 +526,11 @@ Mosaic* Skin::AddMosaic(std::string_view Name, std::string_view Description,
             if (key == "stretch-x") i.SetStretching(0, true);
             if (key == "stretch-y") i.SetStretching(1, true);
             if (key == "color") {
-              uint32_t v = std::stoi(value, nullptr, 16);
-              if (value.size() <= 6) v = v | 0xff000000;
-              i.SetColor(Color(v));
+              uint32_t v = 0;
+              if (ParseHexUint32(value, v)) {
+                if (value.size() <= 6) v = v | 0xff000000u;
+                i.SetColor(Color(v));
+              }
             }
           }
         }

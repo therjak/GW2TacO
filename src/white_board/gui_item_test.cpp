@@ -381,5 +381,32 @@ TEST(GuiItemTest, StyleManagerHandlesEmptyTrailingCommaAndColonOnlySelectors) {
             Color(0xff112233));
 }
 
+TEST(GuiItemTest, SkinAddMosaicParsesHighBitArgbColorsAndIgnoresMalformed) {
+  Skin skin;
+  skin.AddElement("tile", 1, SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH);
+
+  // 8-digit ARGB >= 0x80000000 (e.g. ffffffff) and malformed numeric values
+  // must not throw std::out_of_range / std::invalid_argument.
+  Mosaic* m = skin.AddMosaic(
+      "test_mosaic",
+      "tile: top:1; left:2; color:ffffffff; | "
+      "tile: top:bad; width:; height:999999999999; color:nothex;",
+      0, 0, 0, 0);
+  ASSERT_NE(m, nullptr);
+  EXPECT_NE(skin.GetElementID("test_mosaic"), 0xffffffffu);
+}
+
+TEST(GuiItemTest, BoxChildSpacingHandlesValidAndMalformedValuesWithoutThrow) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Box* box = Box::Create(app.GetRoot(), Rect(0, 0, 200, 50));
+  EXPECT_TRUE(box->ApplyStyle("child-spacing", "12px", {}));
+  EXPECT_FALSE(box->ApplyStyle("child-spacing", "", {}));
+  EXPECT_FALSE(box->ApplyStyle("child-spacing", "invalid", {}));
+  EXPECT_FALSE(box->ApplyStyle("child-spacing", "99999999999999999", {}));
+}
+
 }  // namespace
 }  // namespace gui
