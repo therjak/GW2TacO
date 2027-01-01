@@ -1,6 +1,7 @@
 module;
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -33,10 +34,9 @@ class StyleManager {
   };
 
   static void ParseDeclarations(std::string_view s, DeclarationList* dRuleset);
-  static void CollectElementsBySimpleSelector(Widget* pItem,
-                                              std::vector<Widget*>* itemset,
-                                              std::string_view selector,
-                                              bool bIncludeRoot);
+  static void CollectElementsBySimpleSelector(
+      Widget* pItem, std::vector<Widget*>* itemset, std::string_view selector,
+      bool bIncludeRoot, std::unordered_set<Widget*>* visited);
 
   std::vector<StyleRule> rules_;
 };

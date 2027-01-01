@@ -1,6 +1,7 @@
 module;
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -65,15 +66,18 @@ void StyleManager::Reset() { rules_.clear(); }
 
 void StyleManager::CollectElementsBySimpleSelector(
     Widget* pItem, std::vector<Widget*>* itemset, std::string_view selector,
-    bool bIncludeRoot) {
+    bool bIncludeRoot, std::unordered_set<Widget*>* visited) {
   if (!pItem || !itemset) return;
-  if (bIncludeRoot && pItem->IsFitForSelector(selector)) {
-    itemset->emplace_back(pItem);
+  if (bIncludeRoot) {
+    if (visited && !visited->insert(pItem).second) return;
+    if (pItem->IsFitForSelector(selector)) {
+      itemset->emplace_back(pItem);
+    }
   }
 
   for (unsigned int i = 0; i < pItem->NumChildren(); i++) {
-    CollectElementsBySimpleSelector(pItem->GetChild(i), itemset, selector,
-                                    true);
+    CollectElementsBySimpleSelector(pItem->GetChild(i), itemset, selector, true,
+                                    visited);
   }
 }
 
@@ -81,15 +85,20 @@ std::vector<Widget*> StyleManager::GetElementsBySelector(
     Widget* pRootItem, std::string_view selector) {
   std::vector<Widget*> result;
   if (!pRootItem) return result;
+  auto components = SplitByWhitespace(selector);
+  if (components.empty()) return result;
+
   result.emplace_back(pRootItem);
-  auto components = Split(selector, " ");
   for (size_t i = 0; i < components.size(); i++) {
-    if (components[i].size() < 1) continue;
     std::vector<Widget*> narrowResult;
-    for (const auto& r : result) {
-      CollectElementsBySimpleSelector(r, &narrowResult, components[i], i == 0);
+    std::unordered_set<Widget*> visited;
+    for (Widget* r : result) {
+      if (i > 0 && visited.contains(r)) continue;
+      CollectElementsBySimpleSelector(r, &narrowResult, components[i], i == 0,
+                                      &visited);
     }
-    result = narrowResult;
+    result = std::move(narrowResult);
+    if (result.empty()) break;
   }
 
   return result;
