@@ -22,10 +22,12 @@ bool Root::MessageProc(const Message& message) {
         if (!message.Resized()) return true;  // ignore movement
 
         Widget::MessageProc(message);
-        for (uint32_t x = 0; x < NumChildren(); x++) {
-          GetApplication()->Send(Message(
-              GetApplication(), WBM_ROOTRESIZE, GetChild(x)->GetGuid(),
-              message.Rectangle().Width(), message.Rectangle().Height()));
+        if (Application* app = GetApplication()) {
+          for (uint32_t x = 0; x < NumChildren(); x++) {
+            app->Send(Message(app, WBM_ROOTRESIZE, GetChild(x)->GetGuid(),
+                              message.Rectangle().Width(),
+                              message.Rectangle().Height()));
+          }
         }
         return true;
       }

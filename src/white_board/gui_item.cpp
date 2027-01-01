@@ -416,6 +416,7 @@ void Widget::DrawBackgroundItem(DrawAPI* API, DisplayProperties& Descriptor,
   const SkinElementId id = Descriptor.GetSkin(i, v);
 
   if (id != 0xffffffff) {
+    if (!app_ || !app_->GetSkin()) return;
     if (id & 0x80000000) {
       // skin element
       SkinElement* e = app_->GetSkin()->GetElement(id);
@@ -611,9 +612,11 @@ bool Widget::Focusable() const { return true; }
 
 Widget* Widget::GetChildInFocus() { return child_in_focus_; }
 
-Widget* Widget::SetCapture() { return app_->SetCapture(this); }
+Widget* Widget::SetCapture() { return app_ ? app_->SetCapture(this) : nullptr; }
 
-bool Widget::ReleaseCapture() const { return app_->ReleaseCapture(); }
+bool Widget::ReleaseCapture() const {
+  return app_ ? app_->ReleaseCapture() : false;
+}
 
 bool Widget::IsMouseTransparent(const Point& ClientSpacePoint,
                                 MessageType message_type) {
@@ -751,6 +754,8 @@ Widget::~Widget() {
 }
 
 void Widget::AddChild(std::unique_ptr<Widget>&& Item) {
+  if (!Item) return;
+  Item->parent_ = this;
   children_.emplace_back(std::move(Item));
 }
 
@@ -839,6 +844,7 @@ Message Widget::BuildPositionMessage(const Rect& Pos, bool resized) const {
 }
 
 void Widget::SetPosition(const Rect& Pos) {
+  if (!app_) return;
   const Message m = BuildPositionMessage(Pos);
   app_->Send(m);
 }
@@ -956,6 +962,7 @@ Widget* Widget::GetChild(uint32_t idx) { return children_[idx].get(); }
 Size Widget::GetContentSize() { return GetClientRect().Size(); }
 
 void Widget::Hide(bool Hide) {
+  if (!app_) return;
   app_->Send(Message(app_, Hide ? WBM_HIDE : WBM_UNHIDE, GetGuid()));
 }
 
@@ -1165,7 +1172,7 @@ void Widget::DrawScrollbarButton(DrawAPI* API, ScrollbarParams& s, Rect& r,
 
     const Point margin = Point(4, 4);
     API->DrawRect(Rect(r.TopLeft() + margin, r.BottomRight() - margin), color);
-  } else {
+  } else if (app_ && app_->GetSkin()) {
     app_->GetSkin()->RenderElement(API, ButtonSkin, r);
   }
 }
@@ -1194,7 +1201,7 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
 
   if (Background == 0xffffffff) {
     API->DrawRect(BackgroundRect, Color{0xff3e3e42});
-  } else {
+  } else if (app_ && app_->GetSkin()) {
     app_->GetSkin()->RenderElement(API, Background, BackgroundRect);
   }
 
@@ -1212,7 +1219,7 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
     API->DrawRect(
         Rect(th.TopLeft() + thumbmargin, th.BottomRight() - thumbmargin),
         color);
-  } else {
+  } else if (app_ && app_->GetSkin()) {
     app_->GetSkin()->RenderElement(API, Thumb, th);
   }
 
@@ -1270,7 +1277,7 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
 
   if (Background == 0xffffffff) {
     API->DrawRect(BackgroundRect, Color{0xff3e3e42});
-  } else {
+  } else if (app_ && app_->GetSkin()) {
     app_->GetSkin()->RenderElement(API, Background, BackgroundRect);
   }
 
@@ -1288,7 +1295,7 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
     API->DrawRect(
         Rect(th.TopLeft() + thumbmargin, th.BottomRight() - thumbmargin),
         color);
-  } else {
+  } else if (app_ && app_->GetSkin()) {
     app_->GetSkin()->RenderElement(API, Thumb, th);
   }
 
@@ -1418,7 +1425,7 @@ void Widget::SetHScrollbarPos(int32_t ScrollPos, bool Clamp) {
   }
   if (sc != HScrollbar.scroll_pos_) {
     HScrollbar.scroll_pos_ = sc;
-    app_->Send(Message(app_, WBM_HSCROLL, GetGuid(), sc));
+    if (app_) app_->Send(Message(app_, WBM_HSCROLL, GetGuid(), sc));
     CalculateClientPosition();
   }
 }
@@ -1431,7 +1438,7 @@ void Widget::SetVScrollbarPos(int32_t ScrollPos, bool Clamp) {
   }
   if (sc != VScrollbar.scroll_pos_) {
     VScrollbar.scroll_pos_ = sc;
-    app_->Send(Message(app_, WBM_VSCROLL, GetGuid(), sc));
+    if (app_) app_->Send(Message(app_, WBM_VSCROLL, GetGuid(), sc));
     CalculateClientPosition();
   }
 }
@@ -2171,10 +2178,12 @@ void Widget::PositionApplicator(PositionDescriptor& pos, PositionType Type,
   pos.SetMetric(Type, MetricType::WB_RELATIVE, pcv / 100.0f);
 }
 
-Widget* Widget::GetRoot() { return app_->GetRoot(); }
-const Widget* Widget::GetRoot() const { return app_->GetRoot(); }
-Widget* Widget::GetFocusItem() { return app_->GetFocusItem(); }
-const Widget* Widget::GetFocusItem() const { return app_->GetFocusItem(); }
+Widget* Widget::GetRoot() { return app_ ? app_->GetRoot() : nullptr; }
+const Widget* Widget::GetRoot() const { return app_ ? app_->GetRoot() : nullptr; }
+Widget* Widget::GetFocusItem() { return app_ ? app_->GetFocusItem() : nullptr; }
+const Widget* Widget::GetFocusItem() const {
+  return app_ ? app_->GetFocusItem() : nullptr;
+}
 
 Widget* Widget::FindChildByID(std::string_view value, std::string_view type) {
   Widget* i = ChildSearcherFunct(value, type);
@@ -2348,6 +2357,7 @@ bool Widget::ScanPXValue(std::string_view Value, int32_t* Result,
 bool Widget::ScanSkinValue(std::string_view Value, SkinElementId* Result,
                            std::string_view PropName) {
   if (Value.find("skin(") == 0) {
+    if (!app_ || !app_->GetSkin()) return false;
     const int32_t i = Value.find(')');
     if (i != std::string_view::npos) {
       // Value.GetPointer()[ i ] = 0;
@@ -2378,6 +2388,7 @@ void Widget::ContentChanged() {
 
   stored_content_size_ = GetContentSize() + ParentSize - ClientSize;
 
+  if (!app_) return;
   Message m(app_, WBM_REPOSITION, guid_,
             Rect(GetPosition().TopLeft(),
                  GetPosition().TopLeft() + stored_content_size_),
@@ -2392,11 +2403,13 @@ void Widget::ChangeContentOffset(Point ContentOff) {
 }
 
 void Widget::ChangeContentOffsetX(int32_t OffsetX) {
+  if (!app_) return;
   app_->Send(Message(app_, WBM_CONTENTOFFSETCHANGE, GetGuid(), OffsetX,
                      content_offset_.y));
 }
 
 void Widget::ChangeContentOffsetY(int32_t OffsetY) {
+  if (!app_) return;
   app_->Send(Message(app_, WBM_CONTENTOFFSETCHANGE, GetGuid(),
                      content_offset_.x, OffsetY));
 }
@@ -2415,6 +2428,7 @@ void Widget::SetTreeOpacityMultiplier(float OpacityMul) {
 float Widget::GetTreeOpacityMultiplier() { return opacity_multiplier_; }
 
 void Widget::ReapplyStyles() {
+  if (!app_) return;
   app_->style_manager_.ApplyStyles(this);
   Message m = BuildPositionMessage(GetPosition(), true);
   MessageProc(m);
@@ -2425,6 +2439,7 @@ void Widget::SetForcedMouseTransparency(bool transparent) {
 }
 
 bool Widget::MarkedForDeletion() {
+  if (!app_) return false;
   std::scoped_lock l(app_->trash_mutex_);
   auto it = std::find_if(
       app_->trash_.begin(), app_->trash_.end(),
@@ -2432,15 +2447,20 @@ bool Widget::MarkedForDeletion() {
   return (it != app_->trash_.end());
 }
 
-const Widget* Widget::GetMouseItem() const { return app_->GetMouseItem(); }
-
-const Widget* Widget::GetMouseCaptureItem() const {
-  return app_->GetMouseCaptureItem();
+const Widget* Widget::GetMouseItem() const {
+  return app_ ? app_->GetMouseItem() : nullptr;
 }
 
-const math::Point Widget::GetMousePos() const { return app_->GetMousePos(); }
+const Widget* Widget::GetMouseCaptureItem() const {
+  return app_ ? app_->GetMouseCaptureItem() : nullptr;
+}
+
+const math::Point Widget::GetMousePos() const {
+  return app_ ? app_->GetMousePos() : Point(0, 0);
+}
 
 void Widget::SelectMouseCursor(renderer::MouseCursor cursor) {
+  if (!app_) return;
   app_->SelectMouseCursor(cursor);
 }
 
