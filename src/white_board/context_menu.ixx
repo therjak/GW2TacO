@@ -29,6 +29,7 @@ class ContextItem {
 
  private:
   void CopyChildrenFrom(ContextItem* itm);
+  void SetCopyOf(ContextItem* original);
   std::string text_;
   int32_t return_id_;
   bool separator_;
@@ -37,6 +38,7 @@ class ContextItem {
 
   std::vector<std::unique_ptr<ContextItem>> children_;
   ContextItem* copy_of_ = nullptr;
+  std::vector<ContextItem*> copies_;
 };
 
 class ContextMenu : public GuiType<"contextmenu", Widget> {
@@ -66,6 +68,8 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
 
  protected:
   void SpawnSubMenu(int32_t itemidx);
+  [[nodiscard]] ContextMenu* GetSubMenu() const { return sub_menu_; }
+  [[nodiscard]] ContextMenu* GetParentMenu() const { return parent_menu_; }
 
  private:
   bool MessageProc(const Message& message) override;
