@@ -37,12 +37,8 @@ class TestApplication : public Application {
   }
   bool os_capture() const { return os_capture_; }
 
-  Point GetClientMousePos() const override { return client_mouse_pos_; }
-  void set_client_mouse_pos(Point pos) { client_mouse_pos_ = pos; }
-
  private:
   bool os_capture_ = false;
-  Point client_mouse_pos_{0, 0};
 };
 
 class ReentrantSenderWidget : public Widget {
@@ -416,14 +412,13 @@ TEST(ApplicationMessageTest,
   Button* button = Button::Create(container, Rect(10, 10, 110, 50), "Click");
   ASSERT_NE(button, nullptr);
 
-  app.set_client_mouse_pos(Point(50, 30));
-  app.InjectMessage(WM_MOUSEMOVE, 0, 0);
-  app.InjectMessage(WM_LBUTTONDOWN, 0, 0);
+  app.InjectMessage(WM_MOUSEMOVE, 0, MAKELPARAM(50, 30));
+  app.InjectMessage(WM_LBUTTONDOWN, 0, MAKELPARAM(50, 30));
   app.DispatchPendingMessages();
   EXPECT_EQ(app.GetMouseCaptureItem(), button);
   EXPECT_TRUE(app.os_capture());
 
-  app.InjectMessage(WM_LBUTTONUP, 0, 0);
+  app.InjectMessage(WM_LBUTTONUP, 0, MAKELPARAM(50, 30));
   EXPECT_FALSE(app.os_capture());
   EXPECT_EQ(app.GetMouseCaptureItem(), button);
 
@@ -442,16 +437,14 @@ TEST(ApplicationMessageTest,
            {WM_LBUTTONDOWN, WM_LBUTTONUP},
            {WM_RBUTTONDOWN, WM_RBUTTONUP},
            {WM_MBUTTONDOWN, WM_MBUTTONUP}}) {
-    app.set_client_mouse_pos(Point(450, 30));
-    app.InjectMessage(WM_MOUSEMOVE, 0, 0);
-    app.InjectMessage(down_msg, 0, 0);
+    app.InjectMessage(WM_MOUSEMOVE, 0, MAKELPARAM(450, 30));
+    app.InjectMessage(down_msg, 0, MAKELPARAM(450, 30));
     app.DispatchPendingMessages();
     ASSERT_EQ(app.GetMouseCaptureItem(), drag_widget);
 
     // Move outside widget before releasing.
-    app.set_client_mouse_pos(Point(700, 500));
-    app.InjectMessage(WM_MOUSEMOVE, 0, 0);
-    app.InjectMessage(up_msg, 0, 0);
+    app.InjectMessage(WM_MOUSEMOVE, 0, MAKELPARAM(700, 500));
+    app.InjectMessage(up_msg, 0, MAKELPARAM(700, 500));
     EXPECT_FALSE(app.os_capture());
     EXPECT_EQ(app.GetMouseCaptureItem(), drag_widget);
 
@@ -459,6 +452,44 @@ TEST(ApplicationMessageTest,
     EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
   }
   EXPECT_EQ(drag_widget->captured_up_count(), 3);
+}
+
+TEST(ApplicationMessageTest,
+     ClickWithoutPrecedingMouseMoveUsesEventPositionAndLParam) {
+  class CommandRecorder : public Widget {
+   public:
+    bool MessageProc(const Message& message) override {
+      if (message.Get() == WBM_COMMAND) {
+        ++command_count_;
+        return true;
+      }
+      return Widget::MessageProc(message);
+    }
+
+    int command_count() const { return command_count_; }
+
+   private:
+    int command_count_ = 0;
+  };
+
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto container_owner = std::make_unique<CommandRecorder>();
+  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 400, 400));
+  CommandRecorder* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  Button* button = Button::Create(container, Rect(100, 100, 200, 140), "Click");
+  ASSERT_NE(button, nullptr);
+
+  // Inject button down/up via lParam with NO preceding WM_MOUSEMOVE.
+  app.InjectMessage(WM_LBUTTONDOWN, 0, MAKELPARAM(150, 120));
+  app.InjectMessage(WM_LBUTTONUP, 0, MAKELPARAM(150, 120));
+  app.DispatchPendingMessages();
+
+  EXPECT_EQ(container->command_count(), 1);
+  EXPECT_EQ(app.GetMouseItem(), button);
 }
 
 class DeletingDispatchWidget : public Widget {

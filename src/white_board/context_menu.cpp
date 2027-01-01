@@ -241,7 +241,7 @@ bool ContextMenu::MessageProc(const Message& message) {
         for (int32_t x = 0; x < items_.size(); x++) {
           if (!items_[x]->separator_) {
             const Rect EntryPos = GetItemRect(x);
-            if (EntryPos.Contains(ScreenToClient(GetMousePos()))) {
+            if (EntryPos.Contains(ScreenToClient(message.GetPosition()))) {
               SpawnSubMenu(x);
               return true;
             }
@@ -293,7 +293,8 @@ bool ContextMenu::MessageProc(const Message& message) {
       for (int32_t x = 0; x < items_.size(); x++) {
         if (!items_[x]->separator_) {
           const Rect EntryPos = GetItemRect(x);
-          if (MouseOver() && EntryPos.Contains(ScreenToClient(GetMousePos()))) {
+          if (MouseOver() &&
+              EntryPos.Contains(ScreenToClient(message.GetPosition()))) {
             root->pushed_ = false;
             if (GetApplication()) {
               GetApplication()->Send(Message(GetApplication(),

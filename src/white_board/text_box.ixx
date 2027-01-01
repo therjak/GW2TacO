@@ -106,7 +106,7 @@ class TextBox : public GuiType<"textbox", Widget> {
   int32_t GetCursorXinPixels();
   int32_t GetCursorY();
   int32_t GetLineSize();
-  int32_t GetCursorPosMouse();
+  int32_t GetCursorPosMouse(const math::Point& screen_pos);
   int32_t GetLineLeadingWhiteSpaceSize();
 
   math::Point GetTextStartOffset();
