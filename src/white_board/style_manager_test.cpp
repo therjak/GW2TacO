@@ -228,5 +228,67 @@ TEST(StyleManagerTest,
       StyleManager::GetElementsBySelector(app.GetRoot(), "   \t\n  ").empty());
 }
 
+TEST(StyleManagerTest,
+     MalformedSelectorsAndAncestorPseudosAndColonValuesHandledSafely) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto parent_ptr = std::make_unique<TestBasePanel>();
+  parent_ptr->AddClass("outer");
+  parent_ptr->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestBasePanel* parent = parent_ptr.get();
+  app.GetRoot()->AddChild(std::move(parent_ptr));
+
+  auto child_ptr = std::make_unique<TestDerivedPanel>();
+  child_ptr->AddClass("inner");
+  child_ptr->Initialize(parent, Rect(0, 0, 100, 100));
+  TestDerivedPanel* child = child_ptr.get();
+  parent->AddChild(std::move(child_ptr));
+
+  // "#" must not match untitled widgets, "." must not match, "*foo" must not
+  // act as wildcard.
+  EXPECT_FALSE(parent->IsFitForSelector("#"));
+  EXPECT_FALSE(parent->IsFitForSelector("."));
+  EXPECT_FALSE(parent->IsFitForSelector("*foo"));
+  EXPECT_TRUE(parent->IsFitForSelector("*"));
+
+  const Color initial_parent_border =
+      parent->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                              WB_ITEM_BORDERCOLOR);
+
+  // Ancestor pseudo-classes must not mis-target the ancestor widget;
+  // descendant pseudo-classes on the final selector must still work.
+  StyleManager sm;
+  ASSERT_TRUE(sm.ParseStyleData(
+      ".outer:hover .inner { border-color: #ff0000; } "
+      ".outer .inner:hover { border-color: #00ff00; }"));
+  sm.ApplyStyles(app.GetRoot());
+
+  EXPECT_EQ(parent->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                    WB_ITEM_BORDERCOLOR),
+            initial_parent_border);
+  EXPECT_EQ(child->GetDisplayDescriptor().GetColor(WB_STATE_HOVER,
+                                                   WB_ITEM_BORDERCOLOR),
+            Color(0xff00ff00));
+
+  // Property values containing ':' must be preserved by ParseDeclarations.
+  class RecordingWidget : public TestBasePanel {
+   public:
+    bool ApplyStyle(std::string_view prop, std::string_view value,
+                    const std::vector<std::string>& pseudo) override {
+      if (prop == "custom-prop") {
+        last_value_ = std::string(value);
+        return true;
+      }
+      return TestBasePanel::ApplyStyle(prop, value, pseudo);
+    }
+    std::string last_value_;
+  };
+  RecordingWidget rec;
+  rec.Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+  StyleManager::ApplyStylesFromDeclarations(&rec, "custom-prop: a:b:c;");
+  EXPECT_EQ(rec.last_value_, "a:b:c");
+}
+
 }  // namespace
 }  // namespace gui

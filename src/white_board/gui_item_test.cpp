@@ -757,5 +757,39 @@ TEST(GuiItemTest, BorderColorOpacityAndLargeBorderSizesAreSafe) {
   EXPECT_EQ(widget->GetChild(999), nullptr);
 }
 
+TEST(GuiItemTest, CssUnitParsingRejectsGarbageUnitsAndNonFiniteFloats) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot();
+
+  auto widget_owner = std::make_unique<TestGuiItem>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  // ScanPXValue must require exact "px" suffix.
+  widget->ApplyStyle("border", "4px", {});
+  EXPECT_EQ(widget->GetBorderSizes(), Rect(4, 4, 4, 4));
+  widget->ApplyStyle("border", "9", {});
+  widget->ApplyStyle("border", "9%", {});
+  widget->ApplyStyle("border", "9pxgarbage", {});
+  EXPECT_EQ(widget->GetBorderSizes(), Rect(4, 4, 4, 4));
+
+  // PositionApplicator must accept valid px / % / combined expressions and
+  // reject garbage suffixes or NaN/Inf.
+  widget->ApplyStyle("width", "40px", {});
+  widget->ApplyStyle("left", "50%-20px", {});
+  const Rect valid_pos = widget->GetPositionDescriptor().GetPosition(
+      math::Size(200, 200), math::Size(0, 0), Rect(0, 0, 50, 50));
+  EXPECT_EQ(valid_pos.x1, 80);
+
+  widget->ApplyStyle("left", "10abcpx", {});
+  widget->ApplyStyle("left", "nanpx", {});
+  widget->ApplyStyle("left", "inf%", {});
+  widget->ApplyStyle("left", "50%-nanpx", {});
+  const Rect after_invalid = widget->GetPositionDescriptor().GetPosition(
+      math::Size(200, 200), math::Size(0, 0), Rect(0, 0, 50, 50));
+  EXPECT_EQ(after_invalid.x1, 80);
+}
+
 }  // namespace
 }  // namespace gui

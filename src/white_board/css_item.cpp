@@ -47,10 +47,10 @@ bool CSS::IsFitForSelector(std::string_view selector) {
     return false;
   }
   if (selector[0] == '#') {
-    if (selector.substr(1) != GetID()) return false;
+    if (selector.size() <= 1 || selector.substr(1) != GetID()) return false;
   } else if (selector[0] == '.') {
-    if (!HasClass(selector.substr(1))) return false;
-  } else if (selector[0] == '*') {
+    if (selector.size() <= 1 || !HasClass(selector.substr(1))) return false;
+  } else if (selector == "*") {
     return true;
   } else {
     if (!InstanceOf(selector)) return false;

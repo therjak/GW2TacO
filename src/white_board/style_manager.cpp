@@ -23,10 +23,11 @@ void StyleManager::ParseDeclarations(std::string_view s,
                                      DeclarationList* dRuleset) {
   auto propertiesArr = Split(s, ";");
   for (const auto& p : propertiesArr) {
-    auto prop = Split(p, ":");
-    if (prop.size() != static_cast<size_t>(2)) continue;
-    std::string key(Trim(prop[0]));
-    std::string value(Trim(prop[1]));
+    const size_t colon = p.find(':');
+    if (colon == std::string_view::npos) continue;
+    std::string key(Trim(p.substr(0, colon)));
+    std::string value(Trim(p.substr(colon + 1)));
+    if (key.empty()) continue;
     dRuleset->emplace_back(std::move(key), std::move(value));
   }
 }
@@ -108,13 +109,40 @@ void StyleManager::ApplyStyles(Widget* pRootItem) {
   if (!pRootItem) return;
   for (const auto& r : rules_) {
     if (r.selector.empty()) continue;
-    auto PseudoTags = Split(r.selector, ":");
+    auto components = SplitByWhitespace(r.selector);
+    if (components.empty()) continue;
+
+    // Pseudo-classes are only supported on the final simple selector.
+    bool has_ancestor_pseudo = false;
+    for (size_t i = 0; i + 1 < components.size(); ++i) {
+      if (components[i].find(':') != std::string::npos) {
+        has_ancestor_pseudo = true;
+        break;
+      }
+    }
+    if (has_ancestor_pseudo) {
+      Log_Dbg("[css] unsupported ancestor pseudo-class in selector '{:s}'",
+              r.selector);
+      continue;
+    }
+
+    auto PseudoTags = Split(components.back(), ":");
     if (PseudoTags.empty()) continue;
-    if (r.selector[0] == ':') {
+    if (components.back()[0] == ':') {
       PseudoTags.insert(PseudoTags.begin(), "*");
     }
+
+    std::string base_selector;
+    for (size_t i = 0; i + 1 < components.size(); ++i) {
+      if (!base_selector.empty()) base_selector.push_back(' ');
+      base_selector.append(components[i]);
+    }
+    if (!base_selector.empty()) base_selector.push_back(' ');
+    base_selector.append(PseudoTags[0]);
+    PseudoTags[0] = base_selector;
+
     std::vector<Widget*> items =
-        GetElementsBySelector(pRootItem, PseudoTags[0]);
+        GetElementsBySelector(pRootItem, base_selector);
 
     for (auto& item : items) {
       for (const auto& ry : r.declarations) {
@@ -134,10 +162,9 @@ void StyleManager::ApplyStylesFromDeclarations(Widget* pRootItem,
   DeclarationList dRuleset;
   ParseDeclarations(sDeclarations, &dRuleset);
 
+  const std::vector<std::string> empty_pseudo;
   for (const auto& r : dRuleset) {
-    auto PseudoTags = Split(r.first, ":");
-
-    if (!pRootItem->ApplyStyle(r.first, r.second, PseudoTags)) {
+    if (!pRootItem->ApplyStyle(r.first, r.second, empty_pseudo)) {
       Log_Dbg("[css] rule '{:s}' was not handled by item '{:s}' #{:s} .{:s}",
               r.first, pRootItem->GetType(), pRootItem->GetID(),
               pRootItem->GetClassString());

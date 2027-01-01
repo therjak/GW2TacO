@@ -2220,9 +2220,11 @@ void Widget::PositionApplicator(PositionDescriptor& pos, PositionType Type,
     return;
   }
 
-  std::string v(value);
+  std::string v(Trim(value));
   if (px && !pc) {
-    if (std::sscanf(v.c_str(), "%fpx", &pxv) != 1) {
+    int consumed = -1;
+    if (std::sscanf(v.c_str(), "%fpx%n", &pxv, &consumed) != 1 ||
+        consumed != static_cast<int>(v.size()) || !std::isfinite(pxv)) {
       Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px)", v);
       return;
     }
@@ -2232,7 +2234,9 @@ void Widget::PositionApplicator(PositionDescriptor& pos, PositionType Type,
   }
 
   if (pc && !px) {
-    if (std::sscanf(v.c_str(), "%f%%", &pcv) != 1) {
+    int consumed = -1;
+    if (std::sscanf(v.c_str(), "%f%%%n", &pcv, &consumed) != 1 ||
+        consumed != static_cast<int>(v.size()) || !std::isfinite(pcv)) {
       Log_Warn("[guiitem] Item style error: invalid value '{:s}' (%)", v);
       return;
     }
@@ -2241,11 +2245,20 @@ void Widget::PositionApplicator(PositionDescriptor& pos, PositionType Type,
     return;
   }
 
-  if (std::sscanf(v.c_str(), "%fpx%f%%", &pxv, &pcv) != 2) {
-    if (std::sscanf(v.c_str(), "%f%%%fpx", &pcv, &pxv) != 2) {
-      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px, %)", v);
-      return;
-    }
+  int consumed = -1;
+  const bool px_first =
+      std::sscanf(v.c_str(), "%fpx%f%%%n", &pxv, &pcv, &consumed) == 2 &&
+      consumed == static_cast<int>(v.size());
+  bool pc_first = false;
+  if (!px_first) {
+    consumed = -1;
+    pc_first =
+        std::sscanf(v.c_str(), "%f%%%fpx%n", &pcv, &pxv, &consumed) == 2 &&
+        consumed == static_cast<int>(v.size());
+  }
+  if ((!px_first && !pc_first) || !std::isfinite(pxv) || !std::isfinite(pcv)) {
+    Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px, %)", v);
+    return;
   }
 
   pos.ClearMetrics(Type);
@@ -2424,8 +2437,11 @@ void Widget::FontStyleApplicator(CssPropertyBatch& desc,
 bool Widget::ScanPXValue(std::string_view Value, int32_t* Result,
                          std::string_view PropName) {
   *Result = 0;
-  std::string v(Value);
-  if (std::sscanf(v.c_str(), "%dpx", Result) != 1) {
+  std::string v(Trim(Value));
+  int consumed = -1;
+  if (std::sscanf(v.c_str(), "%dpx%n", Result, &consumed) != 1 ||
+      consumed != static_cast<int>(v.size())) {
+    *Result = 0;
     Log_Warn("[guiitem] Item style error: invalid {:s} value '{:s}' (px)",
              PropName, Value);
     return false;
