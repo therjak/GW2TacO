@@ -539,7 +539,7 @@ void Application::Display(DrawAPI* API) {
 
   // update frame time
   const int32_t frametime = global_timer.GetTime();
-  frame_times_->Add(frametime - last_frame_time_);
+  RecordFrameTime(frametime - last_frame_time_);
   last_frame_time_ = frametime;
 }
 
@@ -1022,18 +1022,26 @@ void Application::TakeScreenshot() {
   draw_api_->SetUIRenderState();
 }
 
+void Application::RecordFrameTime(int32_t frame_time_ms) {
+  if (frame_times_) {
+    frame_times_->Add(frame_time_ms);
+  }
+}
+
 float Application::GetFrameRate() {
-  int32_t FrameTimeAcc = 0;
-  int32_t FrameCount = 0;
-  for (int32_t x = 0; x < 60; x++) {
-    if (frame_times_->NumItems() < x) break;
-    FrameTimeAcc += (*frame_times_)[frame_times_->NumItems() - 1 - x];
-    FrameCount++;
+  if (!frame_times_) return 0.0f;
+
+  const int32_t frame_count = std::min<int32_t>(frame_times_->NumItems(), 60);
+  if (frame_count <= 0) return 0.0f;
+
+  int32_t frame_time_acc = 0;
+  for (int32_t x = 0; x < frame_count; ++x) {
+    frame_time_acc += (*frame_times_)[x];
   }
 
-  if (!FrameCount) return 0;
-  if (!FrameTimeAcc) return 9999;
-  return 1000.0f / (FrameTimeAcc / static_cast<float>(FrameCount));
+  if (frame_time_acc <= 0) return 9999.0f;
+  return 1000.0f /
+         (static_cast<float>(frame_time_acc) / static_cast<float>(frame_count));
 }
 
 }  // namespace gui
