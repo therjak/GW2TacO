@@ -102,6 +102,7 @@ class DrawAPI {
   renderer::ConstantBuffer* GetResolutionData();
 
   void SetOpacity(uint8_t o);
+  [[nodiscard]] uint8_t GetOpacity() const { return opacity_; }
   void SetRenderView(math::Rect r);
 
   void SetPixelShader(std::unique_ptr<renderer::PixelShader>&& shader);
@@ -166,6 +167,35 @@ class DrawAPI {
   std::unique_ptr<renderer::DepthStencilState> gui_zstate_;
 
   std::unique_ptr<renderer::ConstantBuffer> resolution_data_;
+};
+
+// RAII guard that saves and restores DrawAPI crop, offset, and opacity state.
+class ScopedDrawState {
+ public:
+  explicit ScopedDrawState(DrawAPI* api)
+      : api_(api),
+        parent_crop_(api ? api->GetParentCropRect() : math::Rect()),
+        crop_(api ? api->GetCropRect() : math::Rect()),
+        offset_(api ? api->GetOffset() : math::Point()),
+        opacity_(api ? api->GetOpacity() : 255) {}
+
+  ~ScopedDrawState() {
+    if (!api_) return;
+    api_->SetParentCropRect(parent_crop_);
+    api_->SetCropRect(crop_);
+    api_->SetOffset(offset_);
+    api_->SetOpacity(opacity_);
+  }
+
+  ScopedDrawState(const ScopedDrawState&) = delete;
+  ScopedDrawState& operator=(const ScopedDrawState&) = delete;
+
+ private:
+  DrawAPI* api_;
+  math::Rect parent_crop_;
+  math::Rect crop_;
+  math::Point offset_;
+  uint8_t opacity_;
 };
 
 // helper functions for common use cases

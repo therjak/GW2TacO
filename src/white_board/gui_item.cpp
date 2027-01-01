@@ -436,39 +436,43 @@ void Widget::CalculateWindowPosition(const Size& s) {
                                                   GetPosition()));
 }
 
-void Widget::DrawTree(DrawAPI* API) {
-  if (hidden_) return;
+void RenderWidgetTree(Widget* root, DrawAPI* api) {
+  if (!root || !api) return;
 
-  Rect PCrop = API->GetParentCropRect();
-  Rect Crop = API->GetCropRect();
-  API->SetParentCropRect(Crop);
-  const Point Offset = API->GetOffset();
+  ScopedDrawState root_guard(api);
+  api->SetOffset(root->GetScreenRect().TopLeft());
+  api->SetParentCropRect(root->GetScreenRect());
+  api->SetCropRect(root->GetScreenRect());
 
-  API->SetCropRect(screen_rect_);
-  API->SetOffset(ClientToScreen(Point(0, 0)));
+  auto render_node = [&](this auto&& self, Widget* node) -> void {
+    if (!node || node->hidden_ || node->MarkedForDeletion()) return;
 
-  ApplyOpacity(API);
-  OnDraw(API);
+    ScopedDrawState node_guard(api);
+    api->SetParentCropRect(api->GetCropRect());
+    api->SetCropRect(node->screen_rect_);
+    api->SetOffset(node->ClientToScreen(Point(0, 0)));
 
-  if (scroll_state_ && scroll_state_->AnyVisible()) {
-    API->SetCropRect(screen_rect_);
-    scroll_state_->Draw(*this, API, scroll_metrics_);
-  }
+    node->ApplyOpacity(api);
+    node->OnDraw(api);
 
-  // crop children to client rect
-  API->SetCropRect(ClientToScreen(GetClientRect()));
+    if (node->scroll_state_ && node->scroll_state_->AnyVisible()) {
+      api->SetCropRect(node->screen_rect_);
+      node->scroll_state_->Draw(*node, api, node->scroll_metrics_);
+    }
 
-  for (Widget* c : SnapshotChildren(children_)) {
-    if (MarkedForDeletion()) break;
-    if (c->MarkedForDeletion()) continue;
-    c->DrawTree(API);
-  }
+    // Crop children to client rect.
+    api->SetCropRect(node->ClientToScreen(node->GetClientRect()));
 
-  OnPostDraw(API);
+    for (Widget* c : SnapshotChildren(node->children_)) {
+      if (node->MarkedForDeletion()) break;
+      if (c->MarkedForDeletion()) continue;
+      self(c);
+    }
 
-  API->SetParentCropRect(PCrop);
-  API->SetCropRect(Crop);
-  API->SetOffset(Offset);
+    node->OnPostDraw(api);
+  };
+
+  render_node(root);
 }
 
 void Widget::ApplyPosition(const Rect& Pos) {
