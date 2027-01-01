@@ -635,6 +635,44 @@ TEST(WidgetTeardownTest,
   app.FlushTrash();
 }
 
+TEST(WidgetTeardownTest,
+     RemoveChildHandlesParentDestroyedDuringUnRegisterSubtree) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* background =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+  TransparentHoverContainer* transparent_parent =
+      TransparentHoverContainer::CreateChild(app.GetRoot(),
+                                             Rect(0, 0, 200, 200));
+  HoverCallbackWidget* opaque_child = HoverCallbackWidget::CreateChild(
+      transparent_parent, Rect(0, 0, 200, 200));
+  const WBGUID child_guid = opaque_child->GetGuid();
+  const WBGUID parent_guid = transparent_parent->GetGuid();
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), opaque_child);
+
+  bool parent_left = false;
+  transparent_parent->SetOnLeave([&] {
+    parent_left = true;
+    // Destroy transparent_parent synchronously while its RemoveChild() is still
+    // on the call stack inside UnRegisterSubtree().
+    transparent_parent->MarkForDeletion();
+    app.FlushTrash();
+  });
+
+  transparent_parent->RemoveChild(opaque_child);
+
+  EXPECT_TRUE(parent_left);
+  EXPECT_EQ(app.FindItemByGuid(parent_guid), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(child_guid), nullptr);
+  EXPECT_EQ(app.GetMouseItem(), background);
+
+  app.FlushTrash();
+}
+
 TEST(WidgetTeardownTest, AddToTrashIgnoresNullAndTransfersOwnership) {
   TestApplication app;
   app.InitHeadlessRoot(Rect(0, 0, 800, 600));
