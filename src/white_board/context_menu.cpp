@@ -112,17 +112,31 @@ void ContextMenu::OnDraw(DrawAPI* API) {
 
 ContextMenu::ContextMenu(WBGUID trg) : GuiType(), target_(trg) {}
 
+ContextMenu* ContextMenu::GetSubMenu() const {
+  if (sub_menu_guid_ == 0 || !GetApplication()) return nullptr;
+  Widget* w = GetApplication()->FindItemByGuid(sub_menu_guid_,
+                                               GetClassName().c_str());
+  return static_cast<ContextMenu*>(w);
+}
+
+ContextMenu* ContextMenu::GetParentMenu() const {
+  if (parent_menu_guid_ == 0 || !GetApplication()) return nullptr;
+  Widget* w = GetApplication()->FindItemByGuid(parent_menu_guid_,
+                                               GetClassName().c_str());
+  return static_cast<ContextMenu*>(w);
+}
+
 ContextMenu::~ContextMenu() {
-  if (parent_menu_) {
-    parent_menu_->sub_menu_ = nullptr;
-    parent_menu_->sub_menu_idx_ = -1;
-    parent_menu_ = nullptr;
+  if (ContextMenu* parent = GetParentMenu()) {
+    parent->sub_menu_guid_ = 0;
+    parent->sub_menu_idx_ = -1;
   }
-  if (sub_menu_) {
-    sub_menu_->parent_menu_ = nullptr;
-    sub_menu_ = nullptr;
-    sub_menu_idx_ = -1;
+  parent_menu_guid_ = 0;
+  if (ContextMenu* sub = GetSubMenu()) {
+    sub->parent_menu_guid_ = 0;
   }
+  sub_menu_guid_ = 0;
+  sub_menu_idx_ = -1;
 }
 
 void ContextMenu::ResizeToContentSize() {
@@ -209,7 +223,7 @@ bool ContextMenu::Initialize(Widget* Parent, const Rect& Position) {
 
 ContextItem* ContextMenu::AddItem(std::string_view Text, int32_t ID,
                                   bool Highlighted, bool closesContext) {
-  items_.emplace_back(std::make_unique<ContextItem>());
+  items_.emplace_back(std::make_shared<ContextItem>());
   auto& item = items_.back();
   item->text_ = Text;
   item->return_id_ = ID;
@@ -221,7 +235,7 @@ ContextItem* ContextMenu::AddItem(std::string_view Text, int32_t ID,
 }
 
 void ContextMenu::AddSeparator() {
-  items_.emplace_back(std::make_unique<ContextItem>());
+  items_.emplace_back(std::make_shared<ContextItem>());
   items_.back()->separator_ = true;
 }
 
@@ -255,7 +269,7 @@ bool ContextMenu::MessageProc(const Message& message) {
           }
         }
       }
-      if (sub_menu_) sub_menu_->MessageProc(message);
+      if (ContextMenu* sub = GetSubMenu()) sub->MessageProc(message);
       return true;
 
     case WBM_RIGHTBUTTONDOWN:
@@ -282,7 +296,7 @@ bool ContextMenu::MessageProc(const Message& message) {
         GetApplication()->SetCapture(root);
       }
       if (!MouseOver()) {
-        if (sub_menu_) sub_menu_->MessageProc(message);
+        if (ContextMenu* sub = GetSubMenu()) sub->MessageProc(message);
       }
       return true;
     }
@@ -325,8 +339,8 @@ bool ContextMenu::MessageProc(const Message& message) {
       }
 
       if (root->MouseInContextHierarchy()) {
-        if (sub_menu_) {
-          sub_menu_->MessageProc(message);
+        if (ContextMenu* sub = GetSubMenu()) {
+          sub->MessageProc(message);
         }
         root->pushed_ = false;
         return true;
@@ -350,28 +364,30 @@ bool ContextMenu::MessageProc(const Message& message) {
 }
 
 void ContextMenu::MarkForDeletion() {
-  if (parent_menu_) {
-    parent_menu_->sub_menu_ = nullptr;
-    parent_menu_->sub_menu_idx_ = -1;
-    parent_menu_ = nullptr;
+  if (ContextMenu* parent = GetParentMenu()) {
+    parent->sub_menu_guid_ = 0;
+    parent->sub_menu_idx_ = -1;
   }
-  if (sub_menu_) {
-    sub_menu_->MarkForDeletion();
+  parent_menu_guid_ = 0;
+  if (ContextMenu* sub = GetSubMenu()) {
+    sub->MarkForDeletion();
   }
+  sub_menu_guid_ = 0;
+  sub_menu_idx_ = -1;
   Widget::MarkForDeletion();
 }
 
 void ContextMenu::SpawnSubMenu(int32_t itemidx) {
   if (itemidx < 0 || itemidx >= items_.size()) return;
-  if (itemidx == sub_menu_idx_) {
+  if (itemidx == sub_menu_idx_ && GetSubMenu()) {
     return;
   }
-  if (sub_menu_) {
-    sub_menu_->MarkForDeletion();
-    sub_menu_ = nullptr;
+  if (ContextMenu* sub = GetSubMenu()) {
+    sub->MarkForDeletion();
+    sub_menu_guid_ = 0;
     sub_menu_idx_ = -1;
   }
-  if (items_[itemidx]->children_.size() <= 0) return;
+  if (items_[itemidx]->children_.empty()) return;
 
   const Rect p = GetItemRect(itemidx) + GetPosition().TopLeft();
   const Rect w = GetPosition();
@@ -385,26 +401,17 @@ void ContextMenu::SpawnSubMenu(int32_t itemidx) {
   // rect.
   auto sm = ContextMenu::Create(parent, newpos, target_);
   if (!sm) return;
-  sub_menu_ = sm;
+  sub_menu_guid_ = sm->GetGuid();
   sub_menu_idx_ = itemidx;
-  sub_menu_->parent_menu_ = this;
+  sm->parent_menu_guid_ = GetGuid();
   if (Application* app = GetApplication()) {
-    app->ApplyStyle(sub_menu_);
+    app->ApplyStyle(sm);
     // message control must stay with the root item
     app->SetCapture(GetContextRoot());
   }
 
-  for (auto& child : items_[itemidx]->children_) {
-    ContextItem* olditm = child.get();
-    ContextItem* newitm = sub_menu_->AddItem(olditm->text_, olditm->return_id_);
-    newitm->SetCopyOf(olditm);
-    newitm->separator_ = olditm->separator_;
-    newitm->highlighted_ = olditm->highlighted_;
-    newitm->closes_context_ = olditm->closes_context_;
-    newitm->CopyChildrenFrom(olditm);
-  }
-
-  sub_menu_->ResizeToContentSize();
+  sm->items_ = items_[itemidx]->children_;
+  sm->ResizeToContentSize();
 }
 
 Rect ContextMenu::GetItemRect(int32_t idx) {
@@ -438,19 +445,21 @@ Rect ContextMenu::GetItemRect(int32_t idx) {
 }
 
 void ContextMenu::MarkParentForDeletion() {
-  if (parent_menu_) {
+  if (GetParentMenu()) {
     GetContextRoot()->MarkForDeletion();
   }
 }
 
 bool ContextMenu::MouseInContextHierarchy() {
-  if (!sub_menu_) return MouseOver();
-  return MouseOver() || sub_menu_->MouseInContextHierarchy();
+  ContextMenu* sub = GetSubMenu();
+  if (!sub) return MouseOver();
+  return MouseOver() || sub->MouseInContextHierarchy();
 }
 
 ContextMenu* ContextMenu::GetContextRoot() {
-  if (!parent_menu_) return this;
-  return parent_menu_->GetContextRoot();
+  ContextMenu* parent = GetParentMenu();
+  if (!parent) return this;
+  return parent->GetContextRoot();
 }
 
 ContextItem::ContextItem()
@@ -460,49 +469,11 @@ ContextItem::ContextItem()
       highlighted_(false),
       closes_context_(false) {}
 
-ContextItem::~ContextItem() {
-  if (copy_of_) {
-    auto& siblings = copy_of_->copies_;
-    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
-                   siblings.end());
-    copy_of_ = nullptr;
-  }
-  for (ContextItem* copy : copies_) {
-    if (copy) {
-      copy->copy_of_ = nullptr;
-    }
-  }
-  copies_.clear();
-}
-
-void ContextItem::SetCopyOf(ContextItem* original) {
-  if (copy_of_ == original) return;
-  if (copy_of_) {
-    auto& siblings = copy_of_->copies_;
-    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
-                   siblings.end());
-  }
-  copy_of_ = original;
-  if (copy_of_) {
-    copy_of_->copies_.push_back(this);
-  }
-}
-
-void ContextItem::CopyChildrenFrom(ContextItem* itm) {
-  for (auto& child : itm->children_) {
-    ContextItem* olditm = child.get();
-    ContextItem* newitm = AddItem(olditm->text_, olditm->return_id_);
-    newitm->separator_ = olditm->separator_;
-    newitm->highlighted_ = olditm->highlighted_;
-    newitm->closes_context_ = olditm->closes_context_;
-    newitm->CopyChildrenFrom(olditm);
-    newitm->SetCopyOf(olditm);
-  }
-}
+ContextItem::~ContextItem() = default;
 
 ContextItem* ContextItem::AddItem(std::string_view Text, int32_t ID,
                                   bool Highlighted, bool closesContext) {
-  children_.emplace_back(std::make_unique<ContextItem>());
+  children_.emplace_back(std::make_shared<ContextItem>());
   auto& item = children_.back();
   item->text_ = Text;
   item->return_id_ = ID;
@@ -512,19 +483,13 @@ ContextItem* ContextItem::AddItem(std::string_view Text, int32_t ID,
 }
 
 void ContextItem::AddSeparator() {
-  children_.emplace_back(std::make_unique<ContextItem>());
+  children_.emplace_back(std::make_shared<ContextItem>());
   children_.back()->separator_ = true;
 }
 
-void ContextItem::SetText(std::string_view text) {
-  text_ = text;
-  if (copy_of_) copy_of_->SetText(text);
-}
+void ContextItem::SetText(std::string_view text) { text_ = text; }
 
-void ContextItem::SetHighlight(bool highlighted) {
-  highlighted_ = highlighted;
-  if (copy_of_) copy_of_->SetHighlight(highlighted);
-}
+void ContextItem::SetHighlight(bool highlighted) { highlighted_ = highlighted; }
 
 bool ContextMenu::ApplyParsedStyle(const ParsedDeclaration& decl,
                                    const std::vector<std::string>& pseudo) {

@@ -28,17 +28,13 @@ class ContextItem {
   virtual void SetHighlight(bool highlighted);
 
  private:
-  void CopyChildrenFrom(ContextItem* itm);
-  void SetCopyOf(ContextItem* original);
   std::string text_;
   int32_t return_id_;
   bool separator_;
   bool highlighted_{};
   bool closes_context_{};
 
-  std::vector<std::unique_ptr<ContextItem>> children_;
-  ContextItem* copy_of_ = nullptr;
-  std::vector<ContextItem*> copies_;
+  std::vector<std::shared_ptr<ContextItem>> children_;
 };
 
 class ContextMenu : public GuiType<"contextmenu", Widget> {
@@ -71,8 +67,8 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
  protected:
   void ResetStyles() override;
   void SpawnSubMenu(int32_t itemidx);
-  [[nodiscard]] ContextMenu* GetSubMenu() const { return sub_menu_; }
-  [[nodiscard]] ContextMenu* GetParentMenu() const { return parent_menu_; }
+  [[nodiscard]] ContextMenu* GetSubMenu() const;
+  [[nodiscard]] ContextMenu* GetParentMenu() const;
 
  private:
   bool MessageProc(const Message& message) override;
@@ -89,11 +85,10 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
   bool pushed_ = false;
   WBGUID target_ = 0;
 
-  // SubMenu is also a child
-  ContextMenu* sub_menu_ = nullptr;
+  WBGUID sub_menu_guid_ = 0;
   int32_t sub_menu_idx_ = -1;
-  ContextMenu* parent_menu_ = nullptr;
-  std::vector<std::unique_ptr<ContextItem>> items_;
+  WBGUID parent_menu_guid_ = 0;
+  std::vector<std::shared_ptr<ContextItem>> items_;
 
   CssPropertyBatch separator_elements_;
 };
