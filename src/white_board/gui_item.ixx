@@ -428,6 +428,14 @@ class Widget : public CSS {
 
   Application* app_ = nullptr;
 
+  virtual void ScrollbardisplayHelperFunct(const ScrollbarParams& s,
+                                           int32_t* a1, int32_t* a2,
+                                           int32_t* thumbsize,
+                                           int32_t* thumbpos);
+  virtual int32_t CalculateScrollbarMovement(const ScrollbarParams& s,
+                                             int32_t scrollbarsize,
+                                             int32_t delta);
+
  private:
   void UpdateScreenRect();
 
@@ -445,14 +453,7 @@ class Widget : public CSS {
   virtual void AdjustClientAreaToFitScrollbars();
   virtual void ScrollbarHelperFunct(ScrollbarParams& s, int32_t* r,
                                     bool ScrollbarNeeded);
-  virtual void ScrollbardisplayHelperFunct(const ScrollbarParams& s,
-                                           int32_t* a1, int32_t* a2,
-                                           int32_t* thumbsize,
-                                           int32_t* thumbpos);
   virtual bool ScrollbarRequired(const ScrollbarParams& s);
-  virtual int32_t CalculateScrollbarMovement(const ScrollbarParams& s,
-                                             int32_t scrollbarsize,
-                                             int32_t delta);
   virtual void DrawScrollbarButton(DrawAPI* API, ScrollbarParams& s,
                                    math::Rect& r, ItemVisualComponent Button);
   virtual void DrawHScrollbar(DrawAPI* API);

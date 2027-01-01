@@ -30,6 +30,15 @@ class TestGuiItem : public Widget {
   void CallDrawBorder(DrawAPI* api) { DrawBorder(api); }
   void CallSetChildAsTopmost(int32_t index) { SetChildAsTopmost(index); }
   void CallSetChildAsBottommost(int32_t index) { SetChildAsBottommost(index); }
+  void CallScrollbarDisplayHelper(const ScrollbarParams& s, int32_t* a1,
+                                  int32_t* a2, int32_t* thumbsize,
+                                  int32_t* thumbpos) {
+    ScrollbardisplayHelperFunct(s, a1, a2, thumbsize, thumbpos);
+  }
+  int32_t CallCalculateScrollbarMovement(const ScrollbarParams& s,
+                                         int32_t scrollbarsize, int32_t delta) {
+    return CalculateScrollbarMovement(s, scrollbarsize, delta);
+  }
 };
 
 TEST(GuiItemTest, ExplodeValueHandlesEmptyAndTrailingWhitespaceWithoutOOB) {
@@ -137,6 +146,89 @@ TEST(GuiItemTest, GuiTypeInstanceOfWalksIntermediateParentClasses) {
   EXPECT_TRUE(panel.InstanceOf("basepanel"));
   EXPECT_TRUE(panel.InstanceOf("guiitem"));
   EXPECT_FALSE(panel.InstanceOf("button"));
+}
+
+TEST(GuiItemTest, ScrollbarMathHandlesZeroRangeAndTinyTrackSafely) {
+  TestGuiItem item;
+
+  // 1. Degenerate scroll range: min == max (scrollsize == 0).
+  ScrollbarParams zero_range;
+  zero_range.min_scroll_ = 10;
+  zero_range.max_scroll_ = 10;
+  zero_range.view_size_ = 50;
+  zero_range.scroll_pos_ = 10;
+  zero_range.drag_start_position_ = 10;
+
+  int32_t a1 = 0;
+  int32_t a2 = 100;
+  int32_t thumbsize = 0;
+  int32_t thumbpos = 0;
+  item.CallScrollbarDisplayHelper(zero_range, &a1, &a2, &thumbsize, &thumbpos);
+  EXPECT_GE(thumbsize, 4);
+  EXPECT_EQ(thumbpos, a1);
+  EXPECT_EQ(item.CallCalculateScrollbarMovement(zero_range, 100, 20), 10);
+
+  // 2. Content fits in view: scrollsize == view_size (scrollable == 0).
+  ScrollbarParams fits;
+  fits.min_scroll_ = 0;
+  fits.max_scroll_ = 50;
+  fits.view_size_ = 50;
+  fits.scroll_pos_ = 0;
+  fits.drag_start_position_ = 0;
+  EXPECT_EQ(item.CallCalculateScrollbarMovement(fits, 100, 15), 0);
+
+  // 3. Tiny widget where track_range < 0 (smaller than 2 * button + min thumb).
+  ScrollbarParams normal;
+  normal.min_scroll_ = 0;
+  normal.max_scroll_ = 200;
+  normal.view_size_ = 50;
+  normal.scroll_pos_ = 40;
+  normal.drag_start_position_ = 40;
+  EXPECT_EQ(item.CallCalculateScrollbarMovement(normal, 10, 5), 40);
+}
+
+TEST(GuiItemTest, BoxRearrangeHandlesEmptyFixedOnlyAndOverflowingChildren) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Horizontal box: empty, then fixed-only (NumDynamicChildren == 0), then
+  // overflowing fixed + dynamic child.
+  Box* hbox = Box::Create(app.GetRoot(), Rect(0, 0, 100, 40));
+  hbox->SetArrangement(BoxArrangement::WB_ARRANGE_HORIZONTAL);
+  hbox->SetSizing(BoxAxis::WB_HORIZONTAL, BoxSizing::WB_SIZING_FILL);
+  hbox->SetSpacing(10);  // Triggers RearrangeChildren on empty box.
+
+  auto fixed_h = std::make_unique<TestGuiItem>();
+  fixed_h->Initialize(hbox, Rect(0, 0, 120, 20));
+  fixed_h->ApplyStyle("width", "120px", {});
+  Widget* fixed_h_raw = fixed_h.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(fixed_h));
+  EXPECT_EQ(fixed_h_raw->GetPosition().Width(), 120);
+
+  auto dyn_h = std::make_unique<TestGuiItem>();
+  dyn_h->Initialize(hbox, Rect(0, 0, 30, 20));
+  Widget* dyn_h_raw = dyn_h.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(dyn_h));
+  EXPECT_GE(dyn_h_raw->GetPosition().Width(), 0);
+
+  // Vertical box: empty, fixed-only, then overflowing fixed + dynamic child.
+  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 50, 100, 150));
+  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
+  vbox->SetSizing(BoxAxis::WB_VERTICAL, BoxSizing::WB_SIZING_FILL);
+  vbox->SetSpacing(10);
+
+  auto fixed_v = std::make_unique<TestGuiItem>();
+  fixed_v->Initialize(vbox, Rect(0, 0, 20, 120));
+  fixed_v->ApplyStyle("height", "120px", {});
+  Widget* fixed_v_raw = fixed_v.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(fixed_v));
+  EXPECT_EQ(fixed_v_raw->GetPosition().Height(), 120);
+
+  auto dyn_v = std::make_unique<TestGuiItem>();
+  dyn_v->Initialize(vbox, Rect(0, 0, 20, 30));
+  Widget* dyn_v_raw = dyn_v.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(dyn_v));
+  EXPECT_GE(dyn_v_raw->GetPosition().Height(), 0);
 }
 
 }  // namespace

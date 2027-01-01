@@ -131,6 +131,8 @@ bool Box::MessageProc(const Message& message) {
 }
 
 void Box::RearrangeHorizontal() {
+  if (NumChildren() == 0) return;
+
   const Rect clientRect = GetClientRect();
   int32_t pos = 0;
   float Excess = 0;
@@ -148,10 +150,14 @@ void Box::RearrangeHorizontal() {
     }
   }
 
-  int32_t width = (NumChildren() - 1) * spacing_;
+  int32_t width = static_cast<int32_t>(NumChildren() - 1) * spacing_;
   const int32_t DynamicWidth =
-      GetClientRect().Width() - NonDynamicWidth - width;
-  const float itemsizes = DynamicWidth / static_cast<float>(NumDynamicChildren);
+      std::max(0, clientRect.Width() - NonDynamicWidth - width);
+  const float itemsizes =
+      NumDynamicChildren > 0
+          ? static_cast<float>(DynamicWidth) /
+                static_cast<float>(NumDynamicChildren)
+          : 0.0f;
 
   for (uint32_t x = 0; x < NumChildren(); x++) {
     width += GetChild(x)->GetPosition().Width();
@@ -172,7 +178,7 @@ void Box::RearrangeHorizontal() {
         ChildPosition.x2 = ChildPosition.x1 + static_cast<int32_t>(Excess);
         Excess -= static_cast<int32_t>(Excess);
         if (x == LastDynamic && Excess >= 0.5) {
-          ChildPosition.x2++;  // fucking float inaccuracies...
+          ChildPosition.x2++;  // Compensate for floating-point rounding.
         }
       } else {
         ChildPosition.x1 = pos;
@@ -211,6 +217,8 @@ void Box::RearrangeHorizontal() {
 }
 
 void Box::RearrangeVertical() {
+  if (NumChildren() == 0) return;
+
   const Rect clientRect = GetClientRect();
   int32_t pos = 0;
   float Excess = 0;
@@ -228,11 +236,14 @@ void Box::RearrangeVertical() {
     }
   }
 
-  int32_t height = (NumChildren() - 1) * spacing_;
+  int32_t height = static_cast<int32_t>(NumChildren() - 1) * spacing_;
   const int32_t DynamicHeight =
-      GetClientRect().Height() - NonDynamicHeight - height;
+      std::max(0, clientRect.Height() - NonDynamicHeight - height);
   const float itemsizes =
-      DynamicHeight / static_cast<float>(NumDynamicChildren);
+      NumDynamicChildren > 0
+          ? static_cast<float>(DynamicHeight) /
+                static_cast<float>(NumDynamicChildren)
+          : 0.0f;
 
   for (uint32_t x = 0; x < NumChildren(); x++) {
     height += GetChild(x)->GetPosition().Height();
@@ -260,7 +271,7 @@ void Box::RearrangeVertical() {
         ChildPosition.y2 = ChildPosition.y1 + static_cast<int32_t>(Excess);
         Excess -= static_cast<int32_t>(Excess);
         if (x == LastDynamic && Excess >= 0.5) {
-          ChildPosition.y2++;  // fucking float inaccuracies...
+          ChildPosition.y2++;  // Compensate for floating-point rounding.
         }
       } else {
         ChildPosition.y1 = pos;

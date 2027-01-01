@@ -962,17 +962,28 @@ void Widget::ScrollbardisplayHelperFunct(const ScrollbarParams& s, int32_t* a1,
   *a1 += scrollbar_button_size_;
   *a2 -= scrollbar_button_size_;
 
+  const int32_t track_size = std::max(0, *a2 - *a1);
   const int32_t mi = s.min_scroll_;
   const int32_t ma = s.max_scroll_;
 
-  const auto scrollsize = static_cast<float>(ma - mi);
-  const float rs = std::max(0.0f, std::min(1.0f, s.view_size_ / scrollsize));
-  const float rp = std::max(
-      0.0f, std::min(1.0f, (s.scroll_pos_ - mi) / (scrollsize - s.view_size_)));
+  const float scrollsize = static_cast<float>(ma - mi);
+  const float scrollable = scrollsize - static_cast<float>(s.view_size_);
+
+  const float rs =
+      scrollsize > 0.0f
+          ? std::clamp(static_cast<float>(s.view_size_) / scrollsize, 0.0f,
+                       1.0f)
+          : 1.0f;
+  const float rp =
+      scrollable > 0.0f
+          ? std::clamp(static_cast<float>(s.scroll_pos_ - mi) / scrollable,
+                       0.0f, 1.0f)
+          : 0.0f;
 
   *thumbsize = static_cast<int32_t>(std::max(
-      static_cast<float>(scrollbar_thumb_minimal_size_), rs * (*a2 - *a1)));
-  *thumbpos = static_cast<int32_t>((*a2 - *thumbsize - *a1) * rp) + *a1;
+      static_cast<float>(scrollbar_thumb_minimal_size_), rs * track_size));
+  const int32_t travel = std::max(0, track_size - *thumbsize);
+  *thumbpos = static_cast<int32_t>(travel * rp) + *a1;
 }
 
 int32_t Widget::CalculateScrollbarMovement(const ScrollbarParams& s,
@@ -986,39 +997,29 @@ int32_t Widget::CalculateScrollbarMovement(const ScrollbarParams& s,
 
   const int32_t mi = s.min_scroll_;
   const int32_t ma = s.max_scroll_;
-  const auto scrollsize = static_cast<float>(ma - mi);
+  const float scrollsize = static_cast<float>(ma - mi);
+  const float scrollable = scrollsize - static_cast<float>(s.view_size_);
+  const int32_t track_range = a2 - thumbsize - a1;
 
-  const float sp =
-      std::max(0.0f, std::min(1.0f, (s.drag_start_position_ - mi) /
-                                        (scrollsize - s.view_size_)));
-  const auto thumbposstart = static_cast<int32_t>((a2 - thumbsize - a1) * sp);
-
-  const int32_t thumbposdelta =
-      std::max(0, std::min(a2 - thumbsize - a1, thumbposstart + delta));
-  int32_t newscrollpos =
-      static_cast<int32_t>(
-          (thumbposdelta / static_cast<float>(a2 - thumbsize - a1)) *
-          (scrollsize - s.view_size_)) +
-      mi;
-
-  // invalid state
-  if (a2 - thumbsize - a1 == 0) {
-    newscrollpos = s.scroll_pos_;
-
-    if (s.scroll_pos_ < s.min_scroll_ &&
-        s.scroll_pos_ + s.view_size_ > s.max_scroll_) {
-      newscrollpos = s.min_scroll_;
-    } else if (s.scroll_pos_ < s.min_scroll_) {
-      newscrollpos = s.min_scroll_;
-    } else if (s.scroll_pos_ + s.view_size_ > s.max_scroll_) {
+  if (track_range <= 0 || scrollable <= 0.0f) {
+    int32_t newscrollpos = s.scroll_pos_;
+    if (s.scroll_pos_ + s.view_size_ > s.max_scroll_) {
       newscrollpos = s.max_scroll_ - s.view_size_;
     }
     if (newscrollpos < s.min_scroll_) {
       newscrollpos = s.min_scroll_;
     }
+    return newscrollpos;
   }
 
-  return newscrollpos;
+  const float sp = std::clamp(
+      static_cast<float>(s.drag_start_position_ - mi) / scrollable, 0.0f, 1.0f);
+  const auto thumbposstart = static_cast<int32_t>(track_range * sp);
+  const int32_t thumbposdelta =
+      std::clamp(thumbposstart + delta, 0, track_range);
+  return static_cast<int32_t>(
+             (thumbposdelta / static_cast<float>(track_range)) * scrollable) +
+         mi;
 }
 
 ItemState Widget::GetScrollbarState(ItemVisualComponent Component, Rect r) {
