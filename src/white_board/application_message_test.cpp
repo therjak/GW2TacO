@@ -222,5 +222,68 @@ TEST(ApplicationMessageTest, DoubleClickMessagesAreMouseMessagesAndRouteByHit) {
   EXPECT_EQ(focused->dblclk_count(), 0);
 }
 
+class HoverRecorderWidget : public Widget {
+ public:
+  void OnMouseEnter() override { ++enter_count_; }
+  void OnMouseLeave() override { ++leave_count_; }
+
+  int enter_count() const { return enter_count_; }
+  int leave_count() const { return leave_count_; }
+
+ private:
+  int enter_count_ = 0;
+  int leave_count_ = 0;
+};
+
+TEST(ApplicationMessageTest,
+     UpdateMouseItemFiresEnterOnFirstHoverAndLeaveWhenLeavingAllWidgets) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto container_owner = std::make_unique<HoverRecorderWidget>();
+  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 300, 300));
+  HoverRecorderWidget* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  auto child_a_owner = std::make_unique<HoverRecorderWidget>();
+  child_a_owner->Initialize(container, Rect(0, 0, 100, 100));
+  HoverRecorderWidget* child_a = child_a_owner.get();
+  container->AddChild(std::move(child_a_owner));
+
+  auto child_b_owner = std::make_unique<HoverRecorderWidget>();
+  child_b_owner->Initialize(container, Rect(150, 0, 250, 100));
+  HoverRecorderWidget* child_b = child_b_owner.get();
+  container->AddChild(std::move(child_b_owner));
+
+  // 1. First hover (nullptr -> child_a) must fire OnMouseEnter on child_a and
+  // its ancestor container.
+  ASSERT_EQ(app.GetMouseItem(), nullptr);
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseItem(), child_a);
+  EXPECT_EQ(child_a->enter_count(), 1);
+  EXPECT_EQ(container->enter_count(), 1);
+  EXPECT_EQ(child_a->leave_count(), 0);
+  EXPECT_EQ(container->leave_count(), 0);
+
+  // 2. Moving to sibling (child_a -> child_b) leaves child_a, enters child_b,
+  // and keeps shared ancestor container hovered.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 200, 50));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseItem(), child_b);
+  EXPECT_EQ(child_a->leave_count(), 1);
+  EXPECT_EQ(child_b->enter_count(), 1);
+  EXPECT_EQ(container->enter_count(), 1);
+  EXPECT_EQ(container->leave_count(), 0);
+
+  // 3. Moving outside root (child_b -> nullptr) must fire OnMouseLeave on
+  // child_b and container.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 900, 900));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseItem(), nullptr);
+  EXPECT_EQ(child_b->leave_count(), 1);
+  EXPECT_EQ(container->leave_count(), 1);
+}
+
 }  // namespace
 }  // namespace gui
