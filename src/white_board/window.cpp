@@ -189,6 +189,11 @@ Window::Window(const TCHAR* txt, uint32_t style)
 
 Window::~Window() = default;
 
+void Window::OnCaptureLost() {
+  Widget::OnCaptureLost();
+  drag_mode_ = 0;
+}
+
 bool Window::Initialize(Widget* Parent, const Rect& Position) {
   auto& element = elements_[WindowElement::WB_WINELEMENT_CLOSE];
   auto& pdescriptor = element.position_descriptor_;
@@ -291,7 +296,9 @@ bool Window::MessageProc(const Message& message) {
       if (Widget::MessageProc(message)) return true;
       if (GetMouseCaptureItem() == this) {
         Application* app = GetApplication();
-        if (drag_mode_ == WB_DRAGMODE_CLOSEBUTTON) {
+        const uint32_t previous_drag_mode = drag_mode_;
+        drag_mode_ = 0;
+        if (previous_drag_mode == WB_DRAGMODE_CLOSEBUTTON) {
           if (GetElementPos(WindowElement::WB_WINELEMENT_CLOSE)
                   .Contains(ScreenToClient(message.GetPosition())) &&
               app) {
@@ -300,8 +307,7 @@ bool Window::MessageProc(const Message& message) {
         }
 
         const bool b = ReleaseCapture();
-        if (drag_mode_) {
-          drag_mode_ = 0;
+        if (previous_drag_mode) {
           if (app) {
             app->Send(Message(app, WBM_WINDOWDRAGSTOPPED, GetGuid()));
           }

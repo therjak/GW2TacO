@@ -499,7 +499,7 @@ void Application::UnRegisterItem(Widget* Item) {
   if (mouse_capture_item_ &&
       (mouse_capture_item_ == Item ||
        mouse_capture_item_->FindItemInParentTree(Item))) {
-    ReleaseCapture();
+    mouse_capture_item_ = nullptr;
   }
   items_.erase(Item->GetGuid());
 
@@ -539,7 +539,7 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
     if (mouse_capture_item_ &&
         (mouse_capture_item_ == node ||
          mouse_capture_item_->FindItemInParentTree(node))) {
-      ReleaseCapture();
+      mouse_capture_item_ = nullptr;
     }
     if (items_.erase(node->GetGuid()) > 0) {
       any_erased = true;
@@ -651,11 +651,18 @@ void Application::Send(const Message& message) {
 Widget* Application::SetCapture(Widget* Capturer) {
   Widget* old = mouse_capture_item_;
   mouse_capture_item_ = Capturer;
+  if (old && old != Capturer && !destroying_ && !old->MarkedForDeletion()) {
+    old->OnCaptureLost();
+  }
   return old;
 }
 
 bool Application::ReleaseCapture() {
+  Widget* old = mouse_capture_item_;
   mouse_capture_item_ = nullptr;
+  if (old && !destroying_ && !old->MarkedForDeletion()) {
+    old->OnCaptureLost();
+  }
   return true;
 }
 
