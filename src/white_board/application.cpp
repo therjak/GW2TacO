@@ -670,9 +670,20 @@ bool Application::InitFont(std::string_view FontName, FontDescription* Font) {
     return false;
   }
 
-  if (fonts_.empty()) default_font_ = f.get();
+  std::string key(FontName);
+  auto it = fonts_.find(key);
+  const bool replacing_default =
+      (it != fonts_.end() && it->second.get() == default_font_);
 
-  fonts_[std::string(FontName)] = std::move(f);
+  if (!default_font_ || replacing_default) {
+    default_font_ = f.get();
+  }
+
+  if (it != fonts_.end()) {
+    it->second = std::move(f);
+  } else {
+    fonts_.emplace(std::move(key), std::move(f));
+  }
 
   return true;
 }

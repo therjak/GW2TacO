@@ -787,7 +787,7 @@ install(
 # Tests
 ################################################################################
 
-add_executable(gw2_tactical_test src/api_scheduler_test.cpp src/trail_logger_test.cpp src/web_test.cpp src/core2/vk_device_test.cpp src/white_board/application_frame_rate_test.cpp src/white_board/application_message_test.cpp src/white_board/atlas_test.cpp src/white_board/context_menu_test.cpp src/white_board/draw_api_test.cpp src/white_board/font_test.cpp src/white_board/gui_item_test.cpp src/white_board/text_box_test.cpp src/white_board/widget_teardown_test.cpp)
+add_executable(gw2_tactical_test src/api_scheduler_test.cpp src/trail_logger_test.cpp src/web_test.cpp src/core2/vk_device_test.cpp src/white_board/application_font_test.cpp src/white_board/application_frame_rate_test.cpp src/white_board/application_message_test.cpp src/white_board/atlas_test.cpp src/white_board/context_menu_test.cpp src/white_board/draw_api_test.cpp src/white_board/font_test.cpp src/white_board/gui_item_test.cpp src/white_board/text_box_test.cpp src/white_board/widget_teardown_test.cpp)
 target_link_libraries(gw2_tactical_test PRIVATE gtest_main taco)
 if(UNIX AND HAS_NO_DEPENDENT_LIBRARIES)
     target_link_options(gw2_tactical_test PRIVATE -Wl,--no-dependent-libraries)
