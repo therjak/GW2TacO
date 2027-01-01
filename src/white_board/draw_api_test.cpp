@@ -210,5 +210,31 @@ TEST(DrawAPITest,
   EXPECT_EQ(api.GetCropRect(), narrow_crop);
 }
 
+TEST(DrawAPITest, DrawAtlasElementRotatedAppliesOffsetOnce) {
+  Atlas atlas(64, 64);
+  std::vector<uint8_t> pixels(8 * 8 * 4, 0xFF);
+  const AtlasHandle h = atlas.AddImage(pixels.data(), 8, 8, Rect(0, 0, 8, 8));
+  ASSERT_NE(h, 0);
+
+  TestDrawAPI api;
+  api.BindAtlas(&atlas);
+  api.SetParentCropRect(Rect(0, 0, 400, 400));
+  api.SetCropRect(Rect(0, 0, 400, 400));
+  api.SetOffset(Point(100, 50));
+
+  api.DrawAtlasElementRotated(h, Rect(10, 20, 30, 40), Color(0xffffffff), 0.0f);
+
+  const auto& vertices = api.DisplayList();
+  ASSERT_EQ(vertices.size(), 4u);
+  EXPECT_FLOAT_EQ(vertices[0].pos.x, 110.0f);
+  EXPECT_FLOAT_EQ(vertices[0].pos.y, 70.0f);
+  EXPECT_FLOAT_EQ(vertices[1].pos.x, 130.0f);
+  EXPECT_FLOAT_EQ(vertices[1].pos.y, 70.0f);
+  EXPECT_FLOAT_EQ(vertices[2].pos.x, 130.0f);
+  EXPECT_FLOAT_EQ(vertices[2].pos.y, 90.0f);
+  EXPECT_FLOAT_EQ(vertices[3].pos.x, 110.0f);
+  EXPECT_FLOAT_EQ(vertices[3].pos.y, 90.0f);
+}
+
 }  // namespace
 }  // namespace gui
