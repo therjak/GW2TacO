@@ -715,6 +715,9 @@ Widget::~Widget() {
         pc.begin(), pc.end(),
         [this](const std::unique_ptr<Widget>& i) { return i.get() == this; });
     if (it != pc.end()) {
+      // Disarm the owning unique_ptr before erasing so erasing the slot does
+      // not recursively invoke ~Widget() on this.
+      (void)it->release();
       pc.erase(it);
     }
     if (parent_->child_in_focus_ == this) {
