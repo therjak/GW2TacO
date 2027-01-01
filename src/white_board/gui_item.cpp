@@ -999,7 +999,9 @@ void Widget::SetSavedPosition(const Rect& savedPos) {
 
 uint32_t Widget::NumChildren() const { return children_.size(); }
 
-Widget* Widget::GetChild(uint32_t idx) { return children_[idx].get(); }
+Widget* Widget::GetChild(uint32_t idx) {
+  return idx < children_.size() ? children_[idx].get() : nullptr;
+}
 
 Size Widget::GetContentSize() { return GetClientRect().Size(); }
 

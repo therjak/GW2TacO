@@ -206,6 +206,11 @@ TEST(SkinTest, OutOfRangeAxisAndSideAreIgnoredSafely) {
 
   Mosaic mosaic;
   mosaic.SetOverShoot(static_cast<RectSide>(99), 5);
+
+  MetricValue metric;
+  metric.SetMetric(MetricType::WB_PIXELS, 12.0f);
+  metric.SetMetric(static_cast<MetricType>(99), 42.0f);
+  EXPECT_FLOAT_EQ(metric.GetValue(100.0f, 0), 12.0f);
 }
 
 }  // namespace

@@ -42,6 +42,7 @@ bool ParseHexUint32(std::string_view s, uint32_t& out) {
 MetricValue::MetricValue() = default;
 
 void MetricValue::SetMetric(MetricType w, float Value) {
+  if (static_cast<size_t>(w) >= metrics_.size()) return;
   MetricsAt(w) = Value;
   MetricsUsedAt(w) = true;
 }
