@@ -285,9 +285,15 @@ void MosaicImage::SetPositionValue(PositionType p, int32_t Pixels) {
   position_.SetValue(p, Pixels);
 }
 
-void MosaicImage::SetTiling(int32_t Axis, bool y) { tiling_[Axis] = y; }
+void MosaicImage::SetTiling(int32_t Axis, bool y) {
+  if (Axis < 0 || static_cast<size_t>(Axis) >= tiling_.size()) return;
+  tiling_[Axis] = y;
+}
 
-void MosaicImage::SetStretching(int32_t Axis, bool y) { stretching_[Axis] = y; }
+void MosaicImage::SetStretching(int32_t Axis, bool y) {
+  if (Axis < 0 || static_cast<size_t>(Axis) >= stretching_.size()) return;
+  stretching_[Axis] = y;
+}
 
 void MosaicImage::SetHandle(AtlasHandle handle) { handle_ = handle; }
 
@@ -338,6 +344,7 @@ Mosaic& Mosaic::operator=(const Mosaic& Copy) {
 void Mosaic::Flush() { images_.clear(); }
 
 void Mosaic::SetOverShoot(RectSide side, int32_t val) {
+  if (static_cast<size_t>(side) >= overshoot_.size()) return;
   OvershootAt(side) = val;
 }
 
@@ -358,10 +365,14 @@ void SkinElement::Render(DrawAPI* API, const Rect& Pos) {
 void SkinElement::SetHandle(AtlasHandle h) { handle_ = h; }
 
 void SkinElement::SetBehavior(int32_t Axis, SkinElementBehavior Behavior) {
+  if (Axis < 0 || static_cast<size_t>(Axis) >= default_behavior_.size()) return;
   default_behavior_[Axis] = Behavior;
 }
 
 SkinElementBehavior SkinElement::GetBehavior(int32_t Axis) {
+  if (Axis < 0 || static_cast<size_t>(Axis) >= default_behavior_.size()) {
+    return SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT;
+  }
   return default_behavior_[Axis];
 }
 
