@@ -766,7 +766,7 @@ void Widget::CollectInputRects(const Rect& crop_rect,
   }
 
   if (include_self && !IsMouseTransparent(Point(0, 0), WBM_LEFTBUTTONDOWN) &&
-      GetType() != "clickthroughbutton") {
+      CapturesInputRegion()) {
     out_rects.push_back(local_crop_rect);
     return;
   }

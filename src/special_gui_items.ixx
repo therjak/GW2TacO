@@ -26,6 +26,8 @@ export class ClickThroughButton
     return r;
   }
 
+  [[nodiscard]] bool CapturesInputRegion() const override { return false; }
+
   static gui::Widget* Factory(gui::Widget* root, const xml::XMLNode& node,
                               const math::Rect& pos);
 };

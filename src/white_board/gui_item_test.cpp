@@ -1094,5 +1094,43 @@ TEST(GuiItemTest, ScrollbarSizeAndBorderUpdatesKeepClientRectConsistent) {
   EXPECT_EQ(widget->GetClientRect(), Rect(0, 0, 196, 196));
 }
 
+TEST(GuiItemTest, CollectInputRectsRespectsCapturesInputRegion) {
+  class NonCapturingWidget : public Widget {
+   public:
+    using Widget::CollectInputRects;
+
+   protected:
+    [[nodiscard]] bool CapturesInputRegion() const override { return false; }
+  };
+
+  class CapturingWidget : public Widget {
+   public:
+    using Widget::CollectInputRects;
+  };
+
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+  auto container_owner = std::make_unique<NonCapturingWidget>();
+  container_owner->Initialize(app.GetRoot(), Rect(10, 20, 210, 220));
+  NonCapturingWidget* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  // Non-capturing widget with no children produces no input rects.
+  std::vector<Rect> rects;
+  container->CollectInputRects(Rect(0, 0, 400, 400), rects, true);
+  EXPECT_TRUE(rects.empty());
+
+  // A capturing child inside a non-capturing parent still contributes its rect.
+  auto child_owner = std::make_unique<CapturingWidget>();
+  child_owner->Initialize(container, Rect(5, 10, 55, 60));
+  container->AddChild(std::move(child_owner));
+
+  rects.clear();
+  container->CollectInputRects(Rect(0, 0, 400, 400), rects, true);
+  ASSERT_EQ(rects.size(), 1u);
+  EXPECT_EQ(rects[0], Rect(15, 30, 65, 80));
+}
+
 }  // namespace
 }  // namespace gui
