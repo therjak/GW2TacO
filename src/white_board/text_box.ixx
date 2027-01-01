@@ -36,6 +36,7 @@ class TextBoxHistoryEntry {
 
  private:
   bool remove_ = false;
+  bool grouped_with_prev_ = false;
   int32_t start_position_ = 0;
   std::string data_;
 

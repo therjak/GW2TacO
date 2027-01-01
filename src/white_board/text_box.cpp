@@ -29,9 +29,11 @@ namespace gui {
 
 void TextBox::DrawCursor(DrawAPI* API, const Point& p) {
   const ItemState s = GetState();
+  Font* font = GetFont(s);
+  if (!font) return;
   if (!(((global_timer.GetTime() - cursor_blink_start_time_) / 500) % 2)) {
     API->DrawRect(
-        Rect(p + Point(0, 1), p + Point(1, GetFont(s)->GetLineHeight() - 1)),
+        Rect(p + Point(0, 1), p + Point(1, font->GetLineHeight() - 1)),
         Color{0xffffffff});
   }
 }
@@ -41,9 +43,13 @@ void TextBox::OnDraw(DrawAPI* API) {
   DrawBackground(API);
   const ItemState i = GetState();
   Font* Font = GetFont(i);
+  if (!Font) {
+    DrawBorder(API);
+    return;
+  }
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
+  const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   Point Pos = Point(0, 0);
   const Point Offset =
@@ -194,7 +200,7 @@ void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
     OnCursorPosChange(cursor_pos_);
     return;
   }
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
+  const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   // adjust scrollbars so cursor is visible
 
@@ -253,9 +259,10 @@ void TextBox::SetCursorPosXpxY(int32_t x, int32_t y, bool Selecting) {
   int32_t p = 0;
   const ItemState i = GetState();
   Font* Font = GetFont(i);
+  if (!Font) return;
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
+  const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   if (!(y < 0 || (y == 0 && x < 0))) {
     int32_t yp = 0;
@@ -305,6 +312,8 @@ void TextBox::RemoveSelectedText() {
 
 void TextBox::Cut() {
   if (flags_ & WB_TEXTBOX_NOSELECTION) return;
+  if (flags_ & WB_TEXTBOX_DISABLECOPY) return;
+  if (selection_start_ == selection_end_) return;
 
   Copy();
   RemoveSelectedText();
@@ -341,8 +350,13 @@ void TextBox::Paste() {
     if (flags_ & WB_TEXTBOX_SINGLELINE) {
       s.erase(std::remove(s.begin(), s.end(), '\n'), s.end());
     }
+    const bool had_selection = (selection_start_ != selection_end_);
     RemoveSelectedText();
-    InsertText(cursor_pos_, s, s.size(), cursor_pos_ + s.size());
+    InsertText(cursor_pos_, s, static_cast<int32_t>(s.size()),
+               cursor_pos_ + static_cast<int32_t>(s.size()));
+    if (had_selection && !history_.empty()) {
+      history_.back()->grouped_with_prev_ = true;
+    }
     desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
     OnTextChange();
   } else {
@@ -371,22 +385,29 @@ void TextBox::Undo() {
   if (history_position_ == 0) {
     return;
   }
-  history_position_--;
 
-  auto& e = history_[history_position_];
+  bool continue_group = false;
+  do {
+    history_position_--;
+    auto& e = history_[history_position_];
+    continue_group = e->grouped_with_prev_ && history_position_ > 0;
 
-  if (e->remove_) {
-    InsertText(e->start_position_, e->data_,
-               static_cast<int32_t>(e->data_.size()), e->cursor_pos_before_,
-               false);
-  } else {
-    RemoveText(e->start_position_, static_cast<int32_t>(e->data_.size()),
-               e->cursor_pos_before_, false);
-  }
+    if (e->remove_) {
+      InsertText(e->start_position_, e->data_,
+                 static_cast<int32_t>(e->data_.size()), e->cursor_pos_before_,
+                 false);
+    } else {
+      RemoveText(e->start_position_, static_cast<int32_t>(e->data_.size()),
+                 e->cursor_pos_before_, false);
+    }
 
-  selection_start_ = e->selection_start_before_;
-  selection_end_ = e->selection_end_before_;
+    selection_start_ = e->selection_start_before_;
+    selection_end_ = e->selection_end_before_;
+    selection_origin_ =
+        (cursor_pos_ == selection_start_) ? selection_end_ : selection_start_;
+  } while (continue_group);
 
+  desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
   OnTextChange();
 }
 
@@ -395,19 +416,25 @@ void TextBox::Redo() {
     return;
   }
 
-  auto& e = history_[history_position_++];
+  do {
+    auto& e = history_[history_position_++];
 
-  if (e->remove_) {
-    RemoveText(e->start_position_, static_cast<int32_t>(e->data_.size()),
-               e->start_position_, false);
-  } else {
-    InsertText(e->start_position_, e->data_,
-               static_cast<int32_t>(e->data_.size()),
-               e->start_position_ + e->data_.size(), false);
-  }
+    if (e->remove_) {
+      RemoveText(e->start_position_, static_cast<int32_t>(e->data_.size()),
+                 e->start_position_, false);
+    } else {
+      InsertText(e->start_position_, e->data_,
+                 static_cast<int32_t>(e->data_.size()),
+                 e->start_position_ + static_cast<int32_t>(e->data_.size()),
+                 false);
+    }
+  } while (history_position_ < history_.size() &&
+           history_[history_position_]->grouped_with_prev_);
 
   selection_start_ = cursor_pos_;
   selection_end_ = cursor_pos_;
+  selection_origin_ = cursor_pos_;
+  desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
 
   OnTextChange();
 }
@@ -435,7 +462,7 @@ int32_t TextBox::GetCursorXinPixels() {
   if (!Font) return 0;
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
+  const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   const int32_t c = GetCursorX();
   int32_t Pixels = 0;
@@ -485,6 +512,7 @@ Point TextBox::GetTextStartOffset() {
 
   const ItemState i = GetState();
   Font* Font = GetFont(i);
+  if (!Font) return pos;
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
   const Point TextPos = Font->GetTextPosition(
@@ -500,9 +528,10 @@ Point TextBox::GetTextStartOffset() {
 int32_t TextBox::GetCursorPosMouse() {
   const ItemState i = GetState();
   Font* Font = GetFont(i);
+  if (!Font) return static_cast<int32_t>(text_.size());
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
+  const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   const Point mp = ScreenToClient(GetMousePos());
   Point Pos = Point(0, 0);
@@ -611,9 +640,11 @@ bool TextBox::MessageProc(const Message& message) {
 
     case WBM_MOUSEWHEEL: {
       Font* Font = GetFont(GetState());
-      SetVScrollbarPos(
-          GetVScrollbarPos() - message.Data() * 3 * Font->GetLineHeight(),
-          true);
+      if (Font) {
+        SetVScrollbarPos(
+            GetVScrollbarPos() - message.Data() * 3 * Font->GetLineHeight(),
+            true);
+      }
     }
       return true;
 
@@ -656,31 +687,32 @@ bool TextBox::MessageProc(const Message& message) {
                            message.KeyboardState() & WB_KBSTATE_SHIFT);
           return true;
 
-        case VK_PRIOR:  // page up
-          SetVScrollbarPos(GetVScrollbarPos() -
-                               (static_cast<int32_t>(GetClientRect().Height() /
-                                                     Font->GetLineHeight())) *
-                                   Font->GetLineHeight(),
-                           true);
-          SetCursorPosXpxY(desired_cursor_pos_x_in_pixels_,
-                           GetVScrollbarPos()
-                               ? GetCursorY() - GetClientRect().Height() /
-                                                    Font->GetLineHeight()
-                               : 0,
-                           message.KeyboardState() & WB_KBSTATE_SHIFT);
+        case VK_PRIOR: {  // page up
+          const int32_t line_height = Font ? Font->GetLineHeight() : 0;
+          if (line_height > 0) {
+            const int32_t page_lines = GetClientRect().Height() / line_height;
+            SetVScrollbarPos(GetVScrollbarPos() - page_lines * line_height,
+                             true);
+            SetCursorPosXpxY(
+                desired_cursor_pos_x_in_pixels_,
+                GetVScrollbarPos() ? GetCursorY() - page_lines : 0,
+                message.KeyboardState() & WB_KBSTATE_SHIFT);
+          }
           return true;
+        }
 
-        case VK_NEXT:  // page down
-          SetVScrollbarPos(GetVScrollbarPos() +
-                               (static_cast<int32_t>(GetClientRect().Height() /
-                                                     Font->GetLineHeight())) *
-                                   Font->GetLineHeight(),
-                           true);
-          SetCursorPosXpxY(
-              desired_cursor_pos_x_in_pixels_,
-              GetCursorY() + GetClientRect().Height() / Font->GetLineHeight(),
-              message.KeyboardState() & WB_KBSTATE_SHIFT);
+        case VK_NEXT: {  // page down
+          const int32_t line_height = Font ? Font->GetLineHeight() : 0;
+          if (line_height > 0) {
+            const int32_t page_lines = GetClientRect().Height() / line_height;
+            SetVScrollbarPos(GetVScrollbarPos() + page_lines * line_height,
+                             true);
+            SetCursorPosXpxY(desired_cursor_pos_x_in_pixels_,
+                             GetCursorY() + page_lines,
+                             message.KeyboardState() & WB_KBSTATE_SHIFT);
+          }
           return true;
+        }
 
         case VK_HOME:
           SetHScrollbarPos(0);
@@ -702,27 +734,24 @@ bool TextBox::MessageProc(const Message& message) {
           desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
           return true;
 
-        case VK_END:
+        case VK_END: {
+          const bool selecting =
+              (message.KeyboardState() & WB_KBSTATE_SHIFT) != 0;
           if (message.KeyboardState() & WB_KBSTATE_CTRL) {
-            SetCursorPos(static_cast<int32_t>(text_.size()),
-                         message.KeyboardState() & WB_KBSTATE_SHIFT);
+            SetCursorPos(static_cast<int32_t>(text_.size()), selecting);
             desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
             return true;
           }
 
-          // skip to the end of the line
-          for (; cursor_pos_ < static_cast<int32_t>(text_.size());
-               cursor_pos_++) {
-            if (text_[cursor_pos_] == '\n') {
-              SetCursorPos(cursor_pos_,
-                           message.KeyboardState() & WB_KBSTATE_SHIFT);
-              desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
-              break;
-            }
+          int32_t pos = cursor_pos_;
+          while (pos < static_cast<int32_t>(text_.size()) &&
+                 text_[pos] != '\n') {
+            ++pos;
           }
-          SetCursorPos(cursor_pos_, message.KeyboardState() & WB_KBSTATE_SHIFT);
+          SetCursorPos(pos, selecting);
           desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
           return true;
+        }
 
         case VK_RETURN:
           if (flags_ & WB_TEXTBOX_SINGLELINE) {
@@ -867,9 +896,13 @@ bool TextBox::MessageProc(const Message& message) {
       }
 
       // insert character
+      const bool had_selection = (selection_start_ != selection_end_);
       RemoveSelectedText();
       InsertText(cursor_pos_, std::string_view(utf8, utf8_len), utf8_len,
                  cursor_pos_ + utf8_len);
+      if (had_selection && !history_.empty()) {
+        history_.back()->grouped_with_prev_ = true;
+      }
 
       PostCharInsertion(cursor_pos_, message.Key());
 
@@ -896,11 +929,15 @@ void TextBox::SetTextInternal(std::string_view val, bool EnableUndo,
   } else {
     selection_start_ = 0;
     selection_end_ = static_cast<int32_t>(text_.size());
+    const bool had_selection = (selection_start_ != selection_end_);
     RemoveSelectedText();
     std::string s(val);
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     InsertText(0, s, static_cast<int32_t>(s.size()),
                static_cast<int32_t>(s.size()));
+    if (had_selection && !history_.empty()) {
+      history_.back()->grouped_with_prev_ = true;
+    }
   }
 
   SetCursorPos(static_cast<int32_t>(text_.size()), false);
@@ -921,7 +958,7 @@ void TextBox::OnTextChange(bool nonHumanInteraction /* = false*/) {
 
   const auto text_transform = static_cast<TextTransform>(
       GetDisplayDescriptor().GetValue(i, WB_ITEM_TEXTTRANSFORM));
-  const int32_t TabWidth = Font->GetWidth(' ') * 4;
+  const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   Point Size = Point(0, Font->GetLineHeight());
   int32_t XSize = 0;
