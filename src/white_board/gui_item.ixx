@@ -263,7 +263,8 @@ class Widget : public CSS {
   virtual void SetTopmost();
   virtual void SetBottommost();
 
-  virtual void SetBorderSizes(char Left, char Top, char Right, char Bottom);
+  virtual void SetBorderSizes(int32_t Left, int32_t Top, int32_t Right,
+                              int32_t Bottom);
   const math::Rect& GetBorderSizes() const {
     return css_properties_.border_sizes_;
   }

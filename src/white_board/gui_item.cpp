@@ -1220,11 +1220,12 @@ void Widget::DrawScrollbarButton(DrawAPI* API, ScrollbarParams& s, Rect& r,
 }
 
 void Widget::DrawHScrollbar(DrawAPI* API) {
-  if (!HScrollbar.enabled_ || !HScrollbar.visible_) return;
+  if (!API || !HScrollbar.enabled_ || !HScrollbar.visible_) return;
   Rect b1, su, th, sd, b2;
   GetHScrollbarRectangles(&b1, &su, &th, &sd, &b2);
 
-  Rect pr = API->GetParentCropRect();
+  const Rect pr = API->GetParentCropRect();
+  const Rect prev_crop = API->GetCropRect();
   const Size RealClientRectSize =
       GetPositionDescriptor()
           .GetPadding(GetWindowRect().Size(), GetBorderSizes())
@@ -1236,8 +1237,9 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
   API->SetCropRect(RealClientRect);
 
   // draw background
-  const ItemState BackgroundState = GetScrollbarState(WB_ITEM_SCROLL_HBAR, th);
   const Rect BackgroundRect = Rect(b1.TopLeft(), b2.BottomRight());
+  const ItemState BackgroundState =
+      GetScrollbarState(WB_ITEM_SCROLL_HBAR, BackgroundRect);
   const SkinElementId Background =
       GetDisplayDescriptor().GetSkin(BackgroundState, WB_ITEM_SCROLL_HBAR);
 
@@ -1248,21 +1250,23 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
   }
 
   // draw thumb
-  const ItemState ThumbState = GetScrollbarState(WB_ITEM_SCROLL_HTHUMB, th);
-  const SkinElementId Thumb =
-      GetDisplayDescriptor().GetSkin(ThumbState, WB_ITEM_SCROLL_HTHUMB);
+  if (ScrollbarRequired(HScrollbar) && th.Width() > 0 && th.Height() > 0) {
+    const ItemState ThumbState = GetScrollbarState(WB_ITEM_SCROLL_HTHUMB, th);
+    const SkinElementId Thumb =
+        GetDisplayDescriptor().GetSkin(ThumbState, WB_ITEM_SCROLL_HTHUMB);
 
-  if (Thumb == 0xffffffff) {
-    Color color = Color{0xff686868};
-    if (ThumbState == WB_STATE_HOVER) color = Color{0xff9e9e9e};
-    if (ThumbState == WB_STATE_ACTIVE) color = Color{0xffefebef};
+    if (Thumb == 0xffffffff) {
+      Color color = Color{0xff686868};
+      if (ThumbState == WB_STATE_HOVER) color = Color{0xff9e9e9e};
+      if (ThumbState == WB_STATE_ACTIVE) color = Color{0xffefebef};
 
-    const Point thumbmargin = Point(0, 4);
-    API->DrawRect(
-        Rect(th.TopLeft() + thumbmargin, th.BottomRight() - thumbmargin),
-        color);
-  } else if (app_ && app_->GetSkin()) {
-    app_->GetSkin()->RenderElement(API, Thumb, th);
+      const Point thumbmargin = Point(0, 4);
+      API->DrawRect(
+          Rect(th.TopLeft() + thumbmargin, th.BottomRight() - thumbmargin),
+          color);
+    } else if (app_ && app_->GetSkin()) {
+      app_->GetSkin()->RenderElement(API, Thumb, th);
+    }
   }
 
   // draw buttons
@@ -1270,6 +1274,7 @@ void Widget::DrawHScrollbar(DrawAPI* API) {
   DrawScrollbarButton(API, HScrollbar, b1, WB_ITEM_SCROLL_LEFT);
 
   API->SetParentCropRect(pr);
+  API->SetCropRect(prev_crop);
 }
 
 bool Widget::GetVScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
@@ -1296,11 +1301,12 @@ bool Widget::GetVScrollbarRectangles(Rect* button1, Rect* Scrollup, Rect* Thumb,
 }
 
 void Widget::DrawVScrollbar(DrawAPI* API) {
-  if (!VScrollbar.enabled_ || !VScrollbar.visible_) return;
+  if (!API || !VScrollbar.enabled_ || !VScrollbar.visible_) return;
   Rect b1, su, th, sd, b2;
   GetVScrollbarRectangles(&b1, &su, &th, &sd, &b2);
 
-  Rect pr = API->GetParentCropRect();
+  const Rect pr = API->GetParentCropRect();
+  const Rect prev_crop = API->GetCropRect();
   const Size RealClientRectSize =
       GetPositionDescriptor()
           .GetPadding(GetWindowRect().Size(), GetBorderSizes())
@@ -1312,8 +1318,9 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
   API->SetCropRect(RealClientRect);
 
   // draw background
-  const ItemState BackgroundState = GetScrollbarState(WB_ITEM_SCROLL_VBAR, th);
   const Rect BackgroundRect = Rect(b1.TopLeft(), b2.BottomRight());
+  const ItemState BackgroundState =
+      GetScrollbarState(WB_ITEM_SCROLL_VBAR, BackgroundRect);
   const SkinElementId Background =
       GetDisplayDescriptor().GetSkin(BackgroundState, WB_ITEM_SCROLL_VBAR);
 
@@ -1324,21 +1331,23 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
   }
 
   // draw thumb
-  const ItemState ThumbState = GetScrollbarState(WB_ITEM_SCROLL_VTHUMB, th);
-  const SkinElementId Thumb =
-      GetDisplayDescriptor().GetSkin(ThumbState, WB_ITEM_SCROLL_VTHUMB);
+  if (ScrollbarRequired(VScrollbar) && th.Width() > 0 && th.Height() > 0) {
+    const ItemState ThumbState = GetScrollbarState(WB_ITEM_SCROLL_VTHUMB, th);
+    const SkinElementId Thumb =
+        GetDisplayDescriptor().GetSkin(ThumbState, WB_ITEM_SCROLL_VTHUMB);
 
-  if (Thumb == 0xffffffff) {
-    Color color = Color{0xff686868};
-    if (ThumbState == WB_STATE_HOVER) color = Color{0xff9e9e9e};
-    if (ThumbState == WB_STATE_ACTIVE) color = Color{0xffefebef};
+    if (Thumb == 0xffffffff) {
+      Color color = Color{0xff686868};
+      if (ThumbState == WB_STATE_HOVER) color = Color{0xff9e9e9e};
+      if (ThumbState == WB_STATE_ACTIVE) color = Color{0xffefebef};
 
-    const Point thumbmargin = Point(4, 0);
-    API->DrawRect(
-        Rect(th.TopLeft() + thumbmargin, th.BottomRight() - thumbmargin),
-        color);
-  } else if (app_ && app_->GetSkin()) {
-    app_->GetSkin()->RenderElement(API, Thumb, th);
+      const Point thumbmargin = Point(4, 0);
+      API->DrawRect(
+          Rect(th.TopLeft() + thumbmargin, th.BottomRight() - thumbmargin),
+          color);
+    } else if (app_ && app_->GetSkin()) {
+      app_->GetSkin()->RenderElement(API, Thumb, th);
+    }
   }
 
   // draw buttons
@@ -1346,6 +1355,7 @@ void Widget::DrawVScrollbar(DrawAPI* API) {
   DrawScrollbarButton(API, VScrollbar, b1, WB_ITEM_SCROLL_UP);
 
   API->SetParentCropRect(pr);
+  API->SetCropRect(prev_crop);
 }
 
 bool Widget::ScrollbarDragged() {
@@ -1873,18 +1883,39 @@ bool Widget::InterpretDisplayString(CssPropertyBatch& props,
   }
 
   if (prop == "border-color") {
-    uint32_t dw = 0;
-    std::string v(value);
-    std::sscanf(v.c_str(), "#%x", &dw);
-    VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR,
-                          dw | 0xff000000, pseudo);
+    auto Attribs = ExplodeValueWithoutSplittingParameters(value);
+
+    for (const auto& attrib : Attribs) {
+      uint32_t dw = 0;
+      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
+        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR,
+                              dw | 0xff000000, pseudo);
+      } else if (attrib == "none") {
+        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR, 0,
+                              pseudo);
+      } else if (attrib.find("rgba(") == 0) {
+        Color col;
+        if (!ParseRGBA(attrib, &col)) {
+          Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
+                   attrib);
+          continue;
+        }
+        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR,
+                              col.argb(), pseudo);
+      } else {
+        Log_Warn("[gui] CSS border-color invalid, skipping: {:s}", attrib);
+      }
+    }
     return true;
   }
 
   if (prop == "opacity") {
     float dw = 0;
     std::string v(value);
-    std::sscanf(v.c_str(), "%f", &dw);
+    if (std::sscanf(v.c_str(), "%f", &dw) != 1 || std::isnan(dw)) {
+      Log_Warn("[gui] CSS opacity invalid, skipping: {:s}", value);
+      return true;
+    }
 
     const uint32_t o =
         static_cast<uint32_t>(std::clamp(dw * 255.0f, 0.0f, 255.0f));
@@ -2287,7 +2318,8 @@ ItemState Widget::GetState() {
   return i;
 }
 
-void Widget::SetBorderSizes(char Left, char Top, char Right, char Bottom) {
+void Widget::SetBorderSizes(int32_t Left, int32_t Top, int32_t Right,
+                            int32_t Bottom) {
   css_properties_.border_sizes_ = Rect(Left, Top, Right, Bottom);
 }
 
@@ -2434,11 +2466,14 @@ void Widget::ContentChanged() {
   stored_content_size_ = GetContentSize() + ParentSize - ClientSize;
 
   if (!app_) return;
-  Message m(app_, WBM_REPOSITION, guid_,
-            Rect(GetPosition().TopLeft(),
-                 GetPosition().TopLeft() + stored_content_size_),
-            true, true);
-  app_->Send(m);
+  const Rect target_rect =
+      parent_
+          ? GetPositionDescriptor().GetPosition(
+                parent_->GetClientRect().Size(), stored_content_size_,
+                GetPosition())
+          : Rect(GetPosition().TopLeft(),
+                 GetPosition().TopLeft() + stored_content_size_);
+  app_->Send(BuildPositionMessage(target_rect));
 }
 
 void Widget::ChangeContentOffset(Point ContentOff) {
