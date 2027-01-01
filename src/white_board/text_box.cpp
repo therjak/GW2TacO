@@ -806,8 +806,8 @@ bool TextBox::MessageProc(const Message& message) {
 
     case WBM_LEFTBUTTONUP:
       if (Widget::MessageProc(message)) return true;
-      if (Application* app = GetApplication()) {
-        app->ReleaseCapture();
+      if (GetMouseCaptureItem() == this) {
+        (void)ReleaseCapture();
       }
       return true;
 
