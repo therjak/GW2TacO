@@ -150,6 +150,7 @@ class Application : public renderer::WindowHandlerPlatform {
     root_ = std::move(root);
     if (root_) root_->SetApplication(this);
   }
+  void SetAtlas(std::unique_ptr<Atlas> atlas) { atlas_ = std::move(atlas); }
 
   std::unique_ptr<DrawAPI> draw_api_;
 

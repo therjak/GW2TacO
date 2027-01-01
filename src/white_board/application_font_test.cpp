@@ -1,0 +1,127 @@
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+import whiteboard;
+
+namespace gui {
+namespace {
+
+class TestFontApplication : public Application {
+ public:
+  void InitHeadlessAtlas(int32_t width = 64, int32_t height = 64) {
+    SetAtlas(std::make_unique<Atlas>(width, height));
+  }
+};
+
+bool LoadSingleGlyphFont(FontDescription& desc, int32_t xadvance) {
+  constexpr int32_t kTexW = 32;
+  constexpr int32_t kTexH = 32;
+  std::vector<uint8_t> image(static_cast<size_t>(kTexW) * kTexH * 4, 0xFF);
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=0 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=" +
+      std::to_string(xadvance) + "\n";
+  return desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                             static_cast<int32_t>(fnt.size()), image.data(),
+                             kTexW, kTexH);
+}
+
+TEST(ApplicationFontTest, ReplacingInitialDefaultFontUpdatesDefaultPointer) {
+  TestFontApplication app;
+  app.InitHeadlessAtlas();
+
+  FontDescription desc_v1;
+  ASSERT_TRUE(LoadSingleGlyphFont(desc_v1, 10));
+  ASSERT_TRUE(app.InitFont("regular", &desc_v1));
+
+  Font* initial_default = app.GetDefaultFont();
+  ASSERT_NE(initial_default, nullptr);
+  EXPECT_EQ(initial_default, app.GetFont("regular"));
+  EXPECT_EQ(initial_default->GetWidth('A'), 10);
+
+  FontDescription desc_v2;
+  ASSERT_TRUE(LoadSingleGlyphFont(desc_v2, 22));
+  ASSERT_TRUE(app.InitFont("regular", &desc_v2));
+
+  Font* updated_default = app.GetDefaultFont();
+  ASSERT_NE(updated_default, nullptr);
+  EXPECT_EQ(updated_default, app.GetFont("regular"));
+  EXPECT_EQ(updated_default->GetWidth('A'), 22);
+  // Fallback lookup for an unknown font must also resolve to the new default.
+  EXPECT_EQ(app.GetFont("missing"), updated_default);
+}
+
+TEST(ApplicationFontTest,
+     ReplacingExplicitlySelectedDefaultFontUpdatesDefaultPointer) {
+  TestFontApplication app;
+  app.InitHeadlessAtlas();
+
+  FontDescription regular_desc;
+  FontDescription bold_v1;
+  FontDescription bold_v2;
+  ASSERT_TRUE(LoadSingleGlyphFont(regular_desc, 10));
+  ASSERT_TRUE(LoadSingleGlyphFont(bold_v1, 14));
+  ASSERT_TRUE(LoadSingleGlyphFont(bold_v2, 28));
+
+  ASSERT_TRUE(app.InitFont("regular", &regular_desc));
+  ASSERT_TRUE(app.InitFont("bold", &bold_v1));
+  ASSERT_TRUE(app.SetDefaultFont("bold"));
+  EXPECT_EQ(app.GetDefaultFont(), app.GetFont("bold"));
+
+  ASSERT_TRUE(app.InitFont("bold", &bold_v2));
+
+  Font* updated_default = app.GetDefaultFont();
+  ASSERT_NE(updated_default, nullptr);
+  EXPECT_EQ(updated_default, app.GetFont("bold"));
+  EXPECT_EQ(updated_default->GetWidth('A'), 28);
+}
+
+TEST(ApplicationFontTest, ReplacingNonDefaultFontPreservesDefaultPointer) {
+  TestFontApplication app;
+  app.InitHeadlessAtlas();
+
+  FontDescription regular_desc;
+  FontDescription bold_v1;
+  FontDescription bold_v2;
+  ASSERT_TRUE(LoadSingleGlyphFont(regular_desc, 10));
+  ASSERT_TRUE(LoadSingleGlyphFont(bold_v1, 14));
+  ASSERT_TRUE(LoadSingleGlyphFont(bold_v2, 28));
+
+  ASSERT_TRUE(app.InitFont("regular", &regular_desc));
+  ASSERT_TRUE(app.InitFont("bold", &bold_v1));
+  Font* regular_ptr = app.GetDefaultFont();
+  ASSERT_EQ(regular_ptr, app.GetFont("regular"));
+
+  ASSERT_TRUE(app.InitFont("bold", &bold_v2));
+
+  EXPECT_EQ(app.GetDefaultFont(), regular_ptr);
+  EXPECT_EQ(app.GetDefaultFont()->GetWidth('A'), 10);
+  EXPECT_EQ(app.GetFont("bold")->GetWidth('A'), 28);
+}
+
+TEST(ApplicationFontTest, FailedReplacementPreservesExistingDefaultFont) {
+  TestFontApplication app;
+  app.InitHeadlessAtlas();
+
+  FontDescription regular_desc;
+  ASSERT_TRUE(LoadSingleGlyphFont(regular_desc, 10));
+  ASSERT_TRUE(app.InitFont("regular", &regular_desc));
+
+  Font* original_default = app.GetDefaultFont();
+  ASSERT_NE(original_default, nullptr);
+
+  FontDescription empty_desc;
+  EXPECT_FALSE(app.InitFont("regular", nullptr));
+  EXPECT_FALSE(app.InitFont("regular", &empty_desc));
+
+  EXPECT_EQ(app.GetDefaultFont(), original_default);
+  EXPECT_EQ(app.GetDefaultFont()->GetWidth('A'), 10);
+}
+
+}  // namespace
+}  // namespace gui
