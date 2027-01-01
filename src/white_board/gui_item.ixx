@@ -149,24 +149,24 @@ class Widget : public CSS {
   [[nodiscard]] Application* GetApplication() const { return app_; }
   [[nodiscard]] Widget* GetParent() const { return parent_; }
 
-  [[nodiscard]] virtual math::Rect GetClientRect()
+  [[nodiscard]] math::Rect GetClientRect()
       const;  // returns value in client space
-  [[nodiscard]] virtual math::Rect GetWindowRect()
+  [[nodiscard]] math::Rect GetWindowRect()
       const;  // returns value in client space
   [[nodiscard]] virtual math::Rect GetScreenRect()
       const;  // returns value in screen space
 
-  [[nodiscard]] virtual math::Point ScreenToClient(const math::Point& p) const;
-  [[nodiscard]] virtual math::Rect ScreenToClient(const math::Rect& p) const;
-  [[nodiscard]] virtual math::Point ClientToScreen(const math::Point& p) const;
-  [[nodiscard]] virtual math::Rect ClientToScreen(const math::Rect& p) const;
+  [[nodiscard]] math::Point ScreenToClient(const math::Point& p) const;
+  [[nodiscard]] math::Rect ScreenToClient(const math::Rect& p) const;
+  [[nodiscard]] math::Point ClientToScreen(const math::Point& p) const;
+  [[nodiscard]] math::Rect ClientToScreen(const math::Rect& p) const;
 
-  virtual void SetPosition(const math::Rect& Pos);
-  virtual void ApplyRelativePosition();
+  void SetPosition(const math::Rect& Pos);
+  void ApplyRelativePosition();
   // only to be used by the parent item when moving the item around
-  virtual void ApplyPosition(const math::Rect& Pos);
-  virtual void SetClientPadding(int32_t left, int32_t top, int32_t right,
-                                int32_t bottom);
+  void ApplyPosition(const math::Rect& Pos);
+  void SetClientPadding(int32_t left, int32_t top, int32_t right,
+                        int32_t bottom);
   // tells if the width has been specified in the style of the item
   [[nodiscard]] bool IsWidthSet() const;
   // tells if the height has been specified in the style of the item
@@ -186,7 +186,7 @@ class Widget : public CSS {
   void SetFocus();
   void ClearFocus();
   bool MouseOver() const;
-  virtual Widget* GetChildInFocus();
+  Widget* GetChildInFocus();
 
   void SavePosition();
   [[nodiscard]] math::Rect GetSavedPosition() const;
@@ -213,35 +213,34 @@ class Widget : public CSS {
     return name == GetClassName();
   }
 
-  virtual void EnableHScrollbar(bool Enabled, bool Dynamic);
-  virtual void EnableVScrollbar(bool Enabled, bool Dynamic);
-  virtual bool IsHScrollbarEnabled();
-  virtual bool IsVScrollbarEnabled();
-  virtual void SetHScrollbarParameters(int32_t MinScroll, int32_t MaxScroll,
-                                       int32_t ViewSize);
-  virtual void SetVScrollbarParameters(int32_t MinScroll, int32_t MaxScroll,
-                                       int32_t ViewSize);
-  virtual void GetHScrollbarParameters(int32_t* MinScroll, int32_t* MaxScroll,
-                                       int32_t* ViewSize);
-  virtual void GetVScrollbarParameters(int32_t* MinScroll, int32_t* MaxScroll,
-                                       int32_t* ViewSize);
-  virtual void SetHScrollbarPos(int32_t ScrollPos, bool Clamp = false);
-  virtual void SetVScrollbarPos(int32_t ScrollPos, bool Clamp = false);
-  virtual int32_t GetHScrollbarPos() {
+  void EnableHScrollbar(bool Enabled, bool Dynamic);
+  void EnableVScrollbar(bool Enabled, bool Dynamic);
+  bool IsHScrollbarEnabled();
+  bool IsVScrollbarEnabled();
+  void SetHScrollbarParameters(int32_t MinScroll, int32_t MaxScroll,
+                               int32_t ViewSize);
+  void SetVScrollbarParameters(int32_t MinScroll, int32_t MaxScroll,
+                               int32_t ViewSize);
+  void GetHScrollbarParameters(int32_t* MinScroll, int32_t* MaxScroll,
+                               int32_t* ViewSize);
+  void GetVScrollbarParameters(int32_t* MinScroll, int32_t* MaxScroll,
+                               int32_t* ViewSize);
+  void SetHScrollbarPos(int32_t ScrollPos, bool Clamp = false);
+  void SetVScrollbarPos(int32_t ScrollPos, bool Clamp = false);
+  int32_t GetHScrollbarPos() {
     return scroll_state_ ? scroll_state_->horizontal.scroll_pos_ : 0;
   }
-  virtual int32_t GetVScrollbarPos() {
+  int32_t GetVScrollbarPos() {
     return scroll_state_ ? scroll_state_->vertical.scroll_pos_ : 0;
   }
-  virtual void SetTopmost();
-  virtual void SetBottommost();
+  void SetTopmost();
+  void SetBottommost();
 
-  virtual void SetBorderSizes(int32_t Left, int32_t Top, int32_t Right,
-                              int32_t Bottom);
+  void SetBorderSizes(int32_t Left, int32_t Top, int32_t Right, int32_t Bottom);
   const math::Rect& GetBorderSizes() const {
     return css_properties_.border_sizes_;
   }
-  virtual void SetFont(ItemState State, std::string_view Font);
+  void SetFont(ItemState State, std::string_view Font);
 
   bool ApplyStyle(std::string_view prop, std::string_view value,
                   const std::vector<std::string>& pseudo) override;
@@ -287,7 +286,7 @@ class Widget : public CSS {
   }
   CssPropertyBatch& GetCSSProperties() { return css_properties_; }
 
-  virtual Font* GetFont(ItemState State);
+  Font* GetFont(ItemState State);
 
   PositionDescriptor& GetPositionDescriptor() {
     return css_properties_.position_descriptor_;
@@ -297,14 +296,14 @@ class Widget : public CSS {
   }
   math::Size GetClientWindowSizeDifference();
 
-  virtual void SetChildInFocus(Widget* i);
+  void SetChildInFocus(Widget* i);
 
   // for fading out whole subtrees
   virtual void SetTreeOpacityMultiplier(float OpacityMul);
-  virtual float GetTreeOpacityMultiplier();
+  float GetTreeOpacityMultiplier();
 
-  virtual void ReapplyStyles();
-  virtual void SetForcedMouseTransparency(bool transparent);
+  void ReapplyStyles();
+  void SetForcedMouseTransparency(bool transparent);
   bool MarkedForDeletion() const;
   void MarkLayoutDirty();
   [[nodiscard]] bool IsLayoutDirty() const {
@@ -315,14 +314,12 @@ class Widget : public CSS {
   Widget();
 
   // returns the highlight areas of the scrollbar in client space
-  virtual bool GetHScrollbarRectangles(math::Rect* button1,
-                                       math::Rect* Scrollup, math::Rect* Thumb,
-                                       math::Rect* Scrolldown,
-                                       math::Rect* button2);
-  virtual bool GetVScrollbarRectangles(math::Rect* button1,
-                                       math::Rect* Scrollup, math::Rect* Thumb,
-                                       math::Rect* Scrolldown,
-                                       math::Rect* button2);
+  bool GetHScrollbarRectangles(math::Rect* button1, math::Rect* Scrollup,
+                               math::Rect* Thumb, math::Rect* Scrolldown,
+                               math::Rect* button2);
+  bool GetVScrollbarRectangles(math::Rect* button1, math::Rect* Scrollup,
+                               math::Rect* Thumb, math::Rect* Scrolldown,
+                               math::Rect* button2);
 
   virtual void OnDraw(DrawAPI* API);
   virtual void OnPostDraw(DrawAPI* API);
@@ -342,8 +339,8 @@ class Widget : public CSS {
   const math::Point GetMousePos() const;
   void SelectMouseCursor(renderer::MouseCursor cursor);
 
-  virtual void SetChildAsTopmost(int32_t Index);
-  virtual void SetChildAsBottommost(int32_t Index);
+  void SetChildAsTopmost(int32_t Index);
+  void SetChildAsBottommost(int32_t Index);
   virtual bool IsMouseTransparent(const math::Point& ClientSpacePoint,
                                   MessageType type);
   virtual void CollectInputRects(const math::Rect& crop_rect,
@@ -354,43 +351,41 @@ class Widget : public CSS {
 
   Widget* SetCapture();
   [[nodiscard]] bool ReleaseCapture() const;
-  virtual int32_t GetChildIndex(Widget* Item);
+  int32_t GetChildIndex(Widget* Item);
 
-  virtual bool ScrollbarDragged();
+  bool ScrollbarDragged();
 
-  virtual void DrawBackgroundItem(
-      DrawAPI* API, DisplayProperties& Descriptor, const math::Rect& Pos,
-      ItemState i, ItemVisualComponent v = WB_ITEM_BACKGROUNDIMAGE);
-  virtual void DrawBackground(DrawAPI* API, ItemState State);
-  virtual void DrawBackground(DrawAPI* API);
-  virtual void DrawBorder(DrawAPI* API);
-  virtual void ApplyOpacity(DrawAPI* API);
+  void DrawBackgroundItem(DrawAPI* API, DisplayProperties& Descriptor,
+                          const math::Rect& Pos, ItemState i,
+                          ItemVisualComponent v = WB_ITEM_BACKGROUNDIMAGE);
+  void DrawBackground(DrawAPI* API, ItemState State);
+  void DrawBackground(DrawAPI* API);
+  void DrawBorder(DrawAPI* API);
+  void ApplyOpacity(DrawAPI* API);
 
-  virtual void DrawBackground(DrawAPI* API, const math::Rect& rect,
-                              ItemState State, CssPropertyBatch& cssProps);
-  virtual void DrawBorder(DrawAPI* API, const math::Rect& rect,
-                          CssPropertyBatch& cssProps);
+  void DrawBackground(DrawAPI* API, const math::Rect& rect, ItemState State,
+                      CssPropertyBatch& cssProps);
+  void DrawBorder(DrawAPI* API, const math::Rect& rect,
+                  CssPropertyBatch& cssProps);
 
   // auto resize stuff
   virtual math::Size GetContentSize();
-  virtual void ContentChanged();
-  virtual void ChangeContentOffsetX(int32_t OffsetX);
-  virtual void ChangeContentOffsetY(int32_t OffsetY);
+  void ContentChanged();
+  void ChangeContentOffsetX(int32_t OffsetX);
+  void ChangeContentOffsetY(int32_t OffsetY);
   bool ScrollbarsEnabled();
 
-  virtual math::Point GetContentOffset() { return content_offset_; }
+  math::Point GetContentOffset() { return content_offset_; }
 
   Application* app_ = nullptr;
 
   [[nodiscard]] bool HasScrollState() const { return scroll_state_ != nullptr; }
 
-  virtual void ScrollbardisplayHelperFunct(const ScrollbarParams& s,
-                                           int32_t* a1, int32_t* a2,
-                                           int32_t* thumbsize,
-                                           int32_t* thumbpos);
-  virtual int32_t CalculateScrollbarMovement(const ScrollbarParams& s,
-                                             int32_t scrollbarsize,
-                                             int32_t delta);
+  void ScrollbardisplayHelperFunct(const ScrollbarParams& s, int32_t* a1,
+                                   int32_t* a2, int32_t* thumbsize,
+                                   int32_t* thumbpos);
+  int32_t CalculateScrollbarMovement(const ScrollbarParams& s,
+                                     int32_t scrollbarsize, int32_t delta);
 
  private:
   void UpdateScreenRect();
@@ -400,9 +395,9 @@ class Widget : public CSS {
   virtual void OnMouseEnter();
   virtual void OnMouseLeave();
 
-  virtual void CalculateClientPosition();
+  void CalculateClientPosition();
 
-  [[nodiscard]] virtual bool Focusable() const;
+  [[nodiscard]] bool Focusable() const;
 
   ScrollController& EnsureScrollState();
   void AdjustClientAreaToFitScrollbars();
@@ -412,7 +407,7 @@ class Widget : public CSS {
                              std::string_view type = "");
 
   void MarkSubtreeForDeletion();
-  virtual void ChangeContentOffset(math::Point ContentOff);
+  void ChangeContentOffset(math::Point ContentOff);
 
   static const std::string& GetClassName() {
     static const std::string type = "guiitem";
