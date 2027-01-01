@@ -962,5 +962,52 @@ TEST(ApplicationMessageTest,
   EXPECT_EQ(default_menucontext.menu, 0u);
 }
 
+TEST(ApplicationMessageTest,
+     MutationsDuringDispatchCoalesceIntoSingleDeferredHoverUpdate) {
+  class HoverCountingApplication : public TestApplication {
+   public:
+    void ResetHoverCount() { hover_updates_ = 0; }
+    int hover_updates() const { return hover_updates_; }
+
+   protected:
+    void UpdateMouseItem() override {
+      ++hover_updates_;
+      TestApplication::UpdateMouseItem();
+    }
+
+   private:
+    int hover_updates_ = 0;
+  };
+
+  HoverCountingApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+  // Position mouse at (50, 50).
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+
+  class MoverWidget : public Widget {};
+  auto mover_owner = std::make_unique<MoverWidget>();
+  mover_owner->Initialize(app.GetRoot(), Rect(200, 200, 300, 300));
+  Widget* mover = mover_owner.get();
+  app.GetRoot()->AddChild(std::move(mover_owner));
+
+  app.ResetHoverCount();
+
+  // Queue three moves crossing (50, 50) in a single dispatch batch.
+  app.Send(Message(&app, WBM_REPOSITION, mover->GetGuid(), Rect(0, 0, 100, 100),
+                   true, false));
+  app.Send(Message(&app, WBM_REPOSITION, mover->GetGuid(),
+                   Rect(200, 200, 300, 300), true, false));
+  app.Send(Message(&app, WBM_REPOSITION, mover->GetGuid(), Rect(0, 0, 100, 100),
+                   true, false));
+  app.DispatchPendingMessages();
+
+  // All three mutations during dispatch must coalesce into a single deferred
+  // hover update at the end of ProcessPendingMessages().
+  EXPECT_EQ(app.hover_updates(), 1);
+  EXPECT_EQ(app.GetMouseItem(), mover);
+}
+
 }  // namespace
 }  // namespace gui

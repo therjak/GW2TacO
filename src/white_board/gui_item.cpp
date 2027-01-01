@@ -485,7 +485,7 @@ void Widget::ApplyPosition(const Rect& Pos) {
   const Rect r2 = GetScreenRect();
 
   if (app_ && r.Contains(GetMousePos()) != r2.Contains(GetMousePos())) {
-    app_->UpdateMouseItem();
+    app_->RequestHoverUpdate();
   }
 }
 
