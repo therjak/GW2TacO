@@ -389,7 +389,7 @@ size_t DrawAPI::MaxBatchVertices(DrawMode mode) {
 
 void DrawAPI::RenderDisplayList() {
   if (display_list_.empty()) return;
-  if (!vertex_buffer_) return;
+  if (!vertex_buffer_ || !device_) return;
 
   // update texture atlas if needed
   if (atlas_ &&
@@ -467,7 +467,7 @@ bool DrawAPI::Initialize(Application* Application, renderer::Device* Dev,
   app_ = Application;
   device_ = Dev;
   atlas_ = atlas;
-  if (!device_ || !atlas_) return false;
+  if (!app_ || !device_ || !atlas_) return false;
 
   vertex_buffer_ = device_->CreateVertexBufferDynamic(
       sizeof(Vertex) * VertexBufferRectCount * 4);
@@ -733,6 +733,7 @@ void DrawAPI::SetOffset(const Point& p) { offset_ = p; }
 void DrawAPI::SetCropRect(const Rect& r) { crop_rect_ = parent_crop_rect_ | r; }
 
 void DrawAPI::DrawRect(const Rect& r, Color color) {
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
   const Point white = atlas_->GetWhitePixelUV();
   const float u = UVTRANSLATION(white.x, atlas_->GetXRes());
   const float v = UVTRANSLATION(white.y, atlas_->GetYRes());
@@ -761,6 +762,7 @@ void DrawAPI::DrawRect(const Rect& r, float u1, float v1, float u2, float v2,
 }
 
 void DrawAPI::DrawLine(const Point& p1, const Point& p2, Color color) {
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
   const Point white = atlas_->GetWhitePixelUV();
   AddDisplayLine(p1, p2, UVTRANSLATION(white.x, atlas_->GetXRes()),
                  UVTRANSLATION(white.y, atlas_->GetYRes()),
@@ -770,6 +772,7 @@ void DrawAPI::DrawLine(const Point& p1, const Point& p2, Color color) {
 
 void DrawAPI::DrawLine(const Point& p1, const Point& p2, Color color1,
                        Color color2) {
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
   const Point white = atlas_->GetWhitePixelUV();
   AddDisplayLine(p1, p2, UVTRANSLATION(white.x, atlas_->GetXRes()),
                  UVTRANSLATION(white.y, atlas_->GetYRes()),
@@ -779,6 +782,7 @@ void DrawAPI::DrawLine(const Point& p1, const Point& p2, Color color1,
 
 void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
                            Color color) {
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
   const Point white = atlas_->GetWhitePixelUV();
   AddDisplayTri(p1, p2, p3, UVTRANSLATION(white.x, atlas_->GetXRes()),
                 UVTRANSLATION(white.y, atlas_->GetYRes()),
@@ -790,6 +794,7 @@ void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
 
 void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
                            Color a, Color b, Color c) {
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
   const Point white = atlas_->GetWhitePixelUV();
   AddDisplayTri(p1, p2, p3, UVTRANSLATION(white.x, atlas_->GetXRes()),
                 UVTRANSLATION(white.y, atlas_->GetYRes()),
@@ -813,6 +818,7 @@ void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
 }
 
 void DrawAPI::SetUIRenderState() {
+  if (!device_ || !app_ || !atlas_ || !resolution_data_) return;
   device_->SetViewport(Rect(0, 0, app_->GetXRes(), app_->GetYRes()));
   device_->SetIndexBuffer(rect_index_buffer_.get());
 
@@ -852,7 +858,10 @@ void DrawAPI::SetUISamplerState(
   gui_sampler_.swap(SamplerState);
 }
 
-void DrawAPI::SetRenderView(Rect r) { device_->SetViewport(r); }
+void DrawAPI::SetRenderView(Rect r) {
+  if (!device_) return;
+  device_->SetViewport(r);
+}
 
 Size DrawAPI::GetAtlasElementSize(AtlasHandle h) {
   if (!atlas_) return Size(0, 0);
@@ -905,7 +914,7 @@ bool DrawAPI::RequestAtlasImageUse(AtlasHandle h, Rect* r) {
 
 void DrawAPI::DrawAtlasElement(AtlasHandle h, int32_t x, int32_t y,
                                Color color) {
-  if (!atlas_) return;
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
 
   const Point pos = Point(x, y) + offset_;
 
@@ -927,7 +936,7 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, int32_t x, int32_t y,
 void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
                                bool TileY, bool StretchX, bool StretchY,
                                Color color /*=0xffffffff*/) {
-  if (!atlas_) return;
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
 
   const Rect rect = crop_rect_ | (Position + offset_);
   if (rect.Width() <= 0 || rect.Height() <= 0) {
@@ -995,7 +1004,7 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
 
 void DrawAPI::DrawAtlasElementRotated(AtlasHandle h, const Rect& position,
                                       Color color, float rotation) {
-  if (!atlas_) return;
+  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
 
   const Rect pos = position + offset_;
 

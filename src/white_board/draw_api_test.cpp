@@ -331,5 +331,32 @@ TEST(DrawAPITest, LinesAndTrianglesRespectOpacity) {
   }
 }
 
+TEST(DrawAPITest, NullOrZeroDimAtlasAndNullDeviceAreSafeNoOps) {
+  TestDrawAPI api;
+  api.SetParentCropRect(Rect(0, 0, 100, 100));
+  api.SetCropRect(Rect(0, 0, 100, 100));
+
+  // Uninitialized DrawAPI (null atlas, device, app) must not crash.
+  api.DrawRect(Rect(0, 0, 10, 10), Color(0xffffffff));
+  api.DrawLine(Point(0, 0), Point(10, 10), Color(0xffffffff));
+  api.DrawLine(Point(0, 0), Point(10, 10), Color(0xffffffff),
+               Color(0xffffffff));
+  api.DrawTriangle(Point(0, 0), Point(10, 0), Point(0, 10), Color(0xffffffff));
+  api.DrawTriangle(Point(0, 0), Point(10, 0), Point(0, 10), Color(0xffffffff),
+                   Color(0xffffffff), Color(0xffffffff));
+  api.SetUIRenderState();
+  api.SetRenderView(Rect(0, 0, 100, 100));
+  api.FlushDrawBuffer();
+  EXPECT_TRUE(api.DisplayList().empty());
+
+  // Zero-dimension atlas must not divide by zero in UVTRANSLATION.
+  Atlas zero_atlas(0, 0);
+  api.BindAtlas(&zero_atlas);
+  api.DrawRect(Rect(0, 0, 10, 10), Color(0xffffffff));
+  api.DrawLine(Point(0, 0), Point(10, 10), Color(0xffffffff));
+  api.DrawTriangle(Point(0, 0), Point(10, 0), Point(0, 10), Color(0xffffffff));
+  EXPECT_TRUE(api.DisplayList().empty());
+}
+
 }  // namespace
 }  // namespace gui
