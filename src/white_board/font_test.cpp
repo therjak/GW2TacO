@@ -290,5 +290,42 @@ TEST(FontTest, InitializeRejectsOutOfBoundsGlyphUVs) {
   }
 }
 
+TEST(FontTest, XHeightAndMedianUseVerticalContentBounds) {
+  constexpr int32_t kRes = 32;
+  std::vector<uint8_t> image(kRes * kRes * 4, 0);
+  // Paint opaque pixels for 'x' (id=120) inside UV [0, 6) x [0, 14):
+  // horizontal content x in [1, 3] (span 2), vertical content y in [2, 12]
+  // (span 10).
+  for (int32_t y = 2; y <= 12; ++y) {
+    for (int32_t x = 1; x <= 3; ++x) {
+      const size_t idx = static_cast<size_t>((y * kRes + x) * 4);
+      image[idx + 0] = 255;
+      image[idx + 1] = 255;
+      image[idx + 2] = 255;
+      image[idx + 3] = 255;
+    }
+  }
+
+  std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=20 base=15\n"
+      "char id=120 x=0 y=0 width=6 height=14 xoffset=0 yoffset=3 xadvance=8\n";
+
+  FontDescription desc;
+  ASSERT_TRUE(desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                                  static_cast<int32_t>(fnt.size()),
+                                  image.data(), kRes, kRes));
+
+  Atlas atlas(64, 64);
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc));
+
+  // offset_x_char_ = yoffset (3) + content.y1 (2) = 5.
+  // height_x_char_ = content.y2 (12) - content.y1 (2) = 10.
+  // median = 5 + 10 / 2 = 10.
+  EXPECT_EQ(font.GetMedian(), 10);
+  EXPECT_EQ(font.GetCenterHeight(0, 40), 10);
+}
+
 }  // namespace
 }  // namespace gui
