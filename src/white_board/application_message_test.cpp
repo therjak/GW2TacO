@@ -803,6 +803,75 @@ TEST(ApplicationMessageTest,
 }
 
 TEST(ApplicationMessageTest,
+     MouseCaptureSkipsWidgetMarkedForDeletion) {
+  class RecordingMouseWidget : public Widget {
+   public:
+    bool MessageProc(const Message& message) override {
+      if (message.Get() == WBM_MOUSEMOVE ||
+          message.Get() == WBM_LEFTBUTTONUP) {
+        ++mouse_messages_;
+        return true;
+      }
+      return Widget::MessageProc(message);
+    }
+
+    int mouse_messages() const { return mouse_messages_; }
+    void GrabCapture() { SetCapture(); }
+
+   private:
+    int mouse_messages_ = 0;
+  };
+
+  class DeleteTargetOnLeaveWidget : public Widget {
+   public:
+    explicit DeleteTargetOnLeaveWidget(Widget* target) : target_(target) {}
+
+    void OnMouseLeave() override {
+      if (target_) {
+        target_->MarkForDeletion();
+      }
+    }
+
+   private:
+    Widget* target_;
+  };
+
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto capturer_owner = std::make_unique<RecordingMouseWidget>();
+  capturer_owner->Initialize(app.GetRoot(), Rect(200, 200, 300, 300));
+  RecordingMouseWidget* capturer = capturer_owner.get();
+  app.GetRoot()->AddChild(std::move(capturer_owner));
+
+  auto hovered_owner = std::make_unique<DeleteTargetOnLeaveWidget>(capturer);
+  hovered_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  app.GetRoot()->AddChild(std::move(hovered_owner));
+
+  // Hover the first widget, then give mouse capture to capturer.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+  capturer->GrabCapture();
+  ASSERT_EQ(app.GetMouseCaptureItem(), capturer);
+
+  // Moving off hovered triggers OnMouseLeave -> capturer->MarkForDeletion()
+  // inside UpdateMouseItem(). Capturer must not receive this mouse message.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 500, 500));
+  app.DispatchPendingMessages();
+
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  EXPECT_EQ(capturer->mouse_messages(), 0);
+
+  // Calling SetCapture() on a widget already marked for deletion must be a
+  // no-op and must not route subsequent mouse messages to it.
+  capturer->GrabCapture();
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 500, 500));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(capturer->mouse_messages(), 0);
+}
+
+TEST(ApplicationMessageTest,
      DefaultAndPayloadlessMessagesHoldMonostateAndDefaultsAreInitialized) {
   const Message default_msg;
   EXPECT_EQ(default_msg.Get(), WBM_NONE);
