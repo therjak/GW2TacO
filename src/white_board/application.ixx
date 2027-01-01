@@ -125,6 +125,8 @@ class Application : public renderer::WindowHandlerPlatform {
                                  FactoryCallback FactoryCallback);
 
   virtual void TakeScreenshot();
+  static int32_t ParseScreenshotIndex(std::string_view file_name,
+                                      std::string_view prefix);
   void SetScreenshotName(std::string_view s) { screen_shot_name_ = s; }
 
   void SetVSync(bool vs) { vsync_ = vs; }

@@ -426,5 +426,18 @@ TEST(ApplicationMessageTest,
   }
 }
 
+TEST(ApplicationMessageTest, ParseScreenshotIndexMatchesPrefixAndIgnoresFormatChars) {
+  EXPECT_EQ(Application::ParseScreenshotIndex("GW2TacO_0001.png", "GW2TacO"), 1);
+  EXPECT_EQ(Application::ParseScreenshotIndex("GW2TacO_0042.png", "GW2TacO"), 42);
+  EXPECT_EQ(Application::ParseScreenshotIndex("Other_0005.png", "GW2TacO"), -1);
+  EXPECT_EQ(Application::ParseScreenshotIndex("GW2TacO.png", "GW2TacO"), -1);
+  EXPECT_EQ(Application::ParseScreenshotIndex("GW2TacO_abc.png", "GW2TacO"), -1);
+  EXPECT_EQ(Application::ParseScreenshotIndex("GW2TacO_-5.png", "GW2TacO"), -1);
+
+  // Prefix containing printf format specifiers must be treated literally.
+  EXPECT_EQ(Application::ParseScreenshotIndex("shot_%n%s_0007.png", "shot_%n%s"),
+            7);
+}
+
 }  // namespace
 }  // namespace gui
