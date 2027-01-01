@@ -21,6 +21,7 @@ import :context_menu;
 import :draw_api;
 import :font;
 import :gui_item;
+import :input_router;
 import :message;
 import :root;
 import :style_manager;
@@ -29,17 +30,11 @@ import xml;
 
 export namespace gui {
 
-enum class MouseClickRepeatMode : uint8_t {
-  WB_MCR_OFF = 0,
-  WB_MCR_LEFT = 1,
-  WB_MCR_RIGHT = 2,
-  WB_MCR_MIDDLE = 3
-};
-
 typedef Widget*(__cdecl* FactoryCallback)(Widget* Root, const xml::XMLNode& node,
                                           const math::Rect& Pos);
 
 class Application : public renderer::WindowHandlerPlatform {
+  friend class InputRouter;
   friend class Widget;
 
  public:
@@ -88,12 +83,16 @@ class Application : public renderer::WindowHandlerPlatform {
   // CleanTrash().
   void AddToTrash(std::unique_ptr<Widget> item);
 
-  bool GetCtrlState() const { return ctrl_; }
-  bool GetAltState() const { return alt_; }
-  bool GetShiftState() const { return shift_; }
-  bool GetLeftButtonState() const { return left_; }
-  bool GetRightButtonState() const { return right_; }
-  bool GetMiddleButtonState() const { return middle_; }
+  bool GetCtrlState() const { return input_router_.GetCtrlState(); }
+  bool GetAltState() const { return input_router_.GetAltState(); }
+  bool GetShiftState() const { return input_router_.GetShiftState(); }
+  bool GetLeftButtonState() const { return input_router_.GetLeftButtonState(); }
+  bool GetRightButtonState() const {
+    return input_router_.GetRightButtonState();
+  }
+  bool GetMiddleButtonState() const {
+    return input_router_.GetMiddleButtonState();
+  }
 
   bool LoadXMLLayout(std::string_view XML);
   bool LoadXMLLayoutFromFile(std::string_view FileName);
@@ -181,9 +180,7 @@ class Application : public renderer::WindowHandlerPlatform {
   std::vector<Message> message_buffer_;
   std::vector<std::unique_ptr<Widget>> trash_;
 
-  WBGUID mouse_capture_item_guid_ = 0;
-  WBGUID mouse_item_guid_ = 0;
-  WBGUID focused_item_guid_ = 0;
+  InputRouter input_router_;
 
   std::unique_ptr<Skin> skin_;
   std::unordered_map<std::string, std::unique_ptr<Font>> fonts_;
@@ -191,16 +188,10 @@ class Application : public renderer::WindowHandlerPlatform {
   std::unique_ptr<Root> root_;
 
   Font* default_font_;
-  bool alt_, ctrl_, shift_, left_, middle_, right_;
   bool vsync_;
   bool destroying_ = false;
-  bool updating_mouse_item_ = false;
-  bool mouse_item_update_pending_ = false;
-  bool releasing_os_capture_ = false;
   bool screenshot_requested_ = false;
   std::string screen_shot_name_;
-  MouseClickRepeatMode click_repeater_mode_;
-  int64_t next_repeated_click_time_{};
   std::unordered_map<std::string, std::unique_ptr<xml::XMLDocument>>
       layout_repository_;
   StyleManager style_manager_;

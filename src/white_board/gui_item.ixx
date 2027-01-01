@@ -130,6 +130,7 @@ class CssPropertyBatch {
 class Widget : public CSS {
   friend Application;  // so we don't directly expose the message handling
                        // functions to the user
+  friend class InputRouter;
   friend class ScrollController;
   friend void RenderWidgetTree(Widget* root, DrawAPI* api);
 
