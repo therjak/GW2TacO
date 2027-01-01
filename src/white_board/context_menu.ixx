@@ -67,6 +67,7 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
   virtual ContextItem* GetItem(int32_t ID);
 
  protected:
+  void ResetStyles() override;
   void SpawnSubMenu(int32_t itemidx);
   [[nodiscard]] ContextMenu* GetSubMenu() const { return sub_menu_; }
   [[nodiscard]] ContextMenu* GetParentMenu() const { return parent_menu_; }

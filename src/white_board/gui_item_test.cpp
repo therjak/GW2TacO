@@ -1059,5 +1059,40 @@ TEST(GuiItemTest, ExternalCaptureLossClearsScrollbarDragState) {
   EXPECT_GT(widget->GetVScrollbarPos(), 0);
 }
 
+TEST(GuiItemTest, ScrollbarSizeAndBorderUpdatesKeepClientRectConsistent) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 400, 400));
+
+  auto widget_owner = std::make_unique<TestGuiItem>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  const Rect initial_client = widget->GetClientRect();
+  EXPECT_EQ(initial_client, Rect(0, 0, 200, 200));
+
+  // Negative scrollbar-size must be rejected.
+  widget->ApplyStyle("scrollbar-size", "-20px", {});
+  widget->EnableVScrollbar(true, false);
+  EXPECT_LT(widget->GetClientRect().x2, 200);
+
+  // Changing scrollbar-size while visible must immediately update client_rect_,
+  // and disabling the scrollbar afterwards must restore the exact original
+  // client_rect_ without drift.
+  widget->ApplyStyle("scrollbar-size", "24px", {});
+  EXPECT_EQ(widget->GetClientRect(), Rect(0, 0, 176, 200));
+
+  widget->EnableVScrollbar(false, false);
+  EXPECT_EQ(widget->GetClientRect(), initial_client);
+
+  // SetBorderSizes and CSS border must immediately update client_rect_
+  // (returned in client space with origin (0, 0)).
+  widget->SetBorderSizes(4, 6, 8, 10);
+  EXPECT_EQ(widget->GetClientRect(), Rect(0, 0, 188, 184));
+
+  widget->ApplyStyle("border", "2px", {});
+  EXPECT_EQ(widget->GetClientRect(), Rect(0, 0, 196, 196));
+}
+
 }  // namespace
 }  // namespace gui

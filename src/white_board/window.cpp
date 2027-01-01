@@ -194,7 +194,9 @@ void Window::OnCaptureLost() {
   drag_mode_ = 0;
 }
 
-bool Window::Initialize(Widget* Parent, const Rect& Position) {
+void Window::ResetStyles() {
+  Widget::ResetStyles();
+  elements_.clear();
   auto& element = elements_[WindowElement::WB_WINELEMENT_CLOSE];
   auto& pdescriptor = element.position_descriptor_;
   pdescriptor.SetMetric(PositionType::WB_MARGIN_TOP, MetricType::WB_PIXELS, 3);
@@ -216,10 +218,14 @@ bool Window::Initialize(Widget* Parent, const Rect& Position) {
   GetDisplayDescriptor().SetValue(WB_STATE_ACTIVE, WB_ITEM_BORDERCOLOR,
                                   0xff007acc);
 
-  if (!Widget::Initialize(Parent, Position)) return false;
   SetBorderSizes(1, 1, 1, 1);
   SetClientPadding(border_width_ - 1, title_bar_height_ + border_width_ - 1,
                    border_width_ - 1, border_width_ - 1);
+}
+
+bool Window::Initialize(Widget* Parent, const Rect& Position) {
+  if (!Widget::Initialize(Parent, Position)) return false;
+  ResetStyles();
   return true;
 }
 

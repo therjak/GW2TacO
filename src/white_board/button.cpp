@@ -68,9 +68,8 @@ Button::Button(std::string_view Txt) : GuiType(), text_(Txt) {}
 
 Button::~Button() = default;
 
-bool Button::Initialize(Widget* Parent, const Rect& Position) {
-  if (!Widget::Initialize(Parent, Position)) return false;
-
+void Button::ResetStyles() {
+  Widget::ResetStyles();
   GetDisplayDescriptor().SetValue(WB_STATE_NORMAL, WB_ITEM_BACKGROUNDCOLOR,
                                   0xff2d2d30);
   GetDisplayDescriptor().SetValue(WB_STATE_HOVER, WB_ITEM_BACKGROUNDCOLOR,
@@ -82,6 +81,12 @@ bool Button::Initialize(Widget* Parent, const Rect& Position) {
                                   0xff656565);
   GetDisplayDescriptor().SetValue(WB_STATE_DISABLED_ACTIVE, WB_ITEM_FONTCOLOR,
                                   0xff656565);
+}
+
+bool Button::Initialize(Widget* Parent, const Rect& Position) {
+  if (!Widget::Initialize(Parent, Position)) return false;
+
+  ResetStyles();
 
   ContentChanged();
   return true;

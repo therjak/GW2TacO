@@ -178,9 +178,8 @@ void ContextMenu::ResizeToContentSize() {
   SetPosition(Rect(r.TopLeft(), r.TopLeft() + Size));
 }
 
-bool ContextMenu::Initialize(Widget* Parent, const Rect& Position) {
-  if (!Widget::Initialize(Parent, Position)) return false;
-
+void ContextMenu::ResetStyles() {
+  Widget::ResetStyles();
   SetClientPadding(2, 0, 2, 0);
   SetBorderSizes(1, 1, 1, 1);
 
@@ -189,12 +188,19 @@ bool ContextMenu::Initialize(Widget* Parent, const Rect& Position) {
   GetDisplayDescriptor().SetValue(WB_STATE_HOVER, WB_ITEM_BACKGROUNDCOLOR,
                                   0xff434346);
 
+  separator_elements_ = CssPropertyBatch();
   separator_elements_.position_descriptor_.SetValue(
       PositionType::WB_PADDING_TOP, 0, 1);
   separator_elements_.position_descriptor_.SetValue(PositionType::WB_HEIGHT, 0,
                                                     1);
   separator_elements_.position_descriptor_.SetValue(
       PositionType::WB_PADDING_BOTTOM, 0, 1);
+}
+
+bool ContextMenu::Initialize(Widget* Parent, const Rect& Position) {
+  if (!Widget::Initialize(Parent, Position)) return false;
+
+  ResetStyles();
 
   SetCapture();
   return true;

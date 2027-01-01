@@ -290,5 +290,67 @@ TEST(StyleManagerTest,
   EXPECT_EQ(rec.last_value_, "a:b:c");
 }
 
+TEST(StyleManagerTest, ReapplyStylesResetsRemovedClassAndUpdatesOwnLayout) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadCSS(R"(
+    basepanel { border: 1px; background-color: #111111; }
+    .highlighted { border: 5px; background-color: #ff0000; width: 300px; height: 120px; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(10, 20, 110, 70));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->AddClass("highlighted");
+  panel->ReapplyStyles();
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(5, 5, 5, 5));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xffff0000));
+  EXPECT_EQ(panel->GetPosition().Width(), 300);
+  EXPECT_EQ(panel->GetPosition().Height(), 120);
+
+  // Removing the class and calling ReapplyStyles must revert stale styles.
+  panel->RemoveClass("highlighted");
+  panel->ReapplyStyles();
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(1, 1, 1, 1));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xff111111));
+}
+
+TEST(StyleManagerTest,
+     PseudoClassesDoNotMutateNonStatefulPropertiesAndUnknownPseudosAreIgnored) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadCSS(R"(
+    basepanel { border: 2px; background-color: #222222; visibility: visible; }
+    basepanel:hover { border: 9px; visibility: hidden; overflow: scroll; scrollbar-size: 25px; }
+    basepanel:unknown { background-color: #ff00ff; border: 7px; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(2, 2, 2, 2));
+  EXPECT_FALSE(panel->IsHidden());
+  EXPECT_FALSE(panel->IsHScrollbarEnabled());
+  EXPECT_FALSE(panel->IsVScrollbarEnabled());
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xff222222));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_HOVER,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xff222222));
+}
+
 }  // namespace
 }  // namespace gui

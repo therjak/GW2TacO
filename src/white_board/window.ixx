@@ -78,6 +78,7 @@ class Window : public GuiType<"window", Widget> {
  protected:
   void OnDraw(DrawAPI* API) override;
   void OnCaptureLost() override;
+  void ResetStyles() override;
   bool MessageProc(const Message& message) override;
 
   uint32_t style_;
