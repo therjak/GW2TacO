@@ -2,6 +2,7 @@ module;
 
 #include <algorithm>
 #include <cassert>
+#include <charconv>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -361,7 +362,14 @@ bool Box::ApplyStyle(std::string_view prop, std::string_view value,
   }
 
   if (prop == "child-spacing") {
-    int32_t dw = std::stoi(std::string(value));
+    int32_t dw = 0;
+    const auto [ptr, ec] =
+        std::from_chars(value.data(), value.data() + value.size(), dw);
+    if (ec != std::errc{}) {
+      Log_Warn("[gui] {:s} has invalid parameter: '{:s}' (integer required)",
+               prop, value);
+      return false;
+    }
     SetSpacing(dw);
     return true;
   }
