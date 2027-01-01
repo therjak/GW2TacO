@@ -346,15 +346,35 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
 
 Font::Font(Atlas* atlas) : atlas_(atlas) {}
 
-Font::~Font() {
+Font::~Font() { ReleaseAtlasHandles(); }
+
+void Font::ReleaseAtlasHandles() {
+  if (!alphabet_ || !atlas_) return;
   for (int32_t x = 0; x < alphabet_size_; x++) {
-    if (alphabet_[x].id == x) atlas_->DeleteImage(alphabet_[x].handle);
+    if (alphabet_[x].valid && alphabet_[x].owns_handle &&
+        alphabet_[x].handle != 0) {
+      atlas_->DeleteImage(alphabet_[x].handle);
+      alphabet_[x].handle = 0;
+      alphabet_[x].owns_handle = false;
+    }
   }
+}
+
+const Symbol* Font::FindSymbol(int32_t codepoint) const {
+  if (!alphabet_ || codepoint < 0 || codepoint >= alphabet_size_) {
+    return nullptr;
+  }
+  const Symbol& sym = alphabet_[codepoint];
+  return sym.valid ? &sym : nullptr;
+}
+
+const Symbol* Font::FindMissingSymbol() const {
+  return FindSymbol(static_cast<unsigned char>(missing_char_));
 }
 
 void Font::AddSymbol(uint16_t Char, AtlasHandle Handle, const Size& Size,
                      const Point& Offset, int32_t Advance, Rect contentRect) {
-  if (Char >= alphabet_size_) return;
+  if (!alphabet_ || Char >= alphabet_size_) return;
 
   Symbol s;
   s.id = Char;
@@ -364,6 +384,8 @@ void Font::AddSymbol(uint16_t Char, AtlasHandle Handle, const Size& Size,
   s.advance = Advance;
   s.size_x = Size.x;
   s.size_y = Size.y;
+  s.valid = true;
+  s.owns_handle = (Handle != 0);
   s.calculated_content_rect = contentRect;
 
   alphabet_[Char] = s;
@@ -429,10 +451,11 @@ uint32_t ReadUTF8Char(char const*& Text) {
 
 int32_t Font::WriteChar(DrawAPI* DrawApi, int Char, int32_t x, int32_t y,
                         Color color) {
-  if (Char >= alphabet_size_ ||
-      alphabet_[static_cast<uint16_t>(Char)].id != Char) {
+  const Symbol* sym = FindSymbol(Char);
+  if (!sym) {
     // missing character replaced by a simple rectangle
-    if (alphabet_[static_cast<uint16_t>(missing_char_)].id != missing_char_) {
+    const Symbol* mc = FindMissingSymbol();
+    if (!mc) {
       Log_Warn(
           "[font] Used character {:d} and fallback character {:d} also missing "
           "from font.",
@@ -440,26 +463,26 @@ int32_t Font::WriteChar(DrawAPI* DrawApi, int Char, int32_t x, int32_t y,
       return 0;
     }
 
-    const int32_t width = GetWidth(missing_char_);
+    const int32_t width = mc->advance;
 
-    if (Char != ' ') {
-      const Symbol& mc = alphabet_[static_cast<uint16_t>(missing_char_)];
+    if (Char != ' ' && DrawApi) {
       DrawApi->DrawRectBorder(
-          Rect(x + mc.offset_x, y + mc.offset_y, x + mc.offset_x + mc.size_x,
-               y + mc.offset_y + mc.size_y),
+          Rect(x + mc->offset_x, y + mc->offset_y,
+               x + mc->offset_x + mc->size_x, y + mc->offset_y + mc->size_y),
           color);
     }
     return width;
   }
 
-  const Symbol& Symbol = alphabet_[static_cast<uint16_t>(Char)];
-  const int32_t width = Symbol.advance;
+  const int32_t width = sym->advance;
   if (!width) return 0;
   // DrawApi->DrawRect(Rect(x + Symbol.OffsetX, y + Symbol.OffsetY, x +
   // Symbol.OffsetX + Symbol.SizeX, y + Symbol.OffsetY + Symbol.SizeY),
   // 0x80808080);
-  DrawApi->DrawAtlasElement(Symbol.handle, x + Symbol.offset_x,
-                            y + Symbol.offset_y, color);
+  if (DrawApi && sym->handle != 0) {
+    DrawApi->DrawAtlasElement(sym->handle, x + sym->offset_x,
+                              y + sym->offset_y, color);
+  }
   return width;
 }
 
@@ -507,16 +530,14 @@ int32_t Font::Write(DrawAPI* DrawApi, std::string_view String, const Point& p,
 }
 
 int32_t Font::GetWidth(uint16_t Char, bool Advance) {
-  if (Char >= alphabet_size_ || alphabet_[Char].id != Char) {
+  const Symbol* sym = FindSymbol(Char);
+  if (!sym) {
     // missing character
-    if (alphabet_[static_cast<uint16_t>(missing_char_)].id != missing_char_) {
-      return 0;
-    }
-    return alphabet_[static_cast<uint16_t>(missing_char_)].advance;
+    const Symbol* mc = FindMissingSymbol();
+    return mc ? mc->advance : 0;
   }
-  return Advance ? alphabet_[Char].advance
-                 : (alphabet_[Char].offset_x +
-                    alphabet_[Char].calculated_content_rect.x2);
+  return Advance ? sym->advance
+                 : (sym->offset_x + sym->calculated_content_rect.x2);
 }
 
 int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
@@ -540,11 +561,10 @@ int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
     }
 
     if (firstCharHack && firstChar && !AdvanceLastChar) {
-      if (Char >= alphabet_size_ || alphabet_[Char].id != Char) {
-        xp -= alphabet_[static_cast<uint16_t>(missing_char_)]
-                  .calculated_content_rect.x1;
-      } else {
-        xp -= alphabet_[Char].calculated_content_rect.x1;
+      const Symbol* sym = FindSymbol(Char);
+      if (!sym) sym = FindMissingSymbol();
+      if (sym) {
+        xp -= sym->calculated_content_rect.x1;
       }
     }
 
@@ -580,16 +600,13 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
   if (!atlas_) return false;
   if (!Description->image_) return false;
 
+  ReleaseAtlasHandles();
   alphabet_size_ = 0;
   for (const auto& abc : Description->alphabet_) {
-    alphabet_size_ = std::max<int32_t>(alphabet_size_, abc.id) + 1;
+    alphabet_size_ = std::max<int32_t>(alphabet_size_, abc.id + 1);
   }
 
   alphabet_ = std::make_unique<Symbol[]>(alphabet_size_);
-  memset(alphabet_.get(), 0, alphabet_size_ * sizeof(Symbol));
-  for (int32_t x = 0; x < alphabet_size_; x++) {
-    alphabet_[x].id = static_cast<int16_t>(x - 1);
-  }
 
   for (const auto& abc : Description->alphabet_) {
     if (abc.uv.Area() > 0) {
@@ -645,29 +662,15 @@ int32_t Font::GetLineHeight() { return line_height_; }
 int32_t Font::GetBase() { return base_; }
 
 int32_t Font::GetOffsetX(TCHAR Char) {
-  if (Char >= alphabet_size_ ||
-      alphabet_[static_cast<uint16_t>(Char)].id != Char) {
-    Char = missing_char_;
-  }
-  if (Char >= alphabet_size_ ||
-      alphabet_[static_cast<uint16_t>(Char)].id != Char) {
-    return 0;
-  }
-
-  return alphabet_[static_cast<uint16_t>(Char)].offset_x;
+  const Symbol* sym = FindSymbol(static_cast<unsigned char>(Char));
+  if (!sym) sym = FindMissingSymbol();
+  return sym ? sym->offset_x : 0;
 }
 
 int32_t Font::GetOffsetY(TCHAR Char) {
-  if (Char >= alphabet_size_ ||
-      alphabet_[static_cast<uint16_t>(Char)].id != Char) {
-    Char = missing_char_;
-  }
-  if (Char >= alphabet_size_ ||
-      alphabet_[static_cast<uint16_t>(Char)].id != Char) {
-    return 0;
-  }
-
-  return alphabet_[static_cast<uint16_t>(Char)].offset_y;
+  const Symbol* sym = FindSymbol(static_cast<unsigned char>(Char));
+  if (!sym) sym = FindMissingSymbol();
+  return sym ? sym->offset_y : 0;
 }
 
 int32_t Font::GetCenterWidth(int32_t x1, int32_t x2, std::string_view Text,
@@ -689,23 +692,29 @@ Point Font::GetCenter(std::string_view Text, Rect Rect,
 int32_t Font::GetMedian() { return offset_x_char_ + height_x_char_ / 2; }
 
 void Font::ConvertToUppercase() {
+  if (!alphabet_) return;
   for (int32_t x = 0; x < alphabet_size_; x++) {
-    if (alphabet_[x].id == x) {
-      Symbol& c = alphabet_[x];
-      if (c.id != towupper(c.id)) {
-        if (alphabet_[towupper(c.id)].id == towupper(c.id)) {
-          const Symbol& uc = alphabet_[towupper(c.id)];
-
-          c.advance = uc.advance;
-          atlas_->DeleteImage(c.handle);
-          c.handle = uc.handle;
-          c.offset_x = uc.offset_x;
-          c.offset_y = uc.offset_y;
-          c.size_x = uc.size_x;
-          c.size_y = uc.size_y;
-        }
-      }
+    if (!alphabet_[x].valid) continue;
+    Symbol& c = alphabet_[x];
+    const auto upper_raw = towupper(c.id);
+    if (upper_raw == c.id) continue;
+    const auto upper = static_cast<int32_t>(upper_raw);
+    if (upper < 0 || upper >= alphabet_size_ || !alphabet_[upper].valid) {
+      continue;
     }
+
+    const Symbol& uc = alphabet_[upper];
+    if (c.owns_handle && c.handle != 0 && c.handle != uc.handle && atlas_) {
+      atlas_->DeleteImage(c.handle);
+    }
+    c.advance = uc.advance;
+    c.handle = uc.handle;
+    c.owns_handle = false;
+    c.offset_x = uc.offset_x;
+    c.offset_y = uc.offset_y;
+    c.size_x = uc.size_x;
+    c.size_y = uc.size_y;
+    c.calculated_content_rect = uc.calculated_content_rect;
   }
 }
 

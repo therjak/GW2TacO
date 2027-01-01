@@ -47,6 +47,8 @@ struct Symbol {
   uint16_t size_x = 0, size_y = 0;
   int16_t advance = 0;
   uint16_t id = 0;
+  bool valid = false;
+  bool owns_handle = false;
 
   math::Rect calculated_content_rect;
 };
@@ -165,6 +167,9 @@ class Font {
   void ConvertToUppercase();
 
  private:
+  [[nodiscard]] const Symbol* FindSymbol(int32_t codepoint) const;
+  [[nodiscard]] const Symbol* FindMissingSymbol() const;
+  void ReleaseAtlasHandles();
   void AddSymbol(uint16_t Char, AtlasHandle Handle, const math::Size& Size,
                  const math::Point& Offset, int32_t Advance,
                  math::Rect contentRect);
