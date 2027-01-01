@@ -127,5 +127,68 @@ TEST(TextBoxTest, InsertTextRespectsExplicitLengthAndMatchesUndoHistory) {
   EXPECT_EQ(box->GetText(), "");
 }
 
+TEST(TextBoxTest, NullFontHandlesMouseWheelPageKeysAndEndKeySafely) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box =
+      TestTextBox::CreateForTest(app.GetRoot(), "first line\nsecond line", 0);
+  box->SetFocus();
+  box->SetCursorPos(0, false);
+
+  // Must not dereference null Font* on wheel or page navigation.
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_MOUSEWHEEL, box->GetGuid(), 1)));
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_PRIOR, 0})));
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_NEXT, 0})));
+
+  // Shift+End selects cleanly to the end of the first line.
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{VK_END, WB_KBSTATE_SHIFT})));
+  EXPECT_EQ(box->GetSelectedText(), "first line");
+}
+
+TEST(TextBoxTest, CutRespectsDisableCopyAndReplaceUndoRedoAreAtomic) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  // WB_TEXTBOX_DISABLECOPY must prevent Ctrl+X from deleting selected text.
+  TestTextBox* locked = TestTextBox::CreateForTest(
+      app.GetRoot(), "secret", WB_TEXTBOX_SINGLELINE | WB_TEXTBOX_DISABLECOPY);
+  locked->SetFocus();
+  locked->SetSelection(0, 6);
+  EXPECT_TRUE(locked->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, locked->GetGuid(),
+      Message::keyboard{'X', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(locked->GetText(), "secret");
+
+  // Replacing a selection via WBM_CHAR must undo and redo atomically.
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "hello world");
+  box->SetFocus();
+  box->SetCursorPos(6, false);
+  box->SetCursorPos(11, true);
+  ASSERT_EQ(box->GetSelectedText(), "world");
+
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{'!', 0})));
+  EXPECT_EQ(box->GetText(), "hello !");
+
+  // Single Ctrl+Z restores "hello world" and its selection.
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{'Z', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "hello world");
+  EXPECT_EQ(box->GetSelectedText(), "world");
+
+  // Single Ctrl+Y reapplies the replacement to "hello !".
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{'Y', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetText(), "hello !");
+}
+
 }  // namespace
 }  // namespace gui
