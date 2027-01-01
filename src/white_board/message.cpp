@@ -43,7 +43,7 @@ Message::Message(Application* app, MessageType message, WBGUID target,
       data_(reposition{rec, moved, resized}) {}
 
 bool Message::IsMouseMessage() {
-  return message_ >= WBM_MOUSEMOVE && message_ <= WBM_MOUSEWHEEL;
+  return message_ >= WBM_MOUSEMOVE && message_ <= WBM_MIDDLEBUTTONDBLCLK;
 }
 
 bool Message::IsTargetID(std::string_view Name) {

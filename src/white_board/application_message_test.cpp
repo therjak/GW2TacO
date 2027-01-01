@@ -172,5 +172,55 @@ TEST(ApplicationMessageTest,
   EXPECT_TRUE(destroyed);
 }
 
+class DblClickRecorderWidget : public Widget {
+ public:
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_LEFTBUTTONDBLCLK) {
+      ++dblclk_count_;
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  int dblclk_count() const { return dblclk_count_; }
+
+ private:
+  int dblclk_count_ = 0;
+};
+
+TEST(ApplicationMessageTest, DoubleClickMessagesAreMouseMessagesAndRouteByHit) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  EXPECT_TRUE(Message(&app, WBM_MOUSEMOVE, 0, 0, 0).IsMouseMessage());
+  EXPECT_TRUE(Message(&app, WBM_MOUSEWHEEL, 0, 1).IsMouseMessage());
+  EXPECT_TRUE(Message(&app, WBM_LEFTBUTTONDBLCLK, 0, 0, 0).IsMouseMessage());
+  EXPECT_TRUE(Message(&app, WBM_RIGHTBUTTONDBLCLK, 0, 0, 0).IsMouseMessage());
+  EXPECT_TRUE(Message(&app, WBM_MIDDLEBUTTONDBLCLK, 0, 0, 0).IsMouseMessage());
+  EXPECT_FALSE(Message(&app, WBM_NONE, 0).IsMouseMessage());
+  EXPECT_FALSE(Message(&app, WBM_KEYDOWN, 0, Message::keyboard{'A', 0})
+                   .IsMouseMessage());
+  EXPECT_FALSE(Message(&app, WBM_COMMAND, 0, 0).IsMouseMessage());
+
+  auto focused_owner = std::make_unique<DblClickRecorderWidget>();
+  focused_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  DblClickRecorderWidget* focused = focused_owner.get();
+  app.GetRoot()->AddChild(std::move(focused_owner));
+  focused->SetFocus();
+
+  auto hovered_owner = std::make_unique<DblClickRecorderWidget>();
+  hovered_owner->Initialize(app.GetRoot(), Rect(200, 200, 300, 300));
+  DblClickRecorderWidget* hovered = hovered_owner.get();
+  app.GetRoot()->AddChild(std::move(hovered_owner));
+
+  // Position mouse over hovered widget while focused widget retains focus.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 250, 250));
+  app.Send(Message(&app, WBM_LEFTBUTTONDBLCLK, 0, 250, 250));
+  app.DispatchPendingMessages();
+
+  EXPECT_EQ(hovered->dblclk_count(), 1);
+  EXPECT_EQ(focused->dblclk_count(), 0);
+}
+
 }  // namespace
 }  // namespace gui
