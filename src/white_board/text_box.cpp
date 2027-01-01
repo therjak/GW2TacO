@@ -1214,25 +1214,25 @@ Widget* TextBox::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos
   if (node.HasAttribute("singleline")) {
     int32_t b = 0;
     node.GetAttributeAsInteger("singleline", &b);
-    Flags |= b * WB_TEXTBOX_SINGLELINE;
+    if (b != 0) Flags |= WB_TEXTBOX_SINGLELINE;
   }
 
   if (node.HasAttribute("password")) {
     int32_t b = 0;
     node.GetAttributeAsInteger("password", &b);
-    Flags |= b * WB_TEXTBOX_PASSWORD;
+    if (b != 0) Flags |= WB_TEXTBOX_PASSWORD;
   }
 
   if (node.HasAttribute("linenumbers")) {
     int32_t b = 0;
     node.GetAttributeAsInteger("linenumbers", &b);
-    Flags |= b * WB_TEXTBOX_LINENUMS;
+    if (b != 0) Flags |= WB_TEXTBOX_LINENUMS;
   }
 
   if (node.HasAttribute("selection")) {
     int32_t b = 0;
     node.GetAttributeAsInteger("selection", &b);
-    Flags |= (!b) * WB_TEXTBOX_NOSELECTION;
+    if (b == 0) Flags |= WB_TEXTBOX_NOSELECTION;
   }
 
   auto textbox = TextBox::Create(Root, Pos, Flags);
