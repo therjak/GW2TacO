@@ -664,6 +664,10 @@ bool Font::Initialize(FontDescription* Description, TCHAR mc) {
       }
 
       AddSymbol(abc.id, h, abc.uv.Size(), abc.offset, abc.advance, content);
+    } else if (abc.uv.Width() >= 0 && abc.uv.Height() >= 0 &&
+               abc.advance > 0) {
+      AddSymbol(abc.id, 0, Size(0, 0), abc.offset, abc.advance,
+                Rect(0, 0, 0, 0));
     }
   }
 
