@@ -680,5 +680,78 @@ TEST(GuiItemTest, DisplayStateAndPropertiesRejectOutOfRangeEnumsSafely) {
   EXPECT_EQ(props.GetColor(bad_state, bad_item).argb(), 0xffffffffu);
 }
 
+class AutoResizeContentWidget : public Widget {
+ public:
+  void SetContentSizeForTest(math::Size size) { content_size_ = size; }
+  math::Size GetContentSize() override { return content_size_; }
+  void TriggerContentChanged() { ContentChanged(); }
+
+ private:
+  math::Size content_size_{40, 20};
+};
+
+TEST(GuiItemTest, ContentChangedPreservesFixedAxisAndAnchors) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<AutoResizeContentWidget>();
+  widget_owner->Initialize(app.GetRoot(), Rect(10, 20, 210, 70));
+  AutoResizeContentWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  // Fixed width (200px), auto height, right-anchored (right: 10px -> x2=790).
+  widget->ApplyStyle("width", "200px", {});
+  widget->ApplyStyle("height", "auto", {});
+  widget->ApplyStyle("right", "10px", {});
+  widget->ApplyStyle("top", "20px", {});
+  widget->SetContentSizeForTest(math::Size(60, 85));
+  widget->TriggerContentChanged();
+  app.DispatchPendingMessages();
+
+  EXPECT_EQ(widget->GetPosition().Width(), 200);
+  EXPECT_EQ(widget->GetPosition().Height(), 85);
+  EXPECT_EQ(widget->GetPosition().x2, 790);
+  EXPECT_EQ(widget->GetPosition().y1, 20);
+}
+
+TEST(GuiItemTest, BorderColorOpacityAndLargeBorderSizesAreSafe) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<TestGuiItem>();
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 300, 300));
+  TestGuiItem* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  // Valid border-color and opacity, then invalid values must not clobber them.
+  widget->ApplyStyle("border-color", "#112233", {});
+  widget->ApplyStyle("border-color", "invalid_color", {});
+  EXPECT_EQ(widget->GetDisplayDescriptor()
+                .GetColor(WB_STATE_NORMAL, WB_ITEM_BORDERCOLOR)
+                .argb(),
+            0xff112233u);
+
+  widget->ApplyStyle("border-color", "none", {});
+  EXPECT_EQ(widget->GetDisplayDescriptor()
+                .GetColor(WB_STATE_NORMAL, WB_ITEM_BORDERCOLOR)
+                .argb(),
+            0u);
+
+  widget->ApplyStyle("opacity", "0.5", {});
+  const uint32_t half_opacity =
+      widget->GetDisplayDescriptor()
+          .GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY)
+          .argb();
+  widget->ApplyStyle("opacity", "not_a_number", {});
+  EXPECT_EQ(widget->GetDisplayDescriptor()
+                .GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY)
+                .argb(),
+            half_opacity);
+
+  // Border sizes > 127 must not wrap negative.
+  widget->SetBorderSizes(200, 150, 180, 130);
+  EXPECT_EQ(widget->GetBorderSizes(), Rect(200, 150, 180, 130));
+}
+
 }  // namespace
 }  // namespace gui

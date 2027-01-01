@@ -68,7 +68,8 @@ class PositionDescriptor {
   void ClearMetrics(PositionType p);
   math::Rect GetPosition(math::Size ParentSize, math::Size ContentSize,
                          const math::Rect& Original);
-  math::Rect GetPadding(math::Size ParentSize, const math::Rect& BorderSize);
+  math::Rect GetPadding(math::Size ParentSize,
+                        const math::Rect& BorderSize) const;
 
   [[nodiscard]] bool IsWidthSet() const;
   [[nodiscard]] bool IsHeightSet() const;

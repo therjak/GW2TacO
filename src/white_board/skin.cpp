@@ -152,26 +152,30 @@ Rect PositionDescriptor::GetPosition(Size ParentSize, Size ContentSize,
   return r;
 }
 
-Rect PositionDescriptor::GetPadding(Size ParentSize, const Rect& BorderSizes) {
-  Rect r(0, 0, 0, 0);
+Rect PositionDescriptor::GetPadding(Size ParentSize,
+                                    const Rect& BorderSizes) const {
+  auto padding_value = [this](PositionType type, float parent_dim) -> int32_t {
+    if (auto it = positions_.find(type); it != positions_.end()) {
+      return static_cast<int32_t>(it->second.GetValue(parent_dim, 0));
+    }
+    return 0;
+  };
 
-  r.x1 =
-      static_cast<int32_t>(positions_[PositionType::WB_PADDING_LEFT].GetValue(
-          static_cast<float>(ParentSize.x), 0)) +
-      BorderSizes.x1;
-  r.y1 = static_cast<int32_t>(positions_[PositionType::WB_PADDING_TOP].GetValue(
-             static_cast<float>(ParentSize.y), 0)) +
+  Rect r(0, 0, 0, 0);
+  r.x1 = padding_value(PositionType::WB_PADDING_LEFT,
+                       static_cast<float>(ParentSize.x)) +
+         BorderSizes.x1;
+  r.y1 = padding_value(PositionType::WB_PADDING_TOP,
+                       static_cast<float>(ParentSize.y)) +
          BorderSizes.y1;
-  r.x2 =
-      ParentSize.x -
-      static_cast<int32_t>(positions_[PositionType::WB_PADDING_RIGHT].GetValue(
-          static_cast<float>(ParentSize.x), 0)) -
-      BorderSizes.x2;
-  r.y2 =
-      ParentSize.y -
-      static_cast<int32_t>(positions_[PositionType::WB_PADDING_BOTTOM].GetValue(
-          static_cast<float>(ParentSize.y), 0)) -
-      BorderSizes.y2;
+  r.x2 = ParentSize.x -
+         padding_value(PositionType::WB_PADDING_RIGHT,
+                       static_cast<float>(ParentSize.x)) -
+         BorderSizes.x2;
+  r.y2 = ParentSize.y -
+         padding_value(PositionType::WB_PADDING_BOTTOM,
+                       static_cast<float>(ParentSize.y)) -
+         BorderSizes.y2;
 
   return r;
 }
