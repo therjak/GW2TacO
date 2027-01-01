@@ -597,5 +597,25 @@ TEST(TextBoxTest, DetachedTextBoxHandlesInputAndClipboardWithoutApplication) {
   EXPECT_EQ(box.GetText(), "hello");
 }
 
+TEST(TextBoxTest, LeftButtonUpOnlyReleasesOwnMouseCapture) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "hello");
+  Widget* other = Label::Create(app.GetRoot(), Rect(0, 50, 100, 80), "other");
+
+  app.SetCapture(other);
+  ASSERT_EQ(app.GetMouseCaptureItem(), other);
+
+  box->DispatchMessage(Message(&app, WBM_LEFTBUTTONUP, box->GetGuid(), 5, 5));
+  EXPECT_EQ(app.GetMouseCaptureItem(), other);
+
+  app.SetCapture(box);
+  ASSERT_EQ(app.GetMouseCaptureItem(), box);
+
+  box->DispatchMessage(Message(&app, WBM_LEFTBUTTONUP, box->GetGuid(), 5, 5));
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+}
+
 }  // namespace
 }  // namespace gui
