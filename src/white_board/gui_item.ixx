@@ -428,7 +428,6 @@ class Widget : public CSS {
   math::Size stored_content_size_;
 
   Widget* parent_ = nullptr;
-  Widget* child_in_focus_ = nullptr;
   std::vector<std::unique_ptr<Widget>> children_;
 
   int32_t sort_layer_ = 0;

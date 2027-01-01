@@ -52,6 +52,7 @@ Application::Application()
       last_frame_time_(0),
       mouse_capture_item_guid_(0),
       mouse_item_guid_(0),
+      focused_item_guid_(0),
       skin_(std::make_unique<Skin>()),
       root_(nullptr),
       default_font_(nullptr),
@@ -78,6 +79,7 @@ Application::~Application() {
   destroying_ = true;
   mouse_capture_item_guid_ = 0;
   mouse_item_guid_ = 0;
+  focused_item_guid_ = 0;
   root_.reset();
   CleanTrash();
   items_.clear();
@@ -176,15 +178,12 @@ void Application::ProcessMessage(Message& message) {
 
   // bottom to top version:
   std::vector<WBGUID> message_path;
-
-  Widget* Target = GetRoot();
-  while (Target) {
-    message_path.push_back(Target->GetGuid());
-    Target = Target->GetChildInFocus();
+  for (Widget* target = GetFocusItem(); target; target = target->GetParent()) {
+    message_path.push_back(target->GetGuid());
   }
 
-  for (size_t i = message_path.size(); i > 0; --i) {
-    Widget* item = ResolveItem(message_path[i - 1]);
+  for (WBGUID guid : message_path) {
+    Widget* item = ResolveItem(guid);
     if (!item || item->MarkedForDeletion()) continue;
     if (item->MessageProc(message)) return;
   }
@@ -443,14 +442,18 @@ bool Application::Initialize(const renderer::WindowParameters& WindowParams) {
 Widget* Application::GetRoot() { return root_.get(); }
 
 Widget* Application::GetFocusItem() {
-  Widget* fi = root_.get();
-  while (fi) {
-    if (!fi->child_in_focus_) {
-      return fi;
-    }
-    fi = fi->child_in_focus_;
+  if (Widget* focused = ResolveItem(focused_item_guid_)) {
+    return focused;
   }
   return root_.get();
+}
+
+void Application::SetFocusedItem(Widget* item) {
+  if (!item || item->MarkedForDeletion()) {
+    focused_item_guid_ = 0;
+    return;
+  }
+  focused_item_guid_ = item->GetGuid();
 }
 
 bool Application::HandleMessages() {
@@ -523,7 +526,20 @@ void Application::UnRegisterItem(Widget* Item) {
       current_mouse &&
       (current_mouse == Item || current_mouse->FindItemInParentTree(Item));
 
+  Widget* current_focus = ResolveItem(focused_item_guid_);
+  const bool was_focused_item =
+      current_focus &&
+      (current_focus == Item || current_focus->FindItemInParentTree(Item));
+
   items_.erase(Item->GetGuid());
+
+  if (was_focused_item) {
+    Widget* surviving = Item->GetParent();
+    if (surviving && ResolveItem(surviving->GetGuid()) != surviving) {
+      surviving = nullptr;
+    }
+    focused_item_guid_ = surviving ? surviving->GetGuid() : 0;
+  }
 
   if (was_mouse_item) {
     Widget* surviving = Item->GetParent();
@@ -550,6 +566,7 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
 
   bool any_erased = false;
   bool was_mouse_item = false;
+  bool was_focused_item = false;
   bool contained_mouse = false;
 
   auto unregister_node = [&](auto&& self, Widget* node) -> void {
@@ -564,6 +581,13 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
         (current_mouse == node || current_mouse->FindItemInParentTree(node))) {
       mouse_item_guid_ = 0;
       was_mouse_item = true;
+    }
+
+    Widget* current_focus = ResolveItem(focused_item_guid_);
+    if (current_focus &&
+        (current_focus == node || current_focus->FindItemInParentTree(node))) {
+      focused_item_guid_ = 0;
+      was_focused_item = true;
     }
 
     if (items_.erase(node->GetGuid()) > 0) {
@@ -582,12 +606,17 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
 
   unregister_node(unregister_node, Item);
 
-  if (was_mouse_item) {
+  if (was_mouse_item || was_focused_item) {
     if (surviving_parent &&
         ResolveItem(surviving_parent->GetGuid()) != surviving_parent) {
       surviving_parent = nullptr;
     }
-    mouse_item_guid_ = surviving_parent ? surviving_parent->GetGuid() : 0;
+    if (was_mouse_item) {
+      mouse_item_guid_ = surviving_parent ? surviving_parent->GetGuid() : 0;
+    }
+    if (was_focused_item) {
+      focused_item_guid_ = surviving_parent ? surviving_parent->GetGuid() : 0;
+    }
   }
 
   if (!destroying_ && (was_mouse_item || (any_erased && contained_mouse))) {
