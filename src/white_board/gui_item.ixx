@@ -3,6 +3,7 @@ module;
 #include <tchar.h>
 
 #include <array>
+#include <atomic>
 #include <climits>
 #include <cstdint>
 #include <memory>
@@ -340,7 +341,7 @@ class Widget : public CSS {
 
   virtual void ReapplyStyles();
   virtual void SetForcedMouseTransparency(bool transparent);
-  bool MarkedForDeletion();
+  bool MarkedForDeletion() const;
 
  protected:
   Widget();
@@ -467,6 +468,7 @@ class Widget : public CSS {
                              std::string_view type = "");
 
   ItemState GetScrollbarState(ItemVisualComponent Component, math::Rect r);
+  void MarkSubtreeForDeletion();
   virtual void ChangeContentOffset(math::Point ContentOff);
 
   static const std::string& GetClassName() {
@@ -498,6 +500,7 @@ class Widget : public CSS {
   bool hidden_ = false;
   bool disabled_ = false;
   bool force_mouse_transparent_ = false;
+  std::atomic<bool> marked_for_deletion_{false};
   int32_t scrollbar_size_ = 16;
   int32_t scrollbar_button_size_ = 16;
   int32_t scrollbar_thumb_minimal_size_ = 4;
