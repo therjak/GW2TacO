@@ -558,8 +558,8 @@ target_sources(whiteboard
     PUBLIC
         FILE_SET modules TYPE CXX_MODULES
         FILES
-            src/white_board/atlas.ixx
             src/white_board/application.ixx
+            src/white_board/atlas.ixx
             src/white_board/box.ixx
             src/white_board/button.ixx
             src/white_board/context_menu.ixx
@@ -568,8 +568,8 @@ target_sources(whiteboard
             src/white_board/font.ixx
             src/white_board/gui_item.ixx
             src/white_board/label.ixx
-            src/white_board/message_enum.ixx
             src/white_board/message.ixx
+            src/white_board/message_enum.ixx
             src/white_board/root.ixx
             src/white_board/skin.ixx
             src/white_board/style_manager.ixx
@@ -578,7 +578,7 @@ target_sources(whiteboard
             src/white_board/window.ixx
 )
 target_include_directories(whiteboard PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(whiteboard PRIVATE taco_base taco_core2 third_party)
+target_link_libraries(whiteboard PRIVATE taco_base taco_core2 taco_util third_party)
 use_props(whiteboard "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
 
 ################################################################################
@@ -787,7 +787,12 @@ install(
 # Tests
 ################################################################################
 
-add_executable(gw2_tactical_test src/api_scheduler_test.cpp src/trail_logger_test.cpp src/web_test.cpp src/core2/vk_device_test.cpp src/white_board/application_font_test.cpp src/white_board/application_frame_rate_test.cpp src/white_board/application_message_test.cpp src/white_board/atlas_test.cpp src/white_board/box_test.cpp src/white_board/button_test.cpp src/white_board/context_menu_test.cpp src/white_board/draw_api_test.cpp src/white_board/font_test.cpp src/white_board/gui_item_test.cpp src/white_board/label_test.cpp src/white_board/skin_test.cpp src/white_board/style_manager_test.cpp src/white_board/text_box_test.cpp src/white_board/widget_teardown_test.cpp src/white_board/window_test.cpp)
+add_executable(gw2_tactical_test
+    src/api_scheduler_test.cpp
+    src/core2/vk_device_test.cpp
+    src/trail_logger_test.cpp
+    src/web_test.cpp
+)
 target_link_libraries(gw2_tactical_test PRIVATE gtest_main taco)
 if(UNIX AND HAS_NO_DEPENDENT_LIBRARIES)
     target_link_options(gw2_tactical_test PRIVATE -Wl,--no-dependent-libraries)
@@ -802,8 +807,47 @@ target_compile_definitions(gw2_tactical_test PRIVATE
     "MINIZ_NO_ZLIB_COMPATIBLE_NAMES"
 )
 
+add_executable(whiteboard_tests
+    src/white_board/application_font_test.cpp
+    src/white_board/application_frame_rate_test.cpp
+    src/white_board/application_message_test.cpp
+    src/white_board/atlas_test.cpp
+    src/white_board/box_test.cpp
+    src/white_board/button_test.cpp
+    src/white_board/context_menu_test.cpp
+    src/white_board/draw_api_test.cpp
+    src/white_board/font_test.cpp
+    src/white_board/gui_item_test.cpp
+    src/white_board/label_test.cpp
+    src/white_board/skin_test.cpp
+    src/white_board/style_manager_test.cpp
+    src/white_board/text_box_test.cpp
+    src/white_board/widget_teardown_test.cpp
+    src/white_board/window_test.cpp
+)
+target_link_libraries(whiteboard_tests PRIVATE
+    gtest_main
+    taco_base
+    taco_util
+    third_party
+    whiteboard
+)
+if(UNIX AND HAS_NO_DEPENDENT_LIBRARIES)
+    target_link_options(whiteboard_tests PRIVATE -Wl,--no-dependent-libraries)
+endif()
+use_props(whiteboard_tests "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
+set_target_properties(whiteboard_tests PROPERTIES
+INTERPROCEDURAL_OPTIMIZATION_RELEASE_MULTIBYTE "TRUE"
+INTERPROCEDURAL_OPTIMIZATION_RELEASE           "TRUE"
+)
+target_compile_definitions(whiteboard_tests PRIVATE
+    ${Common_Definitions}
+    "MINIZ_NO_ZLIB_COMPATIBLE_NAMES"
+)
+
 include(GoogleTest)
 gtest_discover_tests(gw2_tactical_test)
+gtest_discover_tests(whiteboard_tests)
 
 find_program(GO_EXECUTABLE go)
 if(GO_EXECUTABLE)
