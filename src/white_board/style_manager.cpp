@@ -12,6 +12,7 @@ module whiteboard;
 
 import :gui_item;
 import :style_manager;
+import :style_parser;
 
 namespace gui {
 
@@ -19,16 +20,51 @@ StyleManager::StyleManager() = default;
 
 StyleManager::~StyleManager() = default;
 
+bool StyleManager::ParseSelector(std::string_view selector,
+                                 ParsedSelector* out) {
+  if (selector.empty() || !out) return false;
+  auto components = SplitByWhitespace(selector);
+  if (components.empty()) return false;
+
+  // Pseudo-classes are only supported on the final simple selector.
+  for (size_t i = 0; i + 1 < components.size(); ++i) {
+    if (components[i].find(':') != std::string::npos) {
+      Log_Dbg("[css] unsupported ancestor pseudo-class in selector '{:s}'",
+              selector);
+      return false;
+    }
+  }
+
+  auto pseudo_tags = Split(components.back(), ":");
+  if (pseudo_tags.empty()) return false;
+  if (components.back()[0] == ':') {
+    pseudo_tags.insert(pseudo_tags.begin(), "*");
+  }
+
+  components.back() = pseudo_tags[0];
+
+  std::string base_selector;
+  for (const auto& comp : components) {
+    if (!base_selector.empty()) base_selector.push_back(' ');
+    base_selector.append(comp);
+  }
+  pseudo_tags[0] = std::move(base_selector);
+
+  out->components = std::move(components);
+  out->pseudo_tags = std::move(pseudo_tags);
+  return true;
+}
+
 void StyleManager::ParseDeclarations(std::string_view s,
                                      DeclarationList* dRuleset) {
-  auto propertiesArr = Split(s, ";");
-  for (const auto& p : propertiesArr) {
+  auto properties_arr = Split(s, ";");
+  for (const auto& p : properties_arr) {
     const size_t colon = p.find(':');
     if (colon == std::string_view::npos) continue;
-    std::string key(Trim(p.substr(0, colon)));
-    std::string value(Trim(p.substr(colon + 1)));
+    const std::string_view key = Trim(p.substr(0, colon));
+    const std::string_view value = Trim(p.substr(colon + 1));
     if (key.empty()) continue;
-    dRuleset->emplace_back(std::move(key), std::move(value));
+    dRuleset->push_back(ParseStyleDeclaration(key, value));
   }
 }
 
@@ -55,9 +91,10 @@ bool StyleManager::ParseStyleData(std::string_view s) {
 
     auto selectors = Split(properties[0], ",");
     for (const auto& sel : selectors) {
-      std::string selector(Trim(sel));
-      if (selector.empty()) continue;
-      rules_.push_back(StyleRule{std::move(selector), dRuleset});
+      const std::string_view selector = Trim(sel);
+      ParsedSelector parsed_selector;
+      if (!ParseSelector(selector, &parsed_selector)) continue;
+      rules_.push_back(StyleRule{std::move(parsed_selector), dRuleset});
     }
   }
   return true;
@@ -82,73 +119,44 @@ void StyleManager::CollectElementsBySimpleSelector(
   }
 }
 
-std::vector<Widget*> StyleManager::GetElementsBySelector(
-    Widget* pRootItem, std::string_view selector) {
+std::vector<Widget*> StyleManager::GetElementsByComponents(
+    Widget* pRootItem, const std::vector<std::string>& components) {
   std::vector<Widget*> result;
-  if (!pRootItem) return result;
-  auto components = SplitByWhitespace(selector);
-  if (components.empty()) return result;
+  if (!pRootItem || components.empty()) return result;
 
   result.emplace_back(pRootItem);
   for (size_t i = 0; i < components.size(); i++) {
-    std::vector<Widget*> narrowResult;
+    std::vector<Widget*> narrow_result;
     std::unordered_set<Widget*> visited;
     for (Widget* r : result) {
       if (i > 0 && visited.contains(r)) continue;
-      CollectElementsBySimpleSelector(r, &narrowResult, components[i], i == 0,
+      CollectElementsBySimpleSelector(r, &narrow_result, components[i], i == 0,
                                       &visited);
     }
-    result = std::move(narrowResult);
+    result = std::move(narrow_result);
     if (result.empty()) break;
   }
 
   return result;
 }
 
+std::vector<Widget*> StyleManager::GetElementsBySelector(
+    Widget* pRootItem, std::string_view selector) {
+  if (!pRootItem) return {};
+  return GetElementsByComponents(pRootItem, SplitByWhitespace(selector));
+}
+
 void StyleManager::ApplyStyles(Widget* pRootItem) {
   if (!pRootItem) return;
   for (const auto& r : rules_) {
-    if (r.selector.empty()) continue;
-    auto components = SplitByWhitespace(r.selector);
-    if (components.empty()) continue;
-
-    // Pseudo-classes are only supported on the final simple selector.
-    bool has_ancestor_pseudo = false;
-    for (size_t i = 0; i + 1 < components.size(); ++i) {
-      if (components[i].find(':') != std::string::npos) {
-        has_ancestor_pseudo = true;
-        break;
-      }
-    }
-    if (has_ancestor_pseudo) {
-      Log_Dbg("[css] unsupported ancestor pseudo-class in selector '{:s}'",
-              r.selector);
-      continue;
-    }
-
-    auto PseudoTags = Split(components.back(), ":");
-    if (PseudoTags.empty()) continue;
-    if (components.back()[0] == ':') {
-      PseudoTags.insert(PseudoTags.begin(), "*");
-    }
-
-    std::string base_selector;
-    for (size_t i = 0; i + 1 < components.size(); ++i) {
-      if (!base_selector.empty()) base_selector.push_back(' ');
-      base_selector.append(components[i]);
-    }
-    if (!base_selector.empty()) base_selector.push_back(' ');
-    base_selector.append(PseudoTags[0]);
-    PseudoTags[0] = base_selector;
-
     std::vector<Widget*> items =
-        GetElementsBySelector(pRootItem, base_selector);
+        GetElementsByComponents(pRootItem, r.selector.components);
 
     for (auto& item : items) {
-      for (const auto& ry : r.declarations) {
-        if (!item->ApplyStyle(ry.first, ry.second, PseudoTags)) {
+      for (const auto& decl : r.declarations) {
+        if (!item->ApplyParsedStyle(decl, r.selector.pseudo_tags)) {
           Log_Dbg("[css] rule {:s} was not handled by item '{:s}' #{:s} .{:s}",
-                  ry.first, item->GetType(), item->GetID(),
+                  decl.name, item->GetType(), item->GetID(),
                   item->GetClassString());
         }
       }
@@ -163,10 +171,10 @@ void StyleManager::ApplyStylesFromDeclarations(Widget* pRootItem,
   ParseDeclarations(sDeclarations, &dRuleset);
 
   const std::vector<std::string> empty_pseudo;
-  for (const auto& r : dRuleset) {
-    if (!pRootItem->ApplyStyle(r.first, r.second, empty_pseudo)) {
+  for (const auto& decl : dRuleset) {
+    if (!pRootItem->ApplyParsedStyle(decl, empty_pseudo)) {
       Log_Dbg("[css] rule '{:s}' was not handled by item '{:s}' #{:s} .{:s}",
-              r.first, pRootItem->GetType(), pRootItem->GetID(),
+              decl.name, pRootItem->GetType(), pRootItem->GetID(),
               pRootItem->GetClassString());
     }
   }

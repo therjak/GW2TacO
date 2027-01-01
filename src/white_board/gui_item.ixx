@@ -31,6 +31,7 @@ typedef uint32_t WBGUID;
 class DrawAPI;
 class Application;
 class Message;
+struct ParsedDeclaration;
 class Widget;
 
 constexpr int32_t WBMarginKeep = (INT_MAX);
@@ -240,6 +241,8 @@ class Widget : public CSS {
 
   bool ApplyStyle(std::string_view prop, std::string_view value,
                   const std::vector<std::string>& pseudo) override;
+  virtual bool ApplyParsedStyle(const ParsedDeclaration& decl,
+                                const std::vector<std::string>& pseudo);
 
   Widget* FindChildByID(std::string_view value, std::string_view type = "");
 

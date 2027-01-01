@@ -60,6 +60,8 @@ class TextBox : public GuiType<"textbox", Widget> {
   bool Initialize(Widget* Parent, const math::Rect& Position) override;
   bool ApplyStyle(std::string_view prop, std::string_view value,
                   const std::vector<std::string>& pseudo) override;
+  bool ApplyParsedStyle(const ParsedDeclaration& decl,
+                        const std::vector<std::string>& pseudo) override;
 
   [[nodiscard]] std::string GetText() const { return text_; }
   void SetText(std::string_view val, bool EnableUndo = false);

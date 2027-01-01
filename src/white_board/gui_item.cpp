@@ -1044,6 +1044,22 @@ void Widget::ApplyRelativePosition() {
   }
 }
 
+bool Widget::ApplyParsedStyle(const ParsedDeclaration& decl,
+                              const std::vector<std::string>& pseudo) {
+  if (decl.kind == ParsedDeclKind::kUnparsed) {
+    return ApplyStyle(decl.name, decl.value, pseudo);
+  }
+  Skin* skin = app_ ? app_->GetSkin() : nullptr;
+  if (ApplyParsedDeclaration(css_properties_, skin, decl, pseudo)) {
+    if (decl.kind == ParsedDeclKind::kPosition) {
+      CalculateClientPosition();
+    }
+    ContentChanged();
+    return true;
+  }
+  return false;
+}
+
 bool Widget::ApplyStyle(std::string_view prop, std::string_view value,
                         const std::vector<std::string>& pseudo) {
   if (InterpretPositionString(css_properties_, prop, value, pseudo)) {

@@ -64,6 +64,8 @@ class ContextMenu : public GuiType<"contextmenu", Widget> {
 
   bool ApplyStyle(std::string_view prop, std::string_view value,
                   const std::vector<std::string>& pseudo) override;
+  bool ApplyParsedStyle(const ParsedDeclaration& decl,
+                        const std::vector<std::string>& pseudo) override;
   virtual ContextItem* GetItem(int32_t ID);
 
  protected:
