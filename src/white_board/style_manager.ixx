@@ -1,7 +1,7 @@
 module;
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 export module whiteboard:style_manager;
@@ -25,16 +25,20 @@ class StyleManager {
                                           std::string_view sDeclarations);
 
  private:
-  static void ParseDeclarations(
-      std::string_view s,
-      std::unordered_map<std::string, std::string>* dRuleset);
+  using DeclarationList = std::vector<std::pair<std::string, std::string>>;
+
+  struct StyleRule {
+    std::string selector;
+    DeclarationList declarations;
+  };
+
+  static void ParseDeclarations(std::string_view s, DeclarationList* dRuleset);
   static void CollectElementsBySimpleSelector(Widget* pItem,
                                               std::vector<Widget*>* itemset,
                                               std::string_view selector,
                                               bool bIncludeRoot);
 
-  std::unordered_map<std::string, std::unordered_map<std::string, std::string>>
-      rules_;
+  std::vector<StyleRule> rules_;
 };
 
 }  // namespace gui

@@ -143,10 +143,6 @@ window
 	opacity:0.75;
 	padding:3px;
 	padding-top:15px;	
-	width:150px;
-	height:150px;
-	left:5px;
-	top:5px;
 	font:UniFontOutlined;
 	text-transform:uppercase;
 }

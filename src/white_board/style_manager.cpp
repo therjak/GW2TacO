@@ -1,7 +1,7 @@
 module;
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "src/base/logger.h"
@@ -18,25 +18,27 @@ StyleManager::StyleManager() = default;
 
 StyleManager::~StyleManager() = default;
 
-void StyleManager::ParseDeclarations(
-    std::string_view s,
-    std::unordered_map<std::string, std::string>* dRuleset) {
+void StyleManager::ParseDeclarations(std::string_view s,
+                                     DeclarationList* dRuleset) {
   auto propertiesArr = Split(s, ";");
   for (const auto& p : propertiesArr) {
     auto prop = Split(p, ":");
     if (prop.size() != static_cast<size_t>(2)) continue;
     std::string key(Trim(prop[0]));
     std::string value(Trim(prop[1]));
-    (*dRuleset)[key] = value;
+    dRuleset->emplace_back(std::move(key), std::move(value));
   }
 }
 
 bool StyleManager::ParseStyleData(std::string_view s) {
-  int nPos = 0;
+  size_t nPos = 0;
   std::string style(s);
   while ((nPos = style.find("/*")) != std::string::npos) {
-    int nEnd = style.find("*/", nPos);
-    if (nEnd == std::string::npos) nEnd = style.size();
+    size_t nEnd = style.find("*/", nPos);
+    if (nEnd == std::string::npos) {
+      style.erase(nPos);
+      break;
+    }
 
     style = style.substr(0, nPos) + style.substr(nEnd + 2);
   }
@@ -46,16 +48,13 @@ bool StyleManager::ParseStyleData(std::string_view s) {
     auto properties = Split(r, "{");
     if (properties.size() != 2) continue;
 
-    std::unordered_map<std::string, std::string> dRuleset;
+    DeclarationList dRuleset;
     ParseDeclarations(properties[1], &dRuleset);
 
     auto selectors = Split(properties[0], ",");
-    for (const auto& s : selectors) {
-      std::string selector(Trim(s));
-      auto& mr = rules_[selector];
-      for (auto& rs : dRuleset) {
-        mr.insert_or_assign(rs.first, rs.second);
-      }
+    for (const auto& sel : selectors) {
+      std::string selector(Trim(sel));
+      rules_.push_back(StyleRule{std::move(selector), dRuleset});
     }
   }
   return true;
@@ -94,22 +93,17 @@ std::vector<Widget*> StyleManager::GetElementsBySelector(
 }
 
 void StyleManager::ApplyStyles(Widget* pRootItem) {
-  for (auto& r : rules_) {
-    std::string selector = r.first;
-    std::unordered_map<std::string, std::string>& rules = r.second;
-
-    auto PseudoTags = Split(selector, ":");
+  for (const auto& r : rules_) {
+    auto PseudoTags = Split(r.selector, ":");
     std::vector<Widget*> items =
         GetElementsBySelector(pRootItem, PseudoTags[0]);
 
     for (auto& item : items) {
-      for (auto& ry : rules) {
-        std::string rule = ry.first;
-        std::string value = ry.second;
-
-        if (!item->ApplyStyle(rule, value, PseudoTags)) {
+      for (const auto& ry : r.declarations) {
+        if (!item->ApplyStyle(ry.first, ry.second, PseudoTags)) {
           Log_Dbg("[css] rule {:s} was not handled by item '{:s}' #{:s} .{:s}",
-                  rule, item->GetType(), item->GetID(), item->GetClassString());
+                  ry.first, item->GetType(), item->GetID(),
+                  item->GetClassString());
         }
       }
     }
@@ -118,17 +112,15 @@ void StyleManager::ApplyStyles(Widget* pRootItem) {
 
 void StyleManager::ApplyStylesFromDeclarations(Widget* pRootItem,
                                                std::string_view sDeclarations) {
-  std::unordered_map<std::string, std::string> dRuleset;
+  DeclarationList dRuleset;
   ParseDeclarations(sDeclarations, &dRuleset);
 
-  for (auto& r : dRuleset) {
-    std::string rule = r.first;
-    std::string value = r.second;
-    auto PseudoTags = Split(rule, ":");
+  for (const auto& r : dRuleset) {
+    auto PseudoTags = Split(r.first, ":");
 
-    if (!pRootItem->ApplyStyle(rule, value, PseudoTags)) {
+    if (!pRootItem->ApplyStyle(r.first, r.second, PseudoTags)) {
       Log_Dbg("[css] rule '{:s}' was not handled by item '{:s}' #{:s} .{:s}",
-              rule, pRootItem->GetType(), pRootItem->GetID(),
+              r.first, pRootItem->GetType(), pRootItem->GetID(),
               pRootItem->GetClassString());
     }
   }
