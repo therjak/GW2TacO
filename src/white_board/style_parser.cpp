@@ -7,6 +7,7 @@ module;
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "src/base/color.h"
@@ -24,6 +25,126 @@ import math;
 namespace gui {
 
 using math::Rect;
+
+namespace {
+
+bool ParsePositionMetricOp(PositionType type, std::string_view value,
+                           SetPositionMetricOp* out) {
+  out->type = type;
+  out->auto_size = false;
+  out->has_pixels = false;
+  out->has_relative = false;
+  out->pixels = 0.0f;
+  out->relative = 0.0f;
+
+  if (type == PositionType::WB_WIDTH || type == PositionType::WB_HEIGHT) {
+    if (value == "none") return true;
+    if (value == "auto") {
+      out->auto_size = true;
+      return true;
+    }
+  } else if (value == "auto") {
+    return true;
+  }
+
+  const bool px = value.find("px") != std::string_view::npos;
+  const bool pc = value.find('%') != std::string_view::npos;
+  if (!pc && !px) {
+    Log_Warn("[guiitem] Item style error: missing 'px' or '%' in '{:s}' value",
+             value);
+    return false;
+  }
+
+  float pxv = 0.0f;
+  float pcv = 0.0f;
+  std::string v(Trim(value));
+  if (px && !pc) {
+    int consumed = -1;
+    if (std::sscanf(v.c_str(), "%fpx%n", &pxv, &consumed) != 1 ||
+        consumed != static_cast<int>(v.size()) || !std::isfinite(pxv)) {
+      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px)", v);
+      return false;
+    }
+    out->has_pixels = true;
+    out->pixels = pxv;
+    return true;
+  }
+
+  if (pc && !px) {
+    int consumed = -1;
+    if (std::sscanf(v.c_str(), "%f%%%n", &pcv, &consumed) != 1 ||
+        consumed != static_cast<int>(v.size()) || !std::isfinite(pcv)) {
+      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (%)", v);
+      return false;
+    }
+    out->has_relative = true;
+    out->relative = pcv / 100.0f;
+    return true;
+  }
+
+  int consumed = -1;
+  const bool px_first =
+      std::sscanf(v.c_str(), "%fpx%f%%%n", &pxv, &pcv, &consumed) == 2 &&
+      consumed == static_cast<int>(v.size());
+  bool pc_first = false;
+  if (!px_first) {
+    consumed = -1;
+    pc_first =
+        std::sscanf(v.c_str(), "%f%%%fpx%n", &pcv, &pxv, &consumed) == 2 &&
+        consumed == static_cast<int>(v.size());
+  }
+  if ((!px_first && !pc_first) || !std::isfinite(pxv) || !std::isfinite(pcv)) {
+    Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px, %)", v);
+    return false;
+  }
+
+  out->has_pixels = true;
+  out->pixels = pxv;
+  out->has_relative = true;
+  out->relative = pcv / 100.0f;
+  return true;
+}
+
+bool ExtractSkinName(std::string_view value, std::string* skin_name) {
+  if (!value.starts_with("skin(")) return false;
+  const size_t close = value.find(')');
+  if (close == std::string_view::npos) return false;
+  *skin_name = std::string(value.substr(5, close - 5));
+  return true;
+}
+
+void AppendColorOps(std::string_view value, ItemVisualComponent component,
+                    bool warn_unknown, std::vector<ParsedStyleOp>* ops) {
+  auto attribs = ExplodeValueWithoutSplittingParameters(value);
+  for (const auto& attrib : attribs) {
+    uint32_t dw = 0;
+    if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
+      ops->push_back(SetVisualValueOp{component, static_cast<int32_t>(dw | 0xff000000)});
+    } else if (attrib == "none") {
+      ops->push_back(SetVisualValueOp{component, 0});
+    } else if (attrib.find("rgba(") == 0) {
+      Color col;
+      if (!ParseRGBA(attrib, &col)) {
+        Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
+                 attrib);
+        continue;
+      }
+      ops->push_back(SetVisualValueOp{component, static_cast<int32_t>(col.argb())});
+    } else if (warn_unknown) {
+      Log_Warn("[gui] CSS border-color invalid, skipping: {:s}", attrib);
+    }
+  }
+}
+
+void AppendPositionMetric(PositionType type, std::string_view value,
+                          std::vector<ParsedStyleOp>* ops) {
+  SetPositionMetricOp op;
+  if (ParsePositionMetricOp(type, value, &op)) {
+    ops->push_back(op);
+  }
+}
+
+}  // namespace
 
 bool IsStatePseudo(std::string_view p) {
   return p == "active" || p == "hover" || p == "disabled" ||
@@ -131,94 +252,29 @@ bool ScanPXValue(std::string_view value, int32_t* result,
 bool ScanSkinValue(Skin* skin, std::string_view value, SkinElementId* result,
                    std::string_view prop_name) {
   (void)prop_name;
-  if (value.find("skin(") == 0) {
+  std::string skin_name;
+  if (ExtractSkinName(value, &skin_name)) {
     if (!skin) return false;
-    const size_t i = value.find(')');
-    if (i != std::string_view::npos) {
-      *result = skin->GetElementID(value.substr(5, i - 5));
-      if (*result == 0xffffffff) {
-        Log_Warn("[gui] Skin element not found: {:s}", value.substr(5, i - 5));
-        return false;
-      }
-      return true;
+    *result = skin->GetElementID(skin_name);
+    if (*result == 0xffffffff) {
+      Log_Warn("[gui] Skin element not found: {:s}", skin_name);
+      return false;
     }
+    return true;
   }
   return false;
 }
 
 void PositionApplicator(PositionDescriptor& pos, PositionType type,
                         std::string_view value) {
-  if (type == PositionType::WB_WIDTH || type == PositionType::WB_HEIGHT) {
-    if (value == "none") {
-      pos.ClearMetrics(type);
-      return;
-    }
-    if (value == "auto") {
-      pos.ClearMetrics(type);
-      pos.SetAutoSize(type);
-      return;
-    }
-  } else if (value == "auto") {
-    pos.ClearMetrics(type);
-    return;
+  SetPositionMetricOp op;
+  if (!ParsePositionMetricOp(type, value, &op)) return;
+  pos.ClearMetrics(op.type);
+  if (op.auto_size) pos.SetAutoSize(op.type);
+  if (op.has_pixels) pos.SetMetric(op.type, MetricType::WB_PIXELS, op.pixels);
+  if (op.has_relative) {
+    pos.SetMetric(op.type, MetricType::WB_RELATIVE, op.relative);
   }
-
-  const bool px = value.find("px") != std::string_view::npos;
-  const bool pc = value.find('%') != std::string_view::npos;
-
-  float pxv = 0;
-  float pcv = 0;
-
-  if (!pc && !px) {
-    Log_Warn("[guiitem] Item style error: missing 'px' or '%' in '{:s}' value",
-             value);
-    return;
-  }
-
-  std::string v(Trim(value));
-  if (px && !pc) {
-    int consumed = -1;
-    if (std::sscanf(v.c_str(), "%fpx%n", &pxv, &consumed) != 1 ||
-        consumed != static_cast<int>(v.size()) || !std::isfinite(pxv)) {
-      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px)", v);
-      return;
-    }
-    pos.ClearMetrics(type);
-    pos.SetMetric(type, MetricType::WB_PIXELS, pxv);
-    return;
-  }
-
-  if (pc && !px) {
-    int consumed = -1;
-    if (std::sscanf(v.c_str(), "%f%%%n", &pcv, &consumed) != 1 ||
-        consumed != static_cast<int>(v.size()) || !std::isfinite(pcv)) {
-      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (%)", v);
-      return;
-    }
-    pos.ClearMetrics(type);
-    pos.SetMetric(type, MetricType::WB_RELATIVE, pcv / 100.0f);
-    return;
-  }
-
-  int consumed = -1;
-  const bool px_first =
-      std::sscanf(v.c_str(), "%fpx%f%%%n", &pxv, &pcv, &consumed) == 2 &&
-      consumed == static_cast<int>(v.size());
-  bool pc_first = false;
-  if (!px_first) {
-    consumed = -1;
-    pc_first =
-        std::sscanf(v.c_str(), "%f%%%fpx%n", &pcv, &pxv, &consumed) == 2 &&
-        consumed == static_cast<int>(v.size());
-  }
-  if ((!px_first && !pc_first) || !std::isfinite(pxv) || !std::isfinite(pcv)) {
-    Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px, %)", v);
-    return;
-  }
-
-  pos.ClearMetrics(type);
-  pos.SetMetric(type, MetricType::WB_PIXELS, pxv);
-  pos.SetMetric(type, MetricType::WB_RELATIVE, pcv / 100.0f);
 }
 
 void VisualStyleApplicator(DisplayProperties& desc,
@@ -309,489 +365,425 @@ void FontStyleApplicator(CssPropertyBatch& desc,
   }
 }
 
-bool InterpretPositionString(CssPropertyBatch& props, std::string_view prop,
-                             std::string_view value,
-                             const std::vector<std::string>& pseudo) {
-  if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
+ParsedDeclaration ParseStyleDeclaration(std::string_view prop,
+                                        std::string_view value) {
+  ParsedDeclaration decl;
+  decl.name = std::string(prop);
+  decl.value = std::string(value);
+
+  // Position / box model properties.
+  auto parse_pos = [&](PositionType type) {
+    decl.kind = ParsedDeclKind::kPosition;
+    decl.rejects_state_pseudo = true;
+    AppendPositionMetric(type, value, &decl.ops);
+    return decl;
+  };
+  if (prop == "left") return parse_pos(PositionType::WB_MARGIN_LEFT);
+  if (prop == "right") return parse_pos(PositionType::WB_MARGIN_RIGHT);
+  if (prop == "top") return parse_pos(PositionType::WB_MARGIN_TOP);
+  if (prop == "bottom") return parse_pos(PositionType::WB_MARGIN_BOTTOM);
+  if (prop == "width") return parse_pos(PositionType::WB_WIDTH);
+  if (prop == "height") return parse_pos(PositionType::WB_HEIGHT);
+  if (prop == "padding-left") return parse_pos(PositionType::WB_PADDING_LEFT);
+  if (prop == "padding-right") return parse_pos(PositionType::WB_PADDING_RIGHT);
+  if (prop == "padding-top") return parse_pos(PositionType::WB_PADDING_TOP);
+  if (prop == "padding-bottom") {
+    return parse_pos(PositionType::WB_PADDING_BOTTOM);
+  }
+  if (prop == "margin") {
+    decl.kind = ParsedDeclKind::kPosition;
+    decl.rejects_state_pseudo = true;
+    AppendPositionMetric(PositionType::WB_MARGIN_LEFT, value, &decl.ops);
+    AppendPositionMetric(PositionType::WB_MARGIN_RIGHT, value, &decl.ops);
+    AppendPositionMetric(PositionType::WB_MARGIN_TOP, value, &decl.ops);
+    AppendPositionMetric(PositionType::WB_MARGIN_BOTTOM, value, &decl.ops);
+    return decl;
+  }
+  if (prop == "padding") {
+    decl.kind = ParsedDeclKind::kPosition;
+    decl.rejects_state_pseudo = true;
+    AppendPositionMetric(PositionType::WB_PADDING_LEFT, value, &decl.ops);
+    AppendPositionMetric(PositionType::WB_PADDING_RIGHT, value, &decl.ops);
+    AppendPositionMetric(PositionType::WB_PADDING_TOP, value, &decl.ops);
+    AppendPositionMetric(PositionType::WB_PADDING_BOTTOM, value, &decl.ops);
+    return decl;
+  }
+
+  auto parse_border = [&](uint8_t side) {
+    decl.kind = ParsedDeclKind::kPosition;
+    decl.rejects_state_pseudo = true;
+    int32_t dw = 0;
+    if (ScanPXValue(value, &dw, prop)) {
+      decl.ops.push_back(SetBorderSideOp{side, dw});
+    }
+    return decl;
+  };
+  if (prop == "border") return parse_border(0);
+  if (prop == "border-left") return parse_border(1);
+  if (prop == "border-top") return parse_border(2);
+  if (prop == "border-right") return parse_border(3);
+  if (prop == "border-bottom") return parse_border(4);
+
+  // Display properties.
+  if (prop == "background") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    auto attribs = ExplodeValueWithoutSplittingParameters(value);
+    for (const auto& attrib : attribs) {
+      uint32_t dw = 0;
+      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDCOLOR, static_cast<int32_t>(dw | 0xff000000)});
+      }
+      if (attrib == "none") {
+        decl.ops.push_back(SetVisualValueOp{WB_ITEM_BACKGROUNDCOLOR, 0});
+        decl.ops.push_back(
+            SetVisualValueOp{WB_ITEM_BACKGROUNDIMAGE, static_cast<int32_t>(0xffffffff)});
+      }
+      if (attrib == "left") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_X, static_cast<int32_t>(Alignment::LEFT)});
+      }
+      if (attrib == "center") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_X, static_cast<int32_t>(Alignment::CENTER)});
+      }
+      if (attrib == "right") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_X, static_cast<int32_t>(Alignment::RIGHT)});
+      }
+      if (attrib == "top") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_Y, static_cast<int32_t>(Alignment::TOP)});
+      }
+      if (attrib == "middle") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_Y, static_cast<int32_t>(Alignment::MIDDLE)});
+      }
+      if (attrib == "bottom") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_Y, static_cast<int32_t>(Alignment::BOTTOM)});
+      }
+      if (attrib.find("rgba(") == 0) {
+        Color col;
+        if (!ParseRGBA(attrib, &col)) {
+          Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
+                   attrib);
+          continue;
+        }
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDCOLOR, static_cast<int32_t>(col.argb())});
+      }
+      std::string skin_name;
+      if (ExtractSkinName(attrib, &skin_name)) {
+        decl.ops.push_back(
+            SetSkinVisualOp{WB_ITEM_BACKGROUNDIMAGE, std::move(skin_name)});
+      }
+    }
+    return decl;
+  }
+
+  if (prop == "background-color") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    AppendColorOps(value, WB_ITEM_BACKGROUNDCOLOR, false, &decl.ops);
+    return decl;
+  }
+  if (prop == "foreground-color") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    AppendColorOps(value, WB_ITEM_FOREGROUNDCOLOR, false, &decl.ops);
+    return decl;
+  }
+  if (prop == "border-color") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    AppendColorOps(value, WB_ITEM_BORDERCOLOR, true, &decl.ops);
+    return decl;
+  }
+
+  if (prop == "background-position") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    auto attribs = SplitByWhitespace(value);
+    for (const auto& attrib : attribs) {
+      if (attrib == "left") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_X, static_cast<int32_t>(Alignment::LEFT)});
+      }
+      if (attrib == "center") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_X, static_cast<int32_t>(Alignment::CENTER)});
+      }
+      if (attrib == "right") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_X, static_cast<int32_t>(Alignment::RIGHT)});
+      }
+      if (attrib == "top") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_Y, static_cast<int32_t>(Alignment::TOP)});
+      }
+      if (attrib == "middle") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_Y, static_cast<int32_t>(Alignment::MIDDLE)});
+      }
+      if (attrib == "bottom") {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_BACKGROUNDALIGNMENT_Y, static_cast<int32_t>(Alignment::BOTTOM)});
+      }
+    }
+    return decl;
+  }
+
+  if (prop == "background-image") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    auto attribs = ExplodeValueWithoutSplittingParameters(value);
+    for (const auto& attrib : attribs) {
+      if (attrib == "none") {
+        decl.ops.push_back(
+            SetVisualValueOp{WB_ITEM_BACKGROUNDIMAGE, static_cast<int32_t>(0xffffffff)});
+      }
+      std::string skin_name;
+      if (ExtractSkinName(attrib, &skin_name)) {
+        decl.ops.push_back(
+            SetSkinVisualOp{WB_ITEM_BACKGROUNDIMAGE, std::move(skin_name)});
+      }
+    }
+    return decl;
+  }
+
+  if (prop == "opacity") {
+    decl.kind = ParsedDeclKind::kDisplay;
+    float dw = 0;
+    std::string v(value);
+    if (std::sscanf(v.c_str(), "%f", &dw) != 1 || std::isnan(dw)) {
+      Log_Warn("[gui] CSS opacity invalid, skipping: {:s}", value);
+      return decl;
+    }
+    const uint32_t o =
+        static_cast<uint32_t>(std::clamp(dw * 255.0f, 0.0f, 255.0f));
+    decl.ops.push_back(
+        SetVisualValueOp{WB_ITEM_OPACITY, static_cast<int32_t>(o * 0x01010101u)});
+    return decl;
+  }
+
+  if (prop.starts_with("scrollbar-")) {
+    auto parse_scroll_skin = [&](ItemVisualComponent comp) {
+      decl.kind = ParsedDeclKind::kDisplay;
+      std::string skin_name;
+      if (ExtractSkinName(value, &skin_name)) {
+        decl.ops.push_back(SetSkinVisualOp{comp, std::move(skin_name)});
+      }
+      return decl;
+    };
+    if (prop == "scrollbar-up") return parse_scroll_skin(WB_ITEM_SCROLL_UP);
+    if (prop == "scrollbar-down") return parse_scroll_skin(WB_ITEM_SCROLL_DOWN);
+    if (prop == "scrollbar-left") return parse_scroll_skin(WB_ITEM_SCROLL_LEFT);
+    if (prop == "scrollbar-right") {
+      return parse_scroll_skin(WB_ITEM_SCROLL_RIGHT);
+    }
+    if (prop == "scrollbar-background-horizontal") {
+      return parse_scroll_skin(WB_ITEM_SCROLL_HBAR);
+    }
+    if (prop == "scrollbar-background-vertical") {
+      return parse_scroll_skin(WB_ITEM_SCROLL_VBAR);
+    }
+    if (prop == "scrollbar-thumb-horizontal") {
+      return parse_scroll_skin(WB_ITEM_SCROLL_HTHUMB);
+    }
+    if (prop == "scrollbar-thumb-vertical") {
+      return parse_scroll_skin(WB_ITEM_SCROLL_VTHUMB);
+    }
+  }
+
+  // Font / text properties.
+  if (prop == "font-color") {
+    decl.kind = ParsedDeclKind::kFont;
+    uint32_t dw = 0;
+    std::string v(value);
+    if (std::sscanf(v.c_str(), "#%x", &dw) == 1) {
+      decl.ops.push_back(SetVisualValueOp{
+          WB_ITEM_FONTCOLOR, static_cast<int32_t>(dw | 0xff000000)});
+      return decl;
+    }
+    Color col;
+    if (ParseRGBA(value, &col)) {
+      decl.ops.push_back(
+          SetVisualValueOp{WB_ITEM_FONTCOLOR, static_cast<int32_t>(col.argb())});
+    }
+    return decl;
+  }
+
+  if (prop == "text-transform") {
+    decl.kind = ParsedDeclKind::kFont;
+    if (value == "none") {
+      decl.ops.push_back(SetVisualValueOp{
+          WB_ITEM_TEXTTRANSFORM, static_cast<int32_t>(TextTransform::WBTT_NONE)});
+    }
+    if (value == "capitalize") {
+      decl.ops.push_back(SetVisualValueOp{
+          WB_ITEM_TEXTTRANSFORM,
+          static_cast<int32_t>(TextTransform::WBTT_CAPITALIZE)});
+    }
+    if (value == "uppercase") {
+      decl.ops.push_back(SetVisualValueOp{
+          WB_ITEM_TEXTTRANSFORM,
+          static_cast<int32_t>(TextTransform::WBTT_UPPERCASE)});
+    }
+    if (value == "lowercase") {
+      decl.ops.push_back(SetVisualValueOp{
+          WB_ITEM_TEXTTRANSFORM,
+          static_cast<int32_t>(TextTransform::WBTT_LOWERCASE)});
+    }
+    return decl;
+  }
+
+  if (prop == "font") {
+    decl.kind = ParsedDeclKind::kFont;
+    auto attribs = ExplodeValueWithoutSplittingParameters(value);
+    for (const auto& attrib : attribs) {
+      uint32_t dw = 0;
+      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_FONTCOLOR, static_cast<int32_t>(dw | 0xff000000)});
+        continue;
+      }
+      Color col;
+      if (ParseRGBA(attrib, &col)) {
+        decl.ops.push_back(SetVisualValueOp{
+            WB_ITEM_FONTCOLOR, static_cast<int32_t>(col.argb())});
+        continue;
+      }
+      decl.ops.push_back(SetFontFamilyOp{attrib});
+    }
+    return decl;
+  }
+
+  if (prop == "font-family") {
+    decl.kind = ParsedDeclKind::kFont;
+    decl.ops.push_back(SetFontFamilyOp{std::string(value)});
+    return decl;
+  }
+
+  if (prop == "text-align") {
+    decl.kind = ParsedDeclKind::kFont;
+    decl.rejects_state_pseudo = true;
+    if (value == "left") {
+      decl.ops.push_back(SetTextAlignXOp{TextAlignmentX::WBTA_LEFT});
+    }
+    if (value == "center") {
+      decl.ops.push_back(SetTextAlignXOp{TextAlignmentX::WBTA_CENTERX});
+    }
+    if (value == "right") {
+      decl.ops.push_back(SetTextAlignXOp{TextAlignmentX::WBTA_RIGHT});
+    }
+    return decl;
+  }
+
+  if (prop == "vertical-align") {
+    decl.kind = ParsedDeclKind::kFont;
+    decl.rejects_state_pseudo = true;
+    if (value == "top") {
+      decl.ops.push_back(SetTextAlignYOp{TextAlignmentY::WBTA_TOP});
+    }
+    if (value == "middle") {
+      decl.ops.push_back(SetTextAlignYOp{TextAlignmentY::WBTA_CENTERY});
+    }
+    if (value == "bottom") {
+      decl.ops.push_back(SetTextAlignYOp{TextAlignmentY::WBTA_BOTTOM});
+    }
+    return decl;
+  }
+
+  return decl;
+}
+
+bool ApplyParsedDeclaration(CssPropertyBatch& props, Skin* skin,
+                            const ParsedDeclaration& decl,
+                            const std::vector<std::string>& pseudo) {
+  if (decl.kind == ParsedDeclKind::kUnparsed) return false;
+  if (decl.rejects_state_pseudo &&
+      (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo))) {
     return false;
   }
 
-  if (prop == "left") {
-    PositionApplicator(props.position_descriptor_, PositionType::WB_MARGIN_LEFT,
-                       value);
-    return true;
+  for (const ParsedStyleOp& op : decl.ops) {
+    if (const auto* pos = std::get_if<SetPositionMetricOp>(&op)) {
+      props.position_descriptor_.ClearMetrics(pos->type);
+      if (pos->auto_size) props.position_descriptor_.SetAutoSize(pos->type);
+      if (pos->has_pixels) {
+        props.position_descriptor_.SetMetric(pos->type, MetricType::WB_PIXELS,
+                                             pos->pixels);
+      }
+      if (pos->has_relative) {
+        props.position_descriptor_.SetMetric(pos->type, MetricType::WB_RELATIVE,
+                                             pos->relative);
+      }
+    } else if (const auto* border = std::get_if<SetBorderSideOp>(&op)) {
+      switch (border->side) {
+        case 0:
+          props.border_sizes_ =
+              Rect(border->pixels, border->pixels, border->pixels, border->pixels);
+          break;
+        case 1:
+          props.border_sizes_.x1 = border->pixels;
+          break;
+        case 2:
+          props.border_sizes_.y1 = border->pixels;
+          break;
+        case 3:
+          props.border_sizes_.x2 = border->pixels;
+          break;
+        case 4:
+          props.border_sizes_.y2 = border->pixels;
+          break;
+        default:
+          break;
+      }
+    } else if (const auto* vis = std::get_if<SetVisualValueOp>(&op)) {
+      VisualStyleApplicator(props.display_descriptor_, vis->component,
+                            vis->value, pseudo);
+    } else if (const auto* skin_op = std::get_if<SetSkinVisualOp>(&op)) {
+      if (skin) {
+        const SkinElementId id = skin->GetElementID(skin_op->skin_name);
+        if (id == 0xffffffff) {
+          Log_Warn("[gui] Skin element not found: {:s}", skin_op->skin_name);
+        } else {
+          VisualStyleApplicator(props.display_descriptor_, skin_op->component,
+                                id, pseudo);
+        }
+      }
+    } else if (const auto* font = std::get_if<SetFontFamilyOp>(&op)) {
+      FontStyleApplicator(props, pseudo, font->font_name);
+    } else if (const auto* ax = std::get_if<SetTextAlignXOp>(&op)) {
+      props.text_align_x_ = ax->align;
+    } else if (const auto* ay = std::get_if<SetTextAlignYOp>(&op)) {
+      props.text_align_y_ = ay->align;
+    }
   }
-  if (prop == "right") {
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_MARGIN_RIGHT, value);
-    return true;
-  }
-  if (prop == "top") {
-    PositionApplicator(props.position_descriptor_, PositionType::WB_MARGIN_TOP,
-                       value);
-    return true;
-  }
-  if (prop == "bottom") {
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_MARGIN_BOTTOM, value);
-    return true;
-  }
-  if (prop == "width") {
-    PositionApplicator(props.position_descriptor_, PositionType::WB_WIDTH,
-                       value);
-    return true;
-  }
-  if (prop == "height") {
-    PositionApplicator(props.position_descriptor_, PositionType::WB_HEIGHT,
-                       value);
-    return true;
-  }
-  if (prop == "padding-left") {
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_PADDING_LEFT, value);
-    return true;
-  }
-  if (prop == "padding-right") {
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_PADDING_RIGHT, value);
-    return true;
-  }
-  if (prop == "padding-top") {
-    PositionApplicator(props.position_descriptor_, PositionType::WB_PADDING_TOP,
-                       value);
-    return true;
-  }
-  if (prop == "padding-bottom") {
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_PADDING_BOTTOM, value);
-    return true;
-  }
-  if (prop == "margin") {
-    PositionApplicator(props.position_descriptor_, PositionType::WB_MARGIN_LEFT,
-                       value);
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_MARGIN_RIGHT, value);
-    PositionApplicator(props.position_descriptor_, PositionType::WB_MARGIN_TOP,
-                       value);
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_MARGIN_BOTTOM, value);
-    return true;
-  }
-  if (prop == "padding") {
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_PADDING_LEFT, value);
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_PADDING_RIGHT, value);
-    PositionApplicator(props.position_descriptor_, PositionType::WB_PADDING_TOP,
-                       value);
-    PositionApplicator(props.position_descriptor_,
-                       PositionType::WB_PADDING_BOTTOM, value);
-    return true;
-  }
+  return true;
+}
 
-  int32_t dw = 0;
-  if (prop == "border") {
-    if (ScanPXValue(value, &dw, prop))
-      props.border_sizes_ = Rect(dw, dw, dw, dw);
-    return true;
-  }
-  if (prop == "border-left") {
-    if (ScanPXValue(value, &dw, prop)) props.border_sizes_.x1 = dw;
-    return true;
-  }
-  if (prop == "border-top") {
-    if (ScanPXValue(value, &dw, prop)) props.border_sizes_.y1 = dw;
-    return true;
-  }
-  if (prop == "border-right") {
-    if (ScanPXValue(value, &dw, prop)) props.border_sizes_.x2 = dw;
-    return true;
-  }
-  if (prop == "border-bottom") {
-    if (ScanPXValue(value, &dw, prop)) props.border_sizes_.y2 = dw;
-    return true;
-  }
-
-  return false;
+bool InterpretPositionString(CssPropertyBatch& props, std::string_view prop,
+                             std::string_view value,
+                             const std::vector<std::string>& pseudo) {
+  const ParsedDeclaration decl = ParseStyleDeclaration(prop, value);
+  if (decl.kind != ParsedDeclKind::kPosition) return false;
+  return ApplyParsedDeclaration(props, nullptr, decl, pseudo);
 }
 
 bool InterpretDisplayString(CssPropertyBatch& props, Skin* skin,
                             std::string_view prop, std::string_view value,
                             const std::vector<std::string>& pseudo) {
-  if (prop == "background") {
-    auto attribs = ExplodeValueWithoutSplittingParameters(value);
-
-    for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDCOLOR, dw | 0xff000000, pseudo);
-      }
-      if (attrib == "none") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDCOLOR, 0, pseudo);
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDIMAGE, 0xffffffff, pseudo);
-      }
-      if (attrib == "left") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_X,
-                              static_cast<int32_t>(Alignment::LEFT), pseudo);
-      }
-      if (attrib == "center") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_X,
-                              static_cast<int32_t>(Alignment::CENTER), pseudo);
-      }
-      if (attrib == "right") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_X,
-                              static_cast<int32_t>(Alignment::RIGHT), pseudo);
-      }
-      if (attrib == "top") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_Y,
-                              static_cast<int32_t>(Alignment::TOP), pseudo);
-      }
-      if (attrib == "middle") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_Y,
-                              static_cast<int32_t>(Alignment::MIDDLE), pseudo);
-      }
-      if (attrib == "bottom") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_Y,
-                              static_cast<int32_t>(Alignment::BOTTOM), pseudo);
-      }
-      if (attrib.find("rgba(") == 0) {
-        Color col;
-        if (!ParseRGBA(attrib, &col)) {
-          Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
-                   attrib);
-          continue;
-        }
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDCOLOR, col.argb(), pseudo);
-      }
-      SkinElementId id = 0;
-      if (ScanSkinValue(skin, attrib, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDIMAGE, id, pseudo);
-      }
-    }
-    return true;
+  const ParsedDeclaration decl = ParseStyleDeclaration(prop, value);
+  if (decl.kind != ParsedDeclKind::kDisplay &&
+      decl.kind != ParsedDeclKind::kFont) {
+    return false;
   }
-
-  if (prop == "background-color") {
-    auto attribs = ExplodeValueWithoutSplittingParameters(value);
-
-    for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDCOLOR, dw | 0xff000000, pseudo);
-      }
-      if (attrib == "none") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDCOLOR, 0, pseudo);
-      }
-      if (attrib.find("rgba(") == 0) {
-        Color col;
-        if (!ParseRGBA(attrib, &col)) {
-          Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
-                   attrib);
-          continue;
-        }
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDCOLOR, col.argb(), pseudo);
-      }
-    }
-    return true;
-  }
-
-  if (prop == "foreground-color") {
-    auto attribs = ExplodeValueWithoutSplittingParameters(value);
-
-    for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_FOREGROUNDCOLOR, dw | 0xff000000, pseudo);
-      }
-      if (attrib == "none") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_FOREGROUNDCOLOR, 0, pseudo);
-      }
-      if (attrib.find("rgba(") == 0) {
-        Color col;
-        if (!ParseRGBA(attrib, &col)) {
-          Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
-                   attrib);
-          continue;
-        }
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_FOREGROUNDCOLOR, col.argb(), pseudo);
-      }
-    }
-    return true;
-  }
-
-  if (prop == "background-position") {
-    auto attribs = SplitByWhitespace(value);
-
-    for (const auto& attrib : attribs) {
-      if (attrib == "left") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_X,
-                              static_cast<int32_t>(Alignment::LEFT), pseudo);
-      }
-      if (attrib == "center") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_X,
-                              static_cast<int32_t>(Alignment::CENTER), pseudo);
-      }
-      if (attrib == "right") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_X,
-                              static_cast<int32_t>(Alignment::RIGHT), pseudo);
-      }
-      if (attrib == "top") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_Y,
-                              static_cast<int32_t>(Alignment::TOP), pseudo);
-      }
-      if (attrib == "middle") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_Y,
-                              static_cast<int32_t>(Alignment::MIDDLE), pseudo);
-      }
-      if (attrib == "bottom") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDALIGNMENT_Y,
-                              static_cast<int32_t>(Alignment::BOTTOM), pseudo);
-      }
-    }
-    return true;
-  }
-
-  if (prop == "background-image") {
-    auto attribs = ExplodeValueWithoutSplittingParameters(value);
-
-    for (const auto& attrib : attribs) {
-      if (attrib == "none") {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDIMAGE, 0xffffffff, pseudo);
-      }
-      SkinElementId id = 0;
-      if (ScanSkinValue(skin, attrib, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_,
-                              WB_ITEM_BACKGROUNDIMAGE, id, pseudo);
-      }
-    }
-    return true;
-  }
-
-  if (prop == "border-color") {
-    auto attribs = ExplodeValueWithoutSplittingParameters(value);
-
-    for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR,
-                              dw | 0xff000000, pseudo);
-      } else if (attrib == "none") {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR, 0,
-                              pseudo);
-      } else if (attrib.find("rgba(") == 0) {
-        Color col;
-        if (!ParseRGBA(attrib, &col)) {
-          Log_Warn("[gui] CSS rgba() description invalid, skipping: {:s}",
-                   attrib);
-          continue;
-        }
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_BORDERCOLOR,
-                              col.argb(), pseudo);
-      } else {
-        Log_Warn("[gui] CSS border-color invalid, skipping: {:s}", attrib);
-      }
-    }
-    return true;
-  }
-
-  if (prop == "opacity") {
-    float dw = 0;
-    std::string v(value);
-    if (std::sscanf(v.c_str(), "%f", &dw) != 1 || std::isnan(dw)) {
-      Log_Warn("[gui] CSS opacity invalid, skipping: {:s}", value);
-      return true;
-    }
-
-    const uint32_t o =
-        static_cast<uint32_t>(std::clamp(dw * 255.0f, 0.0f, 255.0f));
-    VisualStyleApplicator(props.display_descriptor_, WB_ITEM_OPACITY,
-                          static_cast<int32_t>(o * 0x01010101u), pseudo);
-    return true;
-  }
-
-  if (prop.starts_with("scrollbar-")) {
-    SkinElementId id = 0;
-
-    if (prop == "scrollbar-up") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_UP, id,
-                              pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-down") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_DOWN,
-                              id, pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-left") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_LEFT,
-                              id, pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-right") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_RIGHT,
-                              id, pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-background-horizontal") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_HBAR,
-                              id, pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-background-vertical") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_VBAR,
-                              id, pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-thumb-horizontal") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_HTHUMB,
-                              id, pseudo);
-      }
-      return true;
-    }
-    if (prop == "scrollbar-thumb-vertical") {
-      if (ScanSkinValue(skin, value, &id, prop)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_SCROLL_VTHUMB,
-                              id, pseudo);
-      }
-      return true;
-    }
-  }
-
-  if (InterpretFontString(props, prop, value, pseudo)) return true;
-
-  return false;
+  return ApplyParsedDeclaration(props, skin, decl, pseudo);
 }
 
 bool InterpretFontString(CssPropertyBatch& props, std::string_view prop,
                          std::string_view value,
                          const std::vector<std::string>& pseudo) {
-  if (prop == "font-color") {
-    uint32_t dw = 0;
-    std::string v(value);
-    if (std::sscanf(v.c_str(), "#%x", &dw) == 1) {
-      VisualStyleApplicator(props.display_descriptor_, WB_ITEM_FONTCOLOR,
-                            dw | 0xff000000, pseudo);
-      return true;
-    }
-
-    Color col;
-    if (ParseRGBA(value, &col)) {
-      VisualStyleApplicator(props.display_descriptor_, WB_ITEM_FONTCOLOR,
-                            col.argb(), pseudo);
-    }
-    return true;
-  }
-
-  if (prop == "text-transform") {
-    if (value == "none") {
-      VisualStyleApplicator(props.display_descriptor_, WB_ITEM_TEXTTRANSFORM,
-                            static_cast<int32_t>(TextTransform::WBTT_NONE),
-                            pseudo);
-    }
-    if (value == "capitalize") {
-      VisualStyleApplicator(
-          props.display_descriptor_, WB_ITEM_TEXTTRANSFORM,
-          static_cast<int32_t>(TextTransform::WBTT_CAPITALIZE), pseudo);
-    }
-    if (value == "uppercase") {
-      VisualStyleApplicator(props.display_descriptor_, WB_ITEM_TEXTTRANSFORM,
-                            static_cast<int32_t>(TextTransform::WBTT_UPPERCASE),
-                            pseudo);
-    }
-    if (value == "lowercase") {
-      VisualStyleApplicator(props.display_descriptor_, WB_ITEM_TEXTTRANSFORM,
-                            static_cast<int32_t>(TextTransform::WBTT_LOWERCASE),
-                            pseudo);
-    }
-    return true;
-  }
-
-  if (prop == "font") {
-    auto attribs = ExplodeValueWithoutSplittingParameters(value);
-
-    for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_FONTCOLOR,
-                              dw | 0xff000000, pseudo);
-        continue;
-      }
-
-      Color col;
-      if (ParseRGBA(attrib, &col)) {
-        VisualStyleApplicator(props.display_descriptor_, WB_ITEM_FONTCOLOR,
-                              col.argb(), pseudo);
-        continue;
-      }
-
-      FontStyleApplicator(props, pseudo, attrib);
-    }
-    return true;
-  }
-
-  if (prop == "font-family") {
-    FontStyleApplicator(props, pseudo, value);
-    return true;
-  }
-
-  if (prop == "text-align") {
-    if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
-      return false;
-    }
-    if (value == "left") props.text_align_x_ = TextAlignmentX::WBTA_LEFT;
-    if (value == "center") props.text_align_x_ = TextAlignmentX::WBTA_CENTERX;
-    if (value == "right") props.text_align_x_ = TextAlignmentX::WBTA_RIGHT;
-    return true;
-  }
-
-  if (prop == "vertical-align") {
-    if (HasNonNormalStatePseudo(pseudo) || HasUnknownPseudo(pseudo)) {
-      return false;
-    }
-    if (value == "top") props.text_align_y_ = TextAlignmentY::WBTA_TOP;
-    if (value == "middle") props.text_align_y_ = TextAlignmentY::WBTA_CENTERY;
-    if (value == "bottom") props.text_align_y_ = TextAlignmentY::WBTA_BOTTOM;
-    return true;
-  }
-
-  return false;
+  const ParsedDeclaration decl = ParseStyleDeclaration(prop, value);
+  if (decl.kind != ParsedDeclKind::kFont) return false;
+  return ApplyParsedDeclaration(props, nullptr, decl, pseudo);
 }
 
 }  // namespace gui

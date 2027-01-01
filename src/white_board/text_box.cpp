@@ -20,6 +20,7 @@ module;
 module whiteboard;
 
 import :application;
+import :style_parser;
 import :text_box;
 
 using math::Point;
@@ -1251,6 +1252,30 @@ void TextBox::SetSelection(int32_t start, int32_t end) {
 
 Color TextBox::GetTextColor(int32_t Index, const Color& DefaultColor) {
   return DefaultColor;
+}
+
+bool TextBox::ApplyParsedStyle(const ParsedDeclaration& decl,
+                               const std::vector<std::string>& pseudo) {
+  bool element_target = false;
+  for (size_t x = 1; x < pseudo.size(); x++) {
+    if (pseudo[x] == "selection") {
+      element_target = true;
+      break;
+    }
+  }
+
+  if (!element_target) {
+    return Widget::ApplyParsedStyle(decl, pseudo);
+  }
+
+  Skin* skin = app_ ? app_->GetSkin() : nullptr;
+  bool handled = false;
+  for (size_t x = 1; x < pseudo.size(); x++) {
+    if (pseudo[x] == "selection") {
+      handled |= ApplyParsedDeclaration(selection_, skin, decl, pseudo);
+    }
+  }
+  return handled;
 }
 
 bool TextBox::ApplyStyle(std::string_view prop, std::string_view value,

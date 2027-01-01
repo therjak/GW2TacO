@@ -64,6 +64,8 @@ class Window : public GuiType<"window", Widget> {
   bool Initialize(Widget* Parent, const math::Rect& Position) override;
   bool ApplyStyle(std::string_view prop, std::string_view value,
                   const std::vector<std::string>& pseudo) override;
+  bool ApplyParsedStyle(const ParsedDeclaration& decl,
+                        const std::vector<std::string>& pseudo) override;
 
   [[nodiscard]] std::string GetTitle() const { return window_title_; }
   void SetTitle(std::string_view val) { window_title_ = val; }

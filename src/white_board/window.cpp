@@ -338,6 +338,53 @@ bool Window::MessageProc(const Message& message) {
 
 uint32_t Window::GetDragMode() { return drag_mode_; }
 
+bool Window::ApplyParsedStyle(const ParsedDeclaration& decl,
+                              const std::vector<std::string>& pseudo) {
+  bool element_target = false;
+  for (size_t x = 1; x < pseudo.size(); x++) {
+    if (pseudo[x] == "title" || pseudo[x] == "close" ||
+        pseudo[x] == "minimize" || pseudo[x] == "info") {
+      element_target = true;
+      break;
+    }
+  }
+
+  Skin* skin = app_ ? app_->GetSkin() : nullptr;
+  if (!element_target) {
+    if (decl.kind == ParsedDeclKind::kFont) {
+      if (const auto it = elements_.find(WindowElement::WB_WINELEMENT_TITLE);
+          it != elements_.end()) {
+        ApplyParsedDeclaration(it->second, skin, decl, pseudo);
+      } else {
+        CssPropertyBatch temp;
+        if (ApplyParsedDeclaration(temp, skin, decl, pseudo)) {
+          elements_.emplace(WindowElement::WB_WINELEMENT_TITLE,
+                            std::move(temp));
+        }
+      }
+    }
+    return Widget::ApplyParsedStyle(decl, pseudo);
+  }
+
+  bool handled = false;
+  for (size_t x = 1; x < pseudo.size(); x++) {
+    if (pseudo[x] == "title") {
+      handled |= ApplyParsedDeclaration(
+          elements_[WindowElement::WB_WINELEMENT_TITLE], skin, decl, pseudo);
+    } else if (pseudo[x] == "close") {
+      handled |= ApplyParsedDeclaration(
+          elements_[WindowElement::WB_WINELEMENT_CLOSE], skin, decl, pseudo);
+    } else if (pseudo[x] == "minimize") {
+      handled |= ApplyParsedDeclaration(
+          elements_[WindowElement::WB_WINELEMENT_MINIMIZE], skin, decl, pseudo);
+    } else if (pseudo[x] == "info") {
+      handled |= ApplyParsedDeclaration(
+          elements_[WindowElement::WB_WINELEMENT_INFO], skin, decl, pseudo);
+    }
+  }
+  return handled;
+}
+
 bool Window::ApplyStyle(std::string_view prop, std::string_view value,
                         const std::vector<std::string>& pseudo) {
   bool ElementTarget = false;

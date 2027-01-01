@@ -526,6 +526,30 @@ void ContextItem::SetHighlight(bool highlighted) {
   if (copy_of_) copy_of_->SetHighlight(highlighted);
 }
 
+bool ContextMenu::ApplyParsedStyle(const ParsedDeclaration& decl,
+                                   const std::vector<std::string>& pseudo) {
+  bool element_target = false;
+  for (size_t x = 1; x < pseudo.size(); x++) {
+    if (pseudo[x] == "separator") {
+      element_target = true;
+      break;
+    }
+  }
+
+  if (!element_target) {
+    return Widget::ApplyParsedStyle(decl, pseudo);
+  }
+
+  Skin* skin = app_ ? app_->GetSkin() : nullptr;
+  bool handled = false;
+  for (size_t x = 1; x < pseudo.size(); x++) {
+    if (pseudo[x] == "separator") {
+      handled |= ApplyParsedDeclaration(separator_elements_, skin, decl, pseudo);
+    }
+  }
+  return handled;
+}
+
 bool ContextMenu::ApplyStyle(std::string_view prop, std::string_view value,
                              const std::vector<std::string>& pseudo) {
   bool ElementTarget = false;
