@@ -32,56 +32,70 @@ static std::atomic<WBGUID> WB_GUID_COUNTER{1337};
 //////////////////////////////////////////////////////////////////////////
 // Display Descriptor
 
+namespace {
+
+bool IsValidVisualComponent(ItemVisualComponent v) {
+  return static_cast<size_t>(v) < static_cast<size_t>(WB_ITEM_COUNT);
+}
+
+bool IsValidItemState(ItemState s) {
+  return static_cast<size_t>(s) < static_cast<size_t>(WB_STATE_COUNT);
+}
+
+}  // namespace
+
 DisplayState::DisplayState() = default;
 
 DisplayState::~DisplayState() = default;
 
 Color DisplayState::GetColor(ItemVisualComponent v) {
+  if (!IsValidVisualComponent(v)) return Color(0);
   return Color(visuals_[v]);
 }
 
-bool DisplayState::IsSet(ItemVisualComponent v) { return visual_set_[v]; }
+bool DisplayState::IsSet(ItemVisualComponent v) {
+  if (!IsValidVisualComponent(v)) return false;
+  return visual_set_[v];
+}
 
 void DisplayState::SetValue(ItemVisualComponent v, int32_t value) {
+  if (!IsValidVisualComponent(v)) return;
   visuals_[v] = value;
   visual_set_[v] = true;
 }
 
 SkinElementId DisplayState::GetSkin(ItemVisualComponent v) {
+  if (!IsValidVisualComponent(v)) return 0xffffffff;
   return visuals_[v];
 }
 
-int32_t DisplayState::GetValue(ItemVisualComponent v) { return visuals_[v]; }
+int32_t DisplayState::GetValue(ItemVisualComponent v) {
+  if (!IsValidVisualComponent(v)) return -1;
+  return visuals_[v];
+}
 
 DisplayProperties::DisplayProperties() = default;
 
 DisplayProperties::~DisplayProperties() = default;
 
 SkinElementId DisplayProperties::GetSkin(ItemState s, ItemVisualComponent v) {
-  // if (States.HasKey(s))
-  {
-    if (states_[s].IsSet(v)) return states_[s].GetSkin(v);
+  if (!IsValidVisualComponent(v)) return 0xffffffff;
+  if (IsValidItemState(s) && states_[s].IsSet(v)) {
+    return states_[s].GetSkin(v);
   }
-  // if (States.HasKey(WB_STATE_NORMAL))
-  {
-    if (states_[WB_STATE_NORMAL].IsSet(v)) {
-      return states_[WB_STATE_NORMAL].GetSkin(v);
-    }
+  if (states_[WB_STATE_NORMAL].IsSet(v)) {
+    return states_[WB_STATE_NORMAL].GetSkin(v);
   }
 
   return 0xffffffff;
 }
 
 Color DisplayProperties::GetColor(ItemState s, ItemVisualComponent v) {
-  // if (States.HasKey(s))
-  {
-    if (states_[s].IsSet(v)) return states_[s].GetColor(v);
+  if (IsValidItemState(s) && states_[s].IsSet(v)) {
+    return states_[s].GetColor(v);
   }
-  // if (States.HasKey(WB_STATE_NORMAL))
-  {
-    if (states_[WB_STATE_NORMAL].IsSet(v)) {
-      return states_[WB_STATE_NORMAL].GetColor(v);
-    }
+  if (states_[WB_STATE_NORMAL].IsSet(v)) {
+    return states_[WB_STATE_NORMAL].GetColor(v);
   }
 
   switch (v) {
@@ -100,11 +114,15 @@ Color DisplayProperties::GetColor(ItemState s, ItemVisualComponent v) {
 
 void DisplayProperties::SetValue(ItemState s, ItemVisualComponent v,
                                  int32_t value) {
+  if (!IsValidItemState(s) || !IsValidVisualComponent(v)) return;
   states_[s].SetValue(v, value);
 }
 
 int32_t DisplayProperties::GetValue(ItemState s, ItemVisualComponent v) {
-  if (states_[s].IsSet(v)) return states_[s].GetValue(v);
+  if (!IsValidVisualComponent(v)) return -1;
+  if (IsValidItemState(s) && states_[s].IsSet(v)) {
+    return states_[s].GetValue(v);
+  }
   if (states_[WB_STATE_NORMAL].IsSet(v)) {
     return states_[WB_STATE_NORMAL].GetValue(v);
   }

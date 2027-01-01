@@ -187,5 +187,26 @@ TEST(SkinTest, NullDrawApiIsSafeForSkinElementAndSkinMethods) {
   EXPECT_EQ(skin.GetElementSize(nullptr, id), Size(0, 0));
 }
 
+TEST(SkinTest, OutOfRangeAxisAndSideAreIgnoredSafely) {
+  SkinElement elem;
+  elem.SetBehavior(0, SkinElementBehavior::WB_SKINBEHAVIOR_TILE);
+  elem.SetBehavior(-1, SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH);
+  elem.SetBehavior(2, SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH);
+  EXPECT_EQ(elem.GetBehavior(0), SkinElementBehavior::WB_SKINBEHAVIOR_TILE);
+  EXPECT_EQ(elem.GetBehavior(-1),
+            SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT);
+  EXPECT_EQ(elem.GetBehavior(2),
+            SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT);
+
+  MosaicImage img;
+  img.SetTiling(-1, true);
+  img.SetTiling(2, true);
+  img.SetStretching(-1, true);
+  img.SetStretching(2, true);
+
+  Mosaic mosaic;
+  mosaic.SetOverShoot(static_cast<RectSide>(99), 5);
+}
+
 }  // namespace
 }  // namespace gui

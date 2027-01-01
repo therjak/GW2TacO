@@ -650,5 +650,35 @@ TEST(GuiItemTest, OpacityMultiplierClampsOutOfRangeValuesAndApplyOpacityIsSafe) 
   parent->CallApplyOpacity(&api);
 }
 
+TEST(GuiItemTest, DisplayStateAndPropertiesRejectOutOfRangeEnumsSafely) {
+  const auto bad_state = static_cast<ItemState>(WB_STATE_COUNT);
+  const auto neg_state = static_cast<ItemState>(-1);
+  const auto bad_item = static_cast<ItemVisualComponent>(WB_ITEM_COUNT);
+  const auto neg_item = static_cast<ItemVisualComponent>(-1);
+
+  DisplayState state;
+  state.SetValue(bad_item, 123);
+  state.SetValue(neg_item, 456);
+  EXPECT_FALSE(state.IsSet(bad_item));
+  EXPECT_FALSE(state.IsSet(neg_item));
+  EXPECT_EQ(state.GetValue(bad_item), -1);
+  EXPECT_EQ(state.GetValue(neg_item), -1);
+  EXPECT_EQ(state.GetSkin(bad_item), 0xffffffffu);
+  EXPECT_EQ(state.GetColor(bad_item).argb(), 0u);
+
+  DisplayProperties props;
+  props.SetValue(WB_STATE_NORMAL, WB_ITEM_OPACITY, 42);
+  props.SetValue(bad_state, WB_ITEM_OPACITY, 99);
+  props.SetValue(neg_state, WB_ITEM_OPACITY, 88);
+  props.SetValue(WB_STATE_NORMAL, bad_item, 77);
+
+  EXPECT_EQ(props.GetValue(bad_state, WB_ITEM_OPACITY), 42);
+  EXPECT_EQ(props.GetValue(neg_state, WB_ITEM_OPACITY), 42);
+  EXPECT_EQ(props.GetValue(WB_STATE_NORMAL, bad_item), -1);
+  EXPECT_EQ(props.GetValue(WB_STATE_NORMAL, neg_item), -1);
+  EXPECT_EQ(props.GetSkin(bad_state, bad_item), 0xffffffffu);
+  EXPECT_EQ(props.GetColor(bad_state, bad_item).argb(), 0xffffffffu);
+}
+
 }  // namespace
 }  // namespace gui
