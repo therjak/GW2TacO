@@ -415,7 +415,7 @@ void Font::AddSymbol(uint16_t Char, AtlasHandle Handle, const Size& Size,
 
   if (Char == 'x') {
     offset_x_char_ = Offset.y + contentRect.y1;
-    height_x_char_ = contentRect.x2 - contentRect.x1;
+    height_x_char_ = contentRect.y2 - contentRect.y1;
   }
 }
 
