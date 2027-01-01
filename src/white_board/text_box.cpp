@@ -120,6 +120,7 @@ uint16_t ResolveGlyphCodepoint(Font* font, std::string_view text, int32_t pos,
                                bool password, char password_star) {
   const uint32_t cp = DecodeUtf8At(text, pos, next_pos);
   if (password) {
+    if (cp == '\n' || cp == '\t') return static_cast<uint16_t>(cp);
     return static_cast<unsigned char>(password_star);
   }
   if (cp <= 0x7Fu) {
@@ -436,7 +437,7 @@ void TextBox::RemoveSelectedText() {
 
 void TextBox::Cut() {
   if (flags_ & WB_TEXTBOX_NOSELECTION) return;
-  if (flags_ & WB_TEXTBOX_DISABLECOPY) return;
+  if (flags_ & (WB_TEXTBOX_DISABLECOPY | WB_TEXTBOX_PASSWORD)) return;
   if (selection_start_ == selection_end_) return;
 
   Copy();
@@ -447,7 +448,7 @@ void TextBox::Cut() {
 
 void TextBox::Copy() {
   if (flags_ & WB_TEXTBOX_NOSELECTION) return;
-  if (flags_ & WB_TEXTBOX_DISABLECOPY) return;
+  if (flags_ & (WB_TEXTBOX_DISABLECOPY | WB_TEXTBOX_PASSWORD)) return;
 
   const int32_t strt = selection_start_;
   const int32_t end = selection_end_;
@@ -682,7 +683,7 @@ int32_t TextBox::GetCursorPosMouse(const Point& screen_pos) {
       -Point(GetHScrollbarPos(), GetVScrollbarPos()) + GetTextStartOffset();
   const Rect cr = GetClientRect();
 
-  if (mp.y < Pos.y + Offset.y) return 0;
+  if (!(flags_ & WB_TEXTBOX_SINGLELINE) && mp.y < Pos.y + Offset.y) return 0;
 
   for (int32_t x = 0; x < static_cast<int32_t>(text_.size());) {
     int32_t next_x = x;
@@ -1104,21 +1105,26 @@ void TextBox::SetText(std::string_view val, bool EnableUndo) {
 
 void TextBox::SetTextInternal(std::string_view val, bool EnableUndo,
                               bool nonHumanInteraction) {
+  std::string sanitized(val);
+  sanitized.erase(std::remove(sanitized.begin(), sanitized.end(), '\r'),
+                  sanitized.end());
+  if (flags_ & WB_TEXTBOX_SINGLELINE) {
+    sanitized.erase(std::remove(sanitized.begin(), sanitized.end(), '\n'),
+                    sanitized.end());
+  }
+
   if (!EnableUndo) {
-    original_text_ = text_ = val;
-    text_.erase(std::remove(text_.begin(), text_.end(), '\r'), text_.end());
+    original_text_ = text_ = std::move(sanitized);
     history_.clear();
     history_position_ = 0;
   } else {
-    std::string s(val);
-    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     const bool had_text = !text_.empty();
     if (had_text) {
       RemoveText(0, static_cast<int32_t>(text_.size()), 0);
     }
-    if (!s.empty()) {
-      InsertText(0, s, static_cast<int32_t>(s.size()),
-                 static_cast<int32_t>(s.size()));
+    if (!sanitized.empty()) {
+      InsertText(0, sanitized, static_cast<int32_t>(sanitized.size()),
+                 static_cast<int32_t>(sanitized.size()));
       if (had_text && !history_.empty()) {
         history_.back()->grouped_with_prev_ = true;
       }
@@ -1283,7 +1289,7 @@ Widget* TextBox::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos
   if (node.HasAttribute("password")) {
     int32_t b = 0;
     node.GetAttributeAsInteger("password", &b);
-    if (b != 0) Flags |= WB_TEXTBOX_PASSWORD;
+    if (b != 0) Flags |= WB_TEXTBOX_PASSWORD | WB_TEXTBOX_DISABLECOPY;
   }
 
   if (node.HasAttribute("linenumbers")) {

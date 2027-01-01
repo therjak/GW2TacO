@@ -26,10 +26,22 @@ class TestTextBoxApplication : public Application {
     SetAtlas(std::make_unique<Atlas>(width, height));
   }
 
+  void DispatchPendingMessages() { ProcessPendingMessages(); }
+
   void SetMockClipboard(std::string text) {
     use_mock_clipboard_ = true;
     mock_clipboard_ = std::move(text);
   }
+
+  bool SetClipboardText(std::string_view text) override {
+    if (use_mock_clipboard_) {
+      mock_clipboard_ = std::string(text);
+      return true;
+    }
+    return Application::SetClipboardText(text);
+  }
+
+  const std::string& mock_clipboard() const { return mock_clipboard_; }
 
   bool GetClipboardText(std::string& out) override {
     if (use_mock_clipboard_) {
@@ -615,6 +627,71 @@ TEST(TextBoxTest, LeftButtonUpOnlyReleasesOwnMouseCapture) {
 
   box->DispatchMessage(Message(&app, WBM_LEFTBUTTONUP, box->GetGuid(), 5, 5));
   EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+}
+
+TEST(TextBoxTest, PasswordModeBlocksCopyAndCut) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+  app.SetMockClipboard("original_clip");
+
+  TestTextBox* box = TestTextBox::CreateForTest(
+      app.GetRoot(), "s3cr3t", WB_TEXTBOX_SINGLELINE | WB_TEXTBOX_PASSWORD);
+  box->SetFocus();
+  box->SetSelection(0, 6);
+
+  box->DispatchMessage(Message(&app, WBM_KEYDOWN, box->GetGuid(),
+                               Message::keyboard{'C', WB_KBSTATE_CTRL}));
+  EXPECT_EQ(app.mock_clipboard(), "original_clip");
+
+  box->DispatchMessage(Message(&app, WBM_KEYDOWN, box->GetGuid(),
+                               Message::keyboard{'X', WB_KBSTATE_CTRL}));
+  EXPECT_EQ(app.mock_clipboard(), "original_clip");
+  EXPECT_EQ(box->GetText(), "s3cr3t");
+}
+
+TEST(TextBoxTest, SingleLineSetTextStripsNewlinesAndUpperPaddingClickMapsX) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+  app.InitHeadlessAtlas(128, 128);
+
+  // Build a simple fixed-width font (10px advance, 12px line height).
+  constexpr int32_t kRes = 64;
+  std::vector<uint8_t> image(kRes * kRes * 4, 255);
+  std::string fnt =
+      "info face=\"Mono\" size=12\n"
+      "common lineHeight=12 base=10\n"
+      "char id=97 x=0 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=98 x=8 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=99 x=16 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=100 x=24 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=10\n";
+  FontDescription desc;
+  ASSERT_TRUE(desc.LoadBMFontText(reinterpret_cast<uint8_t*>(fnt.data()),
+                                  static_cast<int32_t>(fnt.size()),
+                                  image.data(), kRes, kRes));
+  ASSERT_TRUE(app.InitFont("mono", &desc));
+  ASSERT_TRUE(app.SetDefaultFont("mono"));
+
+  auto box_owner = std::make_unique<TestTextBox>(WB_TEXTBOX_SINGLELINE);
+  // Height 60 with 12px font -> Offset.y = 24 (top padding y in [0, 24)).
+  box_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 60));
+  TestTextBox* box = box_owner.get();
+  app.GetRoot()->AddChild(std::move(box_owner));
+
+  // Single-line SetText must strip both '\r' and '\n'.
+  box->SetText("ab\r\ncd", /*EnableUndo=*/false);
+  EXPECT_EQ(box->GetText(), "abcd");
+
+  box->SetText("a\nb\rc\nd", /*EnableUndo=*/true);
+  EXPECT_EQ(box->GetText(), "abcd");
+
+  // Clicking in upper padding (y = 2 < Offset.y = 24) at x = 25 (3rd glyph 'c')
+  // must map to column 2 rather than short-circuiting to 0.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 25, 2));
+  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 25, 2));
+  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 25, 2));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(box->GetSelectionStart(), 2);
+  EXPECT_EQ(box->GetSelectionEnd(), 2);
 }
 
 }  // namespace
