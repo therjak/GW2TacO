@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@ import whiteboard;
 namespace gui {
 namespace {
 
+using math::Point;
 using math::Rect;
 
 class TestGuiItemApplication : public Application {
@@ -43,6 +45,44 @@ class TestGuiItem : public Widget {
                                          int32_t scrollbarsize, int32_t delta) {
     return CalculateScrollbarMovement(s, scrollbarsize, delta);
   }
+  void SetMouseTransparentForTest(bool transparent) {
+    mouse_transparent_ = transparent;
+  }
+  bool IsMouseTransparent(const Point& client_point,
+                          MessageType message_type) override {
+    if (mouse_transparent_) return true;
+    return Widget::IsMouseTransparent(client_point, message_type);
+  }
+
+ private:
+  bool mouse_transparent_ = false;
+};
+
+class TestBasePanel : public GuiType<"basepanel", Widget> {};
+class TestDerivedPanel : public GuiType<"derivedpanel", TestBasePanel> {};
+
+class FocusEventWidget : public Widget {
+ public:
+  FocusEventWidget(std::string_view name, std::vector<std::string>* log)
+      : name_(name), log_(log) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.GetTarget() == GetGuid()) {
+      if (message.Get() == WBM_FOCUSLOST) {
+        log_->push_back(name_ + ":lost");
+        return true;
+      }
+      if (message.Get() == WBM_FOCUSGAINED) {
+        log_->push_back(name_ + ":gained");
+        return true;
+      }
+    }
+    return Widget::MessageProc(message);
+  }
+
+ private:
+  std::string name_;
+  std::vector<std::string>* log_;
 };
 
 TEST(GuiItemTest, ExplodeValueHandlesEmptyAndTrailingWhitespaceWithoutOOB) {
@@ -139,9 +179,6 @@ TEST(GuiItemTest, SetChildAsBottommostAndTopmostReorderAndBoundsCheck) {
   EXPECT_EQ(container->GetChild(2), a);
 }
 
-class TestBasePanel : public GuiType<"basepanel", Widget> {};
-class TestDerivedPanel : public GuiType<"derivedpanel", TestBasePanel> {};
-
 TEST(GuiItemTest, GuiTypeInstanceOfWalksIntermediateParentClasses) {
   TestDerivedPanel panel;
 
@@ -191,102 +228,6 @@ TEST(GuiItemTest, ScrollbarMathHandlesZeroRangeAndTinyTrackSafely) {
   EXPECT_EQ(item.CallCalculateScrollbarMovement(normal, 10, 5), 40);
 }
 
-TEST(GuiItemTest, BoxRearrangeHandlesEmptyFixedOnlyAndOverflowingChildren) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  // Horizontal box: empty, then fixed-only (NumDynamicChildren == 0), then
-  // overflowing fixed + dynamic child.
-  Box* hbox = Box::Create(app.GetRoot(), Rect(0, 0, 100, 40));
-  hbox->SetArrangement(BoxArrangement::WB_ARRANGE_HORIZONTAL);
-  hbox->SetSizing(BoxAxis::WB_HORIZONTAL, BoxSizing::WB_SIZING_FILL);
-  hbox->SetSpacing(10);  // Triggers RearrangeChildren on empty box.
-
-  auto fixed_h = std::make_unique<TestGuiItem>();
-  fixed_h->Initialize(hbox, Rect(0, 0, 120, 20));
-  fixed_h->ApplyStyle("width", "120px", {});
-  Widget* fixed_h_raw = fixed_h.get();
-  static_cast<Widget*>(hbox)->AddChild(std::move(fixed_h));
-  EXPECT_EQ(fixed_h_raw->GetPosition().Width(), 120);
-
-  auto dyn_h = std::make_unique<TestGuiItem>();
-  dyn_h->Initialize(hbox, Rect(0, 0, 30, 20));
-  Widget* dyn_h_raw = dyn_h.get();
-  static_cast<Widget*>(hbox)->AddChild(std::move(dyn_h));
-  EXPECT_GE(dyn_h_raw->GetPosition().Width(), 0);
-
-  // Vertical box: empty, fixed-only, then overflowing fixed + dynamic child.
-  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 50, 100, 150));
-  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
-  vbox->SetSizing(BoxAxis::WB_VERTICAL, BoxSizing::WB_SIZING_FILL);
-  vbox->SetSpacing(10);
-
-  auto fixed_v = std::make_unique<TestGuiItem>();
-  fixed_v->Initialize(vbox, Rect(0, 0, 20, 120));
-  fixed_v->ApplyStyle("height", "120px", {});
-  Widget* fixed_v_raw = fixed_v.get();
-  static_cast<Widget*>(vbox)->AddChild(std::move(fixed_v));
-  EXPECT_EQ(fixed_v_raw->GetPosition().Height(), 120);
-
-  auto dyn_v = std::make_unique<TestGuiItem>();
-  dyn_v->Initialize(vbox, Rect(0, 0, 20, 30));
-  Widget* dyn_v_raw = dyn_v.get();
-  static_cast<Widget*>(vbox)->AddChild(std::move(dyn_v));
-  EXPECT_GE(dyn_v_raw->GetPosition().Height(), 0);
-}
-
-TEST(GuiItemTest, StyleManagerAppliesRulesInDeclarationOrder) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  // Derived panel matches both "basepanel" and "derivedpanel". Later rules must
-  // deterministically override earlier rules regardless of hash order, and a
-  // widget without CSS position rules must keep its programmatic bounds.
-  ASSERT_TRUE(app.LoadCSS(R"(
-    basepanel { border: 1px; }
-    basepanel:active { background: #112233; }
-    derivedpanel { border: 4px; background-color: none; }
-  )"));
-
-  auto panel_ptr = std::make_unique<TestDerivedPanel>();
-  const Rect initial_bounds(120, 80, 420, 380);
-  panel_ptr->Initialize(app.GetRoot(), initial_bounds);
-  TestDerivedPanel* panel = panel_ptr.get();
-  app.GetRoot()->AddChild(std::move(panel_ptr));
-
-  panel->ReapplyStyles();
-
-  EXPECT_EQ(panel->GetPosition(), initial_bounds);
-  EXPECT_EQ(panel->GetBorderSizes(), Rect(4, 4, 4, 4));
-  EXPECT_EQ(panel->GetDisplayDescriptor().GetValue(WB_STATE_ACTIVE,
-                                                   WB_ITEM_BACKGROUNDCOLOR),
-            0);
-}
-
-class FocusEventWidget : public Widget {
- public:
-  FocusEventWidget(std::string_view name, std::vector<std::string>* log)
-      : name_(name), log_(log) {}
-
-  bool MessageProc(const Message& message) override {
-    if (message.GetTarget() == GetGuid()) {
-      if (message.Get() == WBM_FOCUSLOST) {
-        log_->push_back(name_ + ":lost");
-        return true;
-      }
-      if (message.Get() == WBM_FOCUSGAINED) {
-        log_->push_back(name_ + ":gained");
-        return true;
-      }
-    }
-    return Widget::MessageProc(message);
-  }
-
- private:
-  std::string name_;
-  std::vector<std::string>* log_;
-};
-
 TEST(GuiItemTest, SetFocusClearsChildFocusOrdersEventsAndClearFocusWorks) {
   TestGuiItemApplication app;
   app.InitHeadlessRoot(Rect(0, 0, 800, 600));
@@ -331,164 +272,6 @@ TEST(GuiItemTest, SetFocusClearsChildFocusOrdersEventsAndClearFocusWorks) {
   EXPECT_EQ(events[0], "parent:lost");
 }
 
-TEST(GuiItemTest, StyleManagerStripsUnclosedAndSlashStarSlashCommentsSafely) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  // 1. /*/ must not prematurely close a comment (border: 9px is still inside
-  //    the comment).
-  // 2. Unclosed /* at EOF must be stripped without throwing std::out_of_range.
-  ASSERT_TRUE(app.LoadCSS(R"(
-    /* normal comment */
-    basepanel { border: 2px; }
-    /*/ basepanel { border: 9px; } */
-    /* unclosed comment at end of file
-    basepanel { border: 7px; }
-  )"));
-
-  auto panel_ptr = std::make_unique<TestBasePanel>();
-  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
-  TestBasePanel* panel = panel_ptr.get();
-  app.GetRoot()->AddChild(std::move(panel_ptr));
-
-  panel->ReapplyStyles();
-
-  EXPECT_EQ(panel->GetBorderSizes(), Rect(2, 2, 2, 2));
-}
-
-TEST(GuiItemTest, StyleManagerHandlesEmptyTrailingCommaAndColonOnlySelectors) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  ASSERT_TRUE(app.LoadCSS(R"(
-    { border: 9px; }
-    : { border: 8px; }
-    ::: { border: 7px; }
-    basepanel, , { border: 3px; }
-    :hover { border-color: #112233; }
-  )"));
-
-  auto panel_ptr = std::make_unique<TestBasePanel>();
-  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
-  TestBasePanel* panel = panel_ptr.get();
-  app.GetRoot()->AddChild(std::move(panel_ptr));
-
-  panel->ReapplyStyles();
-
-  EXPECT_EQ(panel->GetBorderSizes(), Rect(3, 3, 3, 3));
-  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_HOVER,
-                                                   WB_ITEM_BORDERCOLOR),
-            Color(0xff112233));
-}
-
-TEST(GuiItemTest, SkinAddMosaicParsesHighBitArgbColorsAndIgnoresMalformed) {
-  Skin skin;
-  skin.AddElement("tile", 1, SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH,
-                  SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH);
-
-  // 8-digit ARGB >= 0x80000000 (e.g. ffffffff) and malformed numeric values
-  // must not throw std::out_of_range / std::invalid_argument.
-  Mosaic* m = skin.AddMosaic(
-      "test_mosaic",
-      "tile: top:1; left:2; color:ffffffff; | "
-      "tile: top:bad; width:; height:999999999999; color:nothex;",
-      0, 0, 0, 0);
-  ASSERT_NE(m, nullptr);
-  EXPECT_NE(skin.GetElementID("test_mosaic"), 0xffffffffu);
-}
-
-TEST(GuiItemTest, BoxChildSpacingHandlesValidAndMalformedValuesWithoutThrow) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  Box* box = Box::Create(app.GetRoot(), Rect(0, 0, 200, 50));
-  EXPECT_TRUE(box->ApplyStyle("child-spacing", "12px", {}));
-  EXPECT_FALSE(box->ApplyStyle("child-spacing", "", {}));
-  EXPECT_FALSE(box->ApplyStyle("child-spacing", "invalid", {}));
-  EXPECT_FALSE(box->ApplyStyle("child-spacing", "99999999999999999", {}));
-}
-
-TEST(GuiItemTest, WindowClientClickDoesNotCaptureAndTitleBarClickCaptures) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  Window* win = Window::Create(app.GetRoot(), Rect(100, 100, 300, 300), "Win",
-                               WB_WINDOW_TITLE | WB_WINDOW_MOVEABLE |
-                                   WB_WINDOW_RESIZABLE | WB_WINDOW_CLOSEABLE);
-
-  // Click inside client area (center of window): must not capture mouse.
-  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 200, 200));
-  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 200, 200));
-  app.DispatchPendingMessages();
-  EXPECT_EQ(app.GetMouseItem(), win);
-  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
-  EXPECT_EQ(win->GetDragMode(), 0u);
-
-  // Click on title bar (non-client top strip, away from close button/corners):
-  // must capture mouse and enter WB_DRAGMODE_MOVE.
-  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 200, 108));
-  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 200, 108));
-  app.DispatchPendingMessages();
-  EXPECT_EQ(app.GetMouseCaptureItem(), win);
-  EXPECT_EQ(win->GetDragMode(), WB_DRAGMODE_MOVE);
-
-  // Release left button: must release capture and clear drag mode.
-  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 200, 108));
-  app.DispatchPendingMessages();
-  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
-  EXPECT_EQ(win->GetDragMode(), 0u);
-}
-
-class CommandCountingContainer : public Widget {
- public:
-  bool MessageProc(const Message& message) override {
-    if (message.Get() == WBM_COMMAND) {
-      ++command_count_;
-      return true;
-    }
-    return Widget::MessageProc(message);
-  }
-
-  int command_count() const { return command_count_; }
-
- private:
-  int command_count_ = 0;
-};
-
-TEST(GuiItemTest, ButtonOnlyFiresCommandWhenItOwnedMouseCapture) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  auto container_owner = std::make_unique<CommandCountingContainer>();
-  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 400, 400));
-  CommandCountingContainer* container = container_owner.get();
-  app.GetRoot()->AddChild(std::move(container_owner));
-
-  Button* btn = Button::Create(container, Rect(50, 50, 150, 90), "Click");
-
-  // 1. Mouse-up over button without prior press on button: no WBM_COMMAND.
-  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 100, 70));
-  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
-  app.DispatchPendingMessages();
-  EXPECT_EQ(container->command_count(), 0);
-
-  // 2. Press on button + release outside button: releases capture, no command.
-  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 100, 70));
-  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 300, 300));
-  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 300, 300));
-  app.DispatchPendingMessages();
-  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
-  EXPECT_EQ(container->command_count(), 0);
-
-  // 3. Press on button + release on button: fires WBM_COMMAND once.
-  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 100, 70));
-  app.Send(Message(&app, WBM_LEFTBUTTONDOWN, 0, 100, 70));
-  app.Send(Message(&app, WBM_LEFTBUTTONUP, 0, 100, 70));
-  app.DispatchPendingMessages();
-  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
-  EXPECT_EQ(container->command_count(), 1);
-}
-
 TEST(GuiItemTest, ApplyStyleHandlesEmptyPropertyAndHighOpacityWithoutUB) {
   TestGuiItemApplication app;
   app.InitHeadlessRoot(Rect(0, 0, 800, 600));
@@ -512,28 +295,6 @@ TEST(GuiItemTest, ApplyStyleHandlesEmptyPropertyAndHighOpacityWithoutUB) {
   EXPECT_EQ(
       item->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY),
       Color(0x00000000));
-}
-
-TEST(GuiItemTest, WindowNullTitleCtorAndTitleElementPosPreservedAfterStyle) {
-  TestGuiItemApplication app;
-  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
-
-  // Passing nullptr for title must not invoke UB.
-  Window* win =
-      Window::Create(app.GetRoot(), Rect(50, 50, 350, 250), nullptr);
-  EXPECT_EQ(win->GetTitle(), "");
-
-  const Rect expected_title_pos =
-      win->GetElementPos(WindowElement::WB_WINELEMENT_TITLE);
-  EXPECT_EQ(expected_title_pos.Width(), win->GetWindowRect().Width());
-  EXPECT_EQ(expected_title_pos.Height(), 15);
-
-  // Applying a non-pseudo style must not shrink WB_WINELEMENT_TITLE to 10x10.
-  EXPECT_TRUE(win->ApplyStyle("border", "2px", {}));
-  const Rect after_style_pos =
-      win->GetElementPos(WindowElement::WB_WINELEMENT_TITLE);
-  EXPECT_EQ(after_style_pos.Width(), win->GetWindowRect().Width());
-  EXPECT_EQ(after_style_pos.Height(), 15);
 }
 
 TEST(GuiItemTest, DisplayPropertiesGetValueFallsBackToNormalState) {
@@ -561,6 +322,94 @@ TEST(GuiItemTest, DisplayPropertiesGetValueFallsBackToNormalState) {
             static_cast<int32_t>(Alignment::CENTER));
   EXPECT_EQ(props.GetValue(WB_STATE_ACTIVE, WB_ITEM_BACKGROUNDALIGNMENT_X),
             static_cast<int32_t>(Alignment::RIGHT));
+}
+
+TEST(GuiItemTest, CoordinateTransformsAndHierarchyLookupWork) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto parent_owner = std::make_unique<TestGuiItem>();
+  parent_owner->SetID("parent_id");
+  parent_owner->Initialize(app.GetRoot(), Rect(50, 40, 350, 240));
+  TestGuiItem* parent = parent_owner.get();
+  app.GetRoot()->AddChild(std::move(parent_owner));
+
+  auto child_owner = std::make_unique<TestGuiItem>();
+  child_owner->SetID("child_id");
+  child_owner->Initialize(parent, Rect(10, 20, 110, 120));
+  TestGuiItem* child = child_owner.get();
+  parent->AddChild(std::move(child_owner));
+
+  EXPECT_EQ(parent->ClientToScreen(Point(5, 7)), Point(55, 47));
+  EXPECT_EQ(parent->ScreenToClient(Point(55, 47)), Point(5, 7));
+  EXPECT_EQ(child->ClientToScreen(Point(0, 0)), Point(60, 60));
+  EXPECT_EQ(child->ScreenToClient(Point(65, 70)), Point(5, 10));
+
+  EXPECT_EQ(app.GetRoot()->FindChildByID("parent_id"), parent);
+  EXPECT_EQ(app.GetRoot()->FindChildByID("child_id"), child);
+  EXPECT_EQ(app.GetRoot()->FindChildByID("missing"), nullptr);
+  EXPECT_EQ(child->FindParentByID("parent_id"), parent);
+  EXPECT_EQ(child->FindParentByID("missing"), nullptr);
+}
+
+TEST(GuiItemTest, HitTestingRespectsZOrderHiddenAndMouseTransparency) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto bottom_owner = std::make_unique<TestGuiItem>();
+  bottom_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* bottom = bottom_owner.get();
+  app.GetRoot()->AddChild(std::move(bottom_owner));
+
+  auto top_owner = std::make_unique<TestGuiItem>();
+  top_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* top = top_owner.get();
+  app.GetRoot()->AddChild(std::move(top_owner));
+
+  // Topmost child wins hit-testing.
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseItem(), top);
+
+  // Hiding top falls through to bottom.
+  top->Hide(true);
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+  EXPECT_TRUE(top->IsHidden());
+  EXPECT_EQ(app.GetMouseItem(), bottom);
+
+  // Unhiding and enabling mouse transparency still falls through.
+  top->Hide(false);
+  top->SetMouseTransparentForTest(true);
+  app.Send(Message(&app, WBM_MOUSEMOVE, 0, 50, 50));
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseItem(), bottom);
+}
+
+TEST(GuiItemTest, ScrollbarPositionClampsWithinValidRange) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto item_owner = std::make_unique<TestGuiItem>();
+  item_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* item = item_owner.get();
+  app.GetRoot()->AddChild(std::move(item_owner));
+
+  item->SetVScrollbarParameters(0, 500, 100);
+  item->SetVScrollbarPos(250, true);
+  EXPECT_EQ(item->GetVScrollbarPos(), 250);
+
+  // Clamps to [min, max - view_size] = [0, 400].
+  item->SetVScrollbarPos(-50, true);
+  EXPECT_EQ(item->GetVScrollbarPos(), 0);
+  item->SetVScrollbarPos(999, true);
+  EXPECT_EQ(item->GetVScrollbarPos(), 400);
+
+  item->SetHScrollbarParameters(10, 310, 100);
+  item->SetHScrollbarPos(0, true);
+  EXPECT_EQ(item->GetHScrollbarPos(), 10);
+  item->SetHScrollbarPos(500, true);
+  EXPECT_EQ(item->GetHScrollbarPos(), 210);
 }
 
 }  // namespace

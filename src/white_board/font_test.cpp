@@ -156,5 +156,96 @@ TEST(FontTest, TextTransformCapitalizeAndUtf8DecodingWorkWithoutUB) {
       '\xFF');
 }
 
+TEST(FontTest, LoadBMFontBinaryParsesCommonCharsAndKerningAndRejectsInvalid) {
+  std::vector<uint8_t> image(32 * 32 * 4, 0xFF);
+  FontDescription bad_desc;
+  uint8_t bad_header[4] = {'B', 'A', 'D', 1};
+  EXPECT_FALSE(bad_desc.LoadBMFontBinary(bad_header, sizeof(bad_header),
+                                         image.data(), 32, 32));
+  EXPECT_FALSE(bad_desc.LoadBMFontBinary(nullptr, 10, image.data(), 32, 32));
+
+  auto append_u8 = [](std::vector<uint8_t>& buf, uint8_t v) {
+    buf.push_back(v);
+  };
+  auto append_u16 = [](std::vector<uint8_t>& buf, uint16_t v) {
+    buf.push_back(static_cast<uint8_t>(v & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+  };
+  auto append_i16 = [&](std::vector<uint8_t>& buf, int16_t v) {
+    append_u16(buf, static_cast<uint16_t>(v));
+  };
+  auto append_u32 = [](std::vector<uint8_t>& buf, uint32_t v) {
+    buf.push_back(static_cast<uint8_t>(v & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+  };
+
+  std::vector<uint8_t> bmf = {'B', 'M', 'F', 3};
+
+  // Block 2: common (15 bytes)
+  append_u8(bmf, 2);
+  append_u32(bmf, 15);
+  append_u16(bmf, 18);  // lineHeight
+  append_u16(bmf, 14);  // base
+  append_u16(bmf, 32);  // scaleW
+  append_u16(bmf, 32);  // scaleH
+  append_u16(bmf, 1);   // pages
+  append_u8(bmf, 0);    // bitField
+  append_u8(bmf, 0);    // alphaChnl
+  append_u8(bmf, 0);    // redChnl
+  append_u8(bmf, 0);    // greenChnl
+  append_u8(bmf, 0);    // blueChnl
+
+  // Block 4: chars (2 * 20 bytes = 40 bytes): 'A' (65) and 'V' (86)
+  append_u8(bmf, 4);
+  append_u32(bmf, 40);
+  // 'A'
+  append_u32(bmf, 65);
+  append_u16(bmf, 0);
+  append_u16(bmf, 0);
+  append_u16(bmf, 8);
+  append_u16(bmf, 10);
+  append_i16(bmf, 0);
+  append_i16(bmf, 0);
+  append_i16(bmf, 10);
+  append_u8(bmf, 0);
+  append_u8(bmf, 15);
+  // 'V'
+  append_u32(bmf, 86);
+  append_u16(bmf, 10);
+  append_u16(bmf, 0);
+  append_u16(bmf, 8);
+  append_u16(bmf, 10);
+  append_i16(bmf, 0);
+  append_i16(bmf, 0);
+  append_i16(bmf, 12);
+  append_u8(bmf, 0);
+  append_u8(bmf, 15);
+
+  // Block 5: kerning (10 bytes): 'A' + 'V' -> -2
+  append_u8(bmf, 5);
+  append_u32(bmf, 10);
+  append_u32(bmf, 65);
+  append_u32(bmf, 86);
+  append_i16(bmf, -2);
+
+  FontDescription desc;
+  ASSERT_TRUE(desc.LoadBMFontBinary(bmf.data(), static_cast<int32_t>(bmf.size()),
+                                    image.data(), 32, 32));
+
+  Atlas atlas(64, 64);
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc, 'A'));
+
+  EXPECT_EQ(font.GetLineHeight(), 18);
+  EXPECT_EQ(font.GetBase(), 14);
+  EXPECT_EQ(font.GetWidth("AV", true, TextTransform::WBTT_NONE, true, false),
+            20);
+  EXPECT_EQ(font.GetWidth("AV", true, TextTransform::WBTT_NONE, false, false),
+            22);
+  EXPECT_EQ(font.GetHeight("AV\nAV"), 36);
+}
+
 }  // namespace
 }  // namespace gui

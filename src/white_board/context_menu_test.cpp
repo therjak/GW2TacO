@@ -98,5 +98,30 @@ TEST(ContextMenuTest,
   delete sub_menu;
 }
 
+TEST(ContextMenuTest, AddItemGetItemAndSubmenuLookupWork) {
+  TestContextMenuApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  TestContextMenu* menu =
+      TestContextMenu::CreateForTest(app.GetRoot(), Rect(10, 10, 110, 110), 0);
+  ContextItem* first = menu->AddItem("First", 10, true, false);
+  menu->AddSeparator();
+  ContextItem* second = menu->AddItem("Second", 20, false, true);
+
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  EXPECT_EQ(menu->GetItem(10), first);
+  EXPECT_EQ(menu->GetItem(20), second);
+  EXPECT_EQ(menu->GetItem(999), nullptr);
+
+  // Sub-items are reachable via the spawned submenu's GetItem().
+  first->AddItem("Nested", 30);
+  menu->CallSpawnSubMenu(0);
+  ContextMenu* sub_menu = menu->SubMenu();
+  ASSERT_NE(sub_menu, nullptr);
+  EXPECT_NE(sub_menu->GetItem(30), nullptr);
+  EXPECT_EQ(sub_menu->GetItem(999), nullptr);
+}
+
 }  // namespace
 }  // namespace gui

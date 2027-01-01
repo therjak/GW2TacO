@@ -190,5 +190,40 @@ TEST(TextBoxTest, CutRespectsDisableCopyAndReplaceUndoRedoAreAtomic) {
   EXPECT_EQ(box->GetText(), "hello !");
 }
 
+TEST(TextBoxTest, SelectAllBackspaceDeleteAndCursorNavigationWork) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  TestTextBox* box = TestTextBox::CreateForTest(app.GetRoot(), "abcdef");
+  box->SetFocus();
+
+  // Ctrl+A selects the entire text.
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(),
+      Message::keyboard{'A', WB_KBSTATE_CTRL})));
+  EXPECT_EQ(box->GetSelectedText(), "abcdef");
+
+  // Home moves cursor to start and clears selection; Right steps to index 1.
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_HOME, 0})));
+  EXPECT_EQ(box->GetSelectedText(), "");
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_RIGHT, 0})));
+
+  // Delete removes 'b', Backspace (via WBM_CHAR) removes 'a'.
+  EXPECT_TRUE(box->DispatchMessage(Message(
+      &app, WBM_KEYDOWN, box->GetGuid(), Message::keyboard{VK_DELETE, 0})));
+  EXPECT_EQ(box->GetText(), "acdef");
+  EXPECT_TRUE(box->DispatchMessage(
+      Message(&app, WBM_CHAR, box->GetGuid(), Message::keyboard{VK_BACK, 0})));
+  EXPECT_EQ(box->GetText(), "cdef");
+
+  // Valid SetSelection orders reversed endpoints cleanly.
+  box->SetSelection(3, 1);
+  EXPECT_EQ(box->GetSelectionStart(), 1);
+  EXPECT_EQ(box->GetSelectionEnd(), 3);
+  EXPECT_EQ(box->GetSelectedText(), "de");
+}
+
 }  // namespace
 }  // namespace gui

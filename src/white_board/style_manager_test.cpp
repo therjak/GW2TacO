@@ -1,0 +1,171 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "src/base/color.h"
+
+import math;
+import whiteboard;
+
+namespace gui {
+namespace {
+
+using math::Rect;
+
+class TestStyleApplication : public Application {
+ public:
+  void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
+    SetRoot(Root::Create(bounds));
+  }
+};
+
+class TestBasePanel : public GuiType<"basepanel", Widget> {};
+class TestDerivedPanel : public GuiType<"derivedpanel", TestBasePanel> {};
+
+TEST(StyleManagerTest, AppliesRulesInDeclarationOrder) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Derived panel matches both "basepanel" and "derivedpanel". Later rules must
+  // deterministically override earlier rules regardless of hash order, and a
+  // widget without CSS position rules must keep its programmatic bounds.
+  ASSERT_TRUE(app.LoadCSS(R"(
+    basepanel { border: 1px; }
+    basepanel:active { background: #112233; }
+    derivedpanel { border: 4px; background-color: none; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestDerivedPanel>();
+  const Rect initial_bounds(120, 80, 420, 380);
+  panel_ptr->Initialize(app.GetRoot(), initial_bounds);
+  TestDerivedPanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetPosition(), initial_bounds);
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(4, 4, 4, 4));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetValue(WB_STATE_ACTIVE,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            0);
+}
+
+TEST(StyleManagerTest, StripsUnclosedAndSlashStarSlashCommentsSafely) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // 1. /*/ must not prematurely close a comment (border: 9px is still inside
+  //    the comment).
+  // 2. Unclosed /* at EOF must be stripped without throwing std::out_of_range.
+  ASSERT_TRUE(app.LoadCSS(R"(
+    /* normal comment */
+    basepanel { border: 2px; }
+    /*/ basepanel { border: 9px; } */
+    /* unclosed comment at end of file
+    basepanel { border: 7px; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(2, 2, 2, 2));
+}
+
+TEST(StyleManagerTest, HandlesEmptyTrailingCommaAndColonOnlySelectors) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadCSS(R"(
+    { border: 9px; }
+    : { border: 8px; }
+    ::: { border: 7px; }
+    basepanel, , { border: 3px; }
+    :hover { border-color: #112233; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(3, 3, 3, 3));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_HOVER,
+                                                   WB_ITEM_BORDERCOLOR),
+            Color(0xff112233));
+}
+
+TEST(StyleManagerTest, CssItemClassManipulationAndSelectorMatching) {
+  TestDerivedPanel panel;
+  panel.SetID("hero");
+  panel.AddClass("primary");
+  panel.AddClass("primary");  // Duplicate add should not create two entries.
+  panel.AddClass("highlighted");
+
+  EXPECT_EQ(panel.GetID(), "hero");
+  EXPECT_TRUE(panel.HasClass("primary"));
+  EXPECT_TRUE(panel.HasClass("highlighted"));
+  EXPECT_FALSE(panel.HasClass("missing"));
+  EXPECT_EQ(panel.GetClassString(), "primary highlighted");
+
+  panel.ToggleClass("highlighted");
+  EXPECT_FALSE(panel.HasClass("highlighted"));
+  panel.ToggleClass("highlighted");
+  EXPECT_TRUE(panel.HasClass("highlighted"));
+  panel.RemoveClass("primary");
+  EXPECT_FALSE(panel.HasClass("primary"));
+
+  EXPECT_TRUE(panel.IsFitForSelector("*"));
+  EXPECT_TRUE(panel.IsFitForSelector("#hero"));
+  EXPECT_FALSE(panel.IsFitForSelector("#other"));
+  EXPECT_TRUE(panel.IsFitForSelector(".highlighted"));
+  EXPECT_FALSE(panel.IsFitForSelector(".primary"));
+  EXPECT_TRUE(panel.IsFitForSelector("derivedpanel"));
+  EXPECT_TRUE(panel.IsFitForSelector("basepanel"));
+  EXPECT_FALSE(panel.IsFitForSelector("button"));
+}
+
+TEST(StyleManagerTest, GetElementsBySelectorAndInlineDeclarationsWork) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto container_ptr = std::make_unique<TestBasePanel>();
+  container_ptr->AddClass("outer");
+  container_ptr->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestBasePanel* container = container_ptr.get();
+  app.GetRoot()->AddChild(std::move(container_ptr));
+
+  auto child_ptr = std::make_unique<TestDerivedPanel>();
+  child_ptr->SetID("target");
+  child_ptr->AddClass("inner");
+  child_ptr->Initialize(container, Rect(0, 0, 50, 50));
+  TestDerivedPanel* child = child_ptr.get();
+  container->AddChild(std::move(child_ptr));
+
+  const auto by_descendant =
+      StyleManager::GetElementsBySelector(app.GetRoot(), ".outer .inner");
+  ASSERT_EQ(by_descendant.size(), 1u);
+  EXPECT_EQ(by_descendant[0], child);
+
+  const auto by_id =
+      StyleManager::GetElementsBySelector(app.GetRoot(), "#target");
+  ASSERT_EQ(by_id.size(), 1u);
+  EXPECT_EQ(by_id[0], child);
+
+  StyleManager::ApplyStylesFromDeclarations(
+      child, "border: 5px; border-color: #224466;");
+  EXPECT_EQ(child->GetBorderSizes(), Rect(5, 5, 5, 5));
+  EXPECT_EQ(child->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BORDERCOLOR),
+            Color(0xff224466));
+}
+
+}  // namespace
+}  // namespace gui

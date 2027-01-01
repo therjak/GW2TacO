@@ -1,0 +1,153 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <utility>
+
+import math;
+import whiteboard;
+
+namespace gui {
+namespace {
+
+using math::Point;
+using math::Rect;
+
+class TestBoxApplication : public Application {
+ public:
+  void InitHeadlessRoot(const Rect& bounds = Rect(0, 0, 800, 600)) {
+    SetRoot(Root::Create(bounds));
+  }
+};
+
+class TestBoxChild : public Widget {};
+
+TEST(BoxTest, RearrangeHandlesEmptyFixedOnlyAndOverflowingChildren) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Horizontal box: empty, then fixed-only (NumDynamicChildren == 0), then
+  // overflowing fixed + dynamic child.
+  Box* hbox = Box::Create(app.GetRoot(), Rect(0, 0, 100, 40));
+  hbox->SetArrangement(BoxArrangement::WB_ARRANGE_HORIZONTAL);
+  hbox->SetSizing(BoxAxis::WB_HORIZONTAL, BoxSizing::WB_SIZING_FILL);
+  hbox->SetSpacing(10);  // Triggers RearrangeChildren on empty box.
+
+  auto fixed_h = std::make_unique<TestBoxChild>();
+  fixed_h->Initialize(hbox, Rect(0, 0, 120, 20));
+  fixed_h->ApplyStyle("width", "120px", {});
+  Widget* fixed_h_raw = fixed_h.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(fixed_h));
+  EXPECT_EQ(fixed_h_raw->GetPosition().Width(), 120);
+
+  auto dyn_h = std::make_unique<TestBoxChild>();
+  dyn_h->Initialize(hbox, Rect(0, 0, 30, 20));
+  Widget* dyn_h_raw = dyn_h.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(dyn_h));
+  EXPECT_GE(dyn_h_raw->GetPosition().Width(), 0);
+
+  // Vertical box: empty, fixed-only, then overflowing fixed + dynamic child.
+  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 50, 100, 150));
+  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
+  vbox->SetSizing(BoxAxis::WB_VERTICAL, BoxSizing::WB_SIZING_FILL);
+  vbox->SetSpacing(10);
+
+  auto fixed_v = std::make_unique<TestBoxChild>();
+  fixed_v->Initialize(vbox, Rect(0, 0, 20, 120));
+  fixed_v->ApplyStyle("height", "120px", {});
+  Widget* fixed_v_raw = fixed_v.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(fixed_v));
+  EXPECT_EQ(fixed_v_raw->GetPosition().Height(), 120);
+
+  auto dyn_v = std::make_unique<TestBoxChild>();
+  dyn_v->Initialize(vbox, Rect(0, 0, 20, 30));
+  Widget* dyn_v_raw = dyn_v.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(dyn_v));
+  EXPECT_GE(dyn_v_raw->GetPosition().Height(), 0);
+}
+
+TEST(BoxTest, HorizontalLayoutSpacesAndAlignsChildren) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Box* hbox = Box::Create(app.GetRoot(), Rect(0, 0, 200, 100));
+  hbox->SetArrangement(BoxArrangement::WB_ARRANGE_HORIZONTAL);
+  hbox->SetSpacing(10);
+  hbox->SetAlignment(BoxAxis::WB_HORIZONTAL, Alignment::LEFT);
+  hbox->SetAlignment(BoxAxis::WB_VERTICAL, Alignment::CENTER);
+
+  auto c1 = std::make_unique<TestBoxChild>();
+  c1->Initialize(hbox, Rect(0, 0, 40, 20));
+  Widget* w1 = c1.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(c1));
+
+  auto c2 = std::make_unique<TestBoxChild>();
+  c2->Initialize(hbox, Rect(0, 0, 30, 40));
+  Widget* w2 = c2.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(c2));
+
+  EXPECT_EQ(w1->GetPosition(), Rect(0, 40, 40, 60));
+  EXPECT_EQ(w2->GetPosition(), Rect(50, 30, 80, 70));
+
+  // Center horizontally: total width = 40 + 10 + 30 = 80, offset = (200-80)/2 = 60.
+  hbox->SetAlignment(BoxAxis::WB_HORIZONTAL, Alignment::CENTER);
+  EXPECT_EQ(w1->GetPosition().x1, 60);
+  EXPECT_EQ(w2->GetPosition().x1, 110);
+
+  // Fill vertically stretches both children to full client height (100).
+  hbox->SetSizing(BoxAxis::WB_VERTICAL, BoxSizing::WB_SIZING_FILL);
+  EXPECT_EQ(w1->GetPosition().Height(), 100);
+  EXPECT_EQ(w2->GetPosition().Height(), 100);
+}
+
+TEST(BoxTest, VerticalLayoutSpacesAndFillsDynamicChildren) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 0, 120, 210));
+  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
+  vbox->SetSpacing(10);
+  vbox->SetSizing(BoxAxis::WB_HORIZONTAL, BoxSizing::WB_SIZING_FILL);
+  vbox->SetSizing(BoxAxis::WB_VERTICAL, BoxSizing::WB_SIZING_FILL);
+
+  auto c1 = std::make_unique<TestBoxChild>();
+  c1->Initialize(vbox, Rect(0, 0, 20, 20));
+  Widget* w1 = c1.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(c1));
+
+  auto c2 = std::make_unique<TestBoxChild>();
+  c2->Initialize(vbox, Rect(0, 0, 20, 20));
+  Widget* w2 = c2.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(c2));
+
+  // Available height = 210 - 10 spacing = 200 -> 100 each.
+  EXPECT_EQ(w1->GetPosition(), Rect(0, 0, 120, 100));
+  EXPECT_EQ(w2->GetPosition(), Rect(0, 110, 120, 210));
+}
+
+TEST(BoxTest, ChildSpacingAndLayoutStyleProperties) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  Box* box = Box::Create(app.GetRoot(), Rect(0, 0, 200, 50));
+  EXPECT_TRUE(box->ApplyStyle("child-spacing", "12px", {}));
+  EXPECT_FALSE(box->ApplyStyle("child-spacing", "", {}));
+  EXPECT_FALSE(box->ApplyStyle("child-spacing", "invalid", {}));
+  EXPECT_FALSE(box->ApplyStyle("child-spacing", "99999999999999999", {}));
+
+  EXPECT_TRUE(box->ApplyStyle("child-layout", "horizontal", {}));
+  EXPECT_EQ(box->GetArrangement(), BoxArrangement::WB_ARRANGE_HORIZONTAL);
+  EXPECT_TRUE(box->ApplyStyle("child-layout", "vertical", {}));
+  EXPECT_EQ(box->GetArrangement(), BoxArrangement::WB_ARRANGE_VERTICAL);
+  EXPECT_TRUE(box->ApplyStyle("child-layout", "none", {}));
+  EXPECT_EQ(box->GetArrangement(), BoxArrangement::WB_ARRANGE_NONE);
+  EXPECT_FALSE(box->ApplyStyle("child-layout", "diagonal", {}));
+
+  EXPECT_FALSE(box->IsMouseTransparent(Point(5, 5), WBM_MOUSEMOVE));
+  EXPECT_TRUE(box->ApplyStyle("child-align-x", "center", {}));
+  EXPECT_TRUE(box->ApplyStyle("child-align-y", "bottom", {}));
+  EXPECT_TRUE(box->ApplyStyle("child-fill-x", "true", {}));
+  EXPECT_TRUE(box->ApplyStyle("child-fill-y", "false", {}));
+}
+
+}  // namespace
+}  // namespace gui
