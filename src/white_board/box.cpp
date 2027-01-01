@@ -151,22 +151,31 @@ void Box::RearrangeHorizontal() {
     }
   }
 
-  int32_t width = static_cast<int32_t>(NumChildren() - 1) * spacing_;
+  const int32_t total_spacing =
+      static_cast<int32_t>(NumChildren() - 1) * spacing_;
   const int32_t DynamicWidth =
-      std::max(0, clientRect.Width() - NonDynamicWidth - width);
+      std::max(0, clientRect.Width() - NonDynamicWidth - total_spacing);
   const float itemsizes =
       NumDynamicChildren > 0
           ? static_cast<float>(DynamicWidth) /
                 static_cast<float>(NumDynamicChildren)
           : 0.0f;
 
-  for (uint32_t x = 0; x < NumChildren(); x++) {
-    width += GetChild(x)->GetPosition().Width();
+  int32_t width = total_spacing;
+  if (sizing_x_ == BoxSizing::WB_SIZING_FILL) {
+    width += NonDynamicWidth;
+    if (NumDynamicChildren > 0) {
+      width += DynamicWidth;
+    }
+  } else {
+    for (uint32_t x = 0; x < NumChildren(); x++) {
+      width += GetChild(x)->GetPosition().Width();
+    }
   }
 
-  if (alignment_x_ == Alignment::RIGHT) pos = GetClientRect().Width() - width;
+  if (alignment_x_ == Alignment::RIGHT) pos = clientRect.Width() - width;
   if (alignment_x_ == Alignment::CENTER) {
-    pos = (GetClientRect().Width() - width) / 2;
+    pos = (clientRect.Width() - width) / 2;
   }
 
   for (uint32_t x = 0; x < NumChildren(); x++) {
@@ -237,24 +246,33 @@ void Box::RearrangeVertical() {
     }
   }
 
-  int32_t height = static_cast<int32_t>(NumChildren() - 1) * spacing_;
+  const int32_t total_spacing =
+      static_cast<int32_t>(NumChildren() - 1) * spacing_;
   const int32_t DynamicHeight =
-      std::max(0, clientRect.Height() - NonDynamicHeight - height);
+      std::max(0, clientRect.Height() - NonDynamicHeight - total_spacing);
   const float itemsizes =
       NumDynamicChildren > 0
           ? static_cast<float>(DynamicHeight) /
                 static_cast<float>(NumDynamicChildren)
           : 0.0f;
 
-  for (uint32_t x = 0; x < NumChildren(); x++) {
-    height += GetChild(x)->GetPosition().Height();
+  int32_t height = total_spacing;
+  if (sizing_y_ == BoxSizing::WB_SIZING_FILL) {
+    height += NonDynamicHeight;
+    if (NumDynamicChildren > 0) {
+      height += DynamicHeight;
+    }
+  } else {
+    for (uint32_t x = 0; x < NumChildren(); x++) {
+      height += GetChild(x)->GetPosition().Height();
+    }
   }
 
   if (alignment_y_ == Alignment::BOTTOM) {
-    pos = GetClientRect().Height() - height;
+    pos = clientRect.Height() - height;
   }
   if (alignment_y_ == Alignment::CENTER) {
-    pos = (GetClientRect().Height() - height) / 2;
+    pos = (clientRect.Height() - height) / 2;
   }
 
   for (uint32_t x = 0; x < NumChildren(); x++) {

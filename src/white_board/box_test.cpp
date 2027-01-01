@@ -149,5 +149,53 @@ TEST(BoxTest, ChildSpacingAndLayoutStyleProperties) {
   EXPECT_TRUE(box->ApplyStyle("child-fill-y", "false", {}));
 }
 
+TEST(BoxTest, FillSizingWithCenterAndRightBottomAlignmentUsesPostFillSizes) {
+  TestBoxApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Horizontal fill with RIGHT alignment: dynamic children expand to fill the
+  // entire 210px width (100 + 10 spacing + 100), so starting offset must be 0
+  // on the very first layout pass (not shifted right by stale 20px widths).
+  Box* hbox = Box::Create(app.GetRoot(), Rect(0, 0, 210, 40));
+  hbox->SetArrangement(BoxArrangement::WB_ARRANGE_HORIZONTAL);
+  hbox->SetSpacing(10);
+  hbox->SetAlignment(BoxAxis::WB_HORIZONTAL, Alignment::RIGHT);
+  hbox->SetSizing(BoxAxis::WB_HORIZONTAL, BoxSizing::WB_SIZING_FILL);
+
+  auto h1 = std::make_unique<TestBoxChild>();
+  h1->Initialize(hbox, Rect(0, 0, 20, 20));
+  Widget* hw1 = h1.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(h1));
+
+  auto h2 = std::make_unique<TestBoxChild>();
+  h2->Initialize(hbox, Rect(0, 0, 20, 20));
+  Widget* hw2 = h2.get();
+  static_cast<Widget*>(hbox)->AddChild(std::move(h2));
+
+  EXPECT_EQ(hw1->GetPosition(), Rect(0, 0, 100, 20));
+  EXPECT_EQ(hw2->GetPosition(), Rect(110, 0, 210, 20));
+
+  // Vertical fill with BOTTOM alignment: dynamic children expand to fill the
+  // entire 210px height (100 + 10 spacing + 100), starting at y = 0.
+  Box* vbox = Box::Create(app.GetRoot(), Rect(0, 50, 40, 260));
+  vbox->SetArrangement(BoxArrangement::WB_ARRANGE_VERTICAL);
+  vbox->SetSpacing(10);
+  vbox->SetAlignment(BoxAxis::WB_VERTICAL, Alignment::BOTTOM);
+  vbox->SetSizing(BoxAxis::WB_VERTICAL, BoxSizing::WB_SIZING_FILL);
+
+  auto v1 = std::make_unique<TestBoxChild>();
+  v1->Initialize(vbox, Rect(0, 0, 20, 20));
+  Widget* vw1 = v1.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(v1));
+
+  auto v2 = std::make_unique<TestBoxChild>();
+  v2->Initialize(vbox, Rect(0, 0, 20, 20));
+  Widget* vw2 = v2.get();
+  static_cast<Widget*>(vbox)->AddChild(std::move(v2));
+
+  EXPECT_EQ(vw1->GetPosition(), Rect(0, 0, 20, 100));
+  EXPECT_EQ(vw2->GetPosition(), Rect(0, 110, 20, 210));
+}
+
 }  // namespace
 }  // namespace gui
