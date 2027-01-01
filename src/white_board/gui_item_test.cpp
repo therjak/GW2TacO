@@ -231,5 +231,33 @@ TEST(GuiItemTest, BoxRearrangeHandlesEmptyFixedOnlyAndOverflowingChildren) {
   EXPECT_GE(dyn_v_raw->GetPosition().Height(), 0);
 }
 
+TEST(GuiItemTest, StyleManagerAppliesRulesInDeclarationOrder) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // Derived panel matches both "basepanel" and "derivedpanel". Later rules must
+  // deterministically override earlier rules regardless of hash order, and a
+  // widget without CSS position rules must keep its programmatic bounds.
+  ASSERT_TRUE(app.LoadCSS(R"(
+    basepanel { border: 1px; }
+    basepanel:active { background: #112233; }
+    derivedpanel { border: 4px; background-color: none; }
+  )"));
+
+  auto panel_ptr = std::make_unique<TestDerivedPanel>();
+  const Rect initial_bounds(120, 80, 420, 380);
+  panel_ptr->Initialize(app.GetRoot(), initial_bounds);
+  TestDerivedPanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  panel->ReapplyStyles();
+
+  EXPECT_EQ(panel->GetPosition(), initial_bounds);
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(4, 4, 4, 4));
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetValue(WB_STATE_ACTIVE,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            0);
+}
+
 }  // namespace
 }  // namespace gui
