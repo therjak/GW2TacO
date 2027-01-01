@@ -13,6 +13,7 @@ export import :label;
 export import :message;
 export import :message_enum;
 export import :root;
+export import :scrollbar;
 export import :skin;
 export import :style_manager;
 export import :text_box;
