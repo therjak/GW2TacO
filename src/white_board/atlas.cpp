@@ -154,6 +154,9 @@ Atlas::Atlas(int32_t XSize, int32_t YSize)
   if (ComputeRgbaBufferSize(x_res_, y_res_, &byte_size)) {
     image_ = std::make_unique<uint8_t[]>(byte_size);
     memset(image_.get(), 0, byte_size);
+  } else {
+    x_res_ = 0;
+    y_res_ = 0;
   }
   FlushCache();
   root_->area_ = Rect(0, 0, x_res_, y_res_);
@@ -183,7 +186,9 @@ Atlas::~Atlas() {
 }
 
 bool Atlas::PackImage(AtlasImage* img) {
-  if (!img) return false;
+  if (!img || !image_ || !root_) return false;
+  uint8_t* source = img->GetImage();
+  if (!source) return false;
 
   // Log_Dbg("Packing Image {:d}",img->GetHandle());
 
@@ -196,13 +201,16 @@ bool Atlas::PackImage(AtlasImage* img) {
     return false;
   }
 
-  uint8_t* target = image_.get() + (n->area_.x1 + n->area_.y1 * x_res_) * 4;
-  uint8_t* source = img->GetImage();
+  const size_t atlas_row_bytes = static_cast<size_t>(x_res_) * 4;
+  const size_t src_row_bytes = static_cast<size_t>(s.x) * 4;
+  uint8_t* target = image_.get() +
+                    static_cast<size_t>(n->area_.y1) * atlas_row_bytes +
+                    static_cast<size_t>(n->area_.x1) * 4;
 
   for (int32_t y = 0; y < s.y; y++) {
-    memcpy(target, source, img->GetSize().x * 4);
-    target += x_res_ * 4;
-    source += img->GetSize().x * 4;
+    memcpy(target, source, src_row_bytes);
+    target += atlas_row_bytes;
+    source += src_row_bytes;
   }
 
   const AtlasHandle Handle = img->GetHandle();
@@ -217,7 +225,7 @@ bool Atlas::PackImage(AtlasImage* img) {
 }
 
 bool Atlas::InitializeTexture(renderer::Device* Device) {
-  if (!Device) return false;
+  if (!Device || !image_) return false;
   std::lock_guard<std::mutex> lockGuard(mtx_);
   atlas_ = Device->CreateTexture2D(x_res_, y_res_, image_.get());
   return atlas_.operator bool();
@@ -272,7 +280,12 @@ bool Atlas::Optimize(bool DebugMode) {
 
   std::lock_guard<std::mutex> lockGuard(mtx_);
 
-  memset(image_.get(), 0, x_res_ * y_res_ * 4);
+  size_t byte_size = 0;
+  if (!image_ || !ComputeRgbaBufferSize(x_res_, y_res_, &byte_size)) {
+    return false;
+  }
+
+  memset(image_.get(), 0, byte_size);
 
   if (DebugMode) {
     for (auto& x : image_storage_) {
