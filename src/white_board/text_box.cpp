@@ -27,6 +27,115 @@ using math::Rect;
 
 namespace gui {
 
+namespace {
+
+bool IsUtf8Continuation(char c) {
+  return (static_cast<unsigned char>(c) & 0xC0u) == 0x80u;
+}
+
+int32_t Utf8ClampToBoundary(std::string_view text, int32_t pos) {
+  const int32_t size = static_cast<int32_t>(text.size());
+  pos = std::clamp(pos, 0, size);
+  if (pos < size && IsUtf8Continuation(text[pos])) {
+    int32_t back = 0;
+    while (pos > 0 && back < 3 && IsUtf8Continuation(text[pos])) {
+      --pos;
+      ++back;
+    }
+  }
+  return pos;
+}
+
+uint32_t DecodeUtf8At(std::string_view text, int32_t pos, int32_t* next_pos) {
+  const int32_t size = static_cast<int32_t>(text.size());
+  if (pos < 0 || pos >= size) {
+    if (next_pos) *next_pos = std::clamp(pos, 0, size);
+    return 0;
+  }
+
+  const unsigned char b0 = static_cast<unsigned char>(text[pos]);
+  if (b0 < 0x80u) {
+    if (next_pos) *next_pos = pos + 1;
+    return b0;
+  }
+
+  auto is_cont = [&](int32_t idx) {
+    return idx < size && IsUtf8Continuation(text[idx]);
+  };
+
+  if ((b0 & 0xE0u) == 0xC0u && is_cont(pos + 1)) {
+    const uint32_t cp =
+        ((b0 & 0x1Fu) << 6) | (static_cast<unsigned char>(text[pos + 1]) & 0x3Fu);
+    if (cp >= 0x80u) {
+      if (next_pos) *next_pos = pos + 2;
+      return cp;
+    }
+  } else if ((b0 & 0xF0u) == 0xE0u && is_cont(pos + 1) && is_cont(pos + 2)) {
+    const uint32_t cp =
+        ((b0 & 0x0Fu) << 12) |
+        ((static_cast<unsigned char>(text[pos + 1]) & 0x3Fu) << 6) |
+        (static_cast<unsigned char>(text[pos + 2]) & 0x3Fu);
+    if (cp >= 0x800u && (cp < 0xD800u || cp > 0xDFFFu)) {
+      if (next_pos) *next_pos = pos + 3;
+      return cp;
+    }
+  } else if ((b0 & 0xF8u) == 0xF0u && is_cont(pos + 1) && is_cont(pos + 2) &&
+             is_cont(pos + 3)) {
+    const uint32_t cp =
+        ((b0 & 0x07u) << 18) |
+        ((static_cast<unsigned char>(text[pos + 1]) & 0x3Fu) << 12) |
+        ((static_cast<unsigned char>(text[pos + 2]) & 0x3Fu) << 6) |
+        (static_cast<unsigned char>(text[pos + 3]) & 0x3Fu);
+    if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+      if (next_pos) *next_pos = pos + 4;
+      return cp;
+    }
+  }
+
+  if (next_pos) *next_pos = pos + 1;
+  return 0xFFFDu;
+}
+
+int32_t Utf8NextPos(std::string_view text, int32_t pos) {
+  int32_t next = pos;
+  (void)DecodeUtf8At(text, pos, &next);
+  return next;
+}
+
+int32_t Utf8PrevPos(std::string_view text, int32_t pos) {
+  const int32_t size = static_cast<int32_t>(text.size());
+  pos = std::clamp(pos, 0, size);
+  if (pos == 0) return 0;
+  --pos;
+  int32_t back = 0;
+  while (pos > 0 && back < 3 && IsUtf8Continuation(text[pos])) {
+    --pos;
+    ++back;
+  }
+  return pos;
+}
+
+uint16_t ResolveGlyphCodepoint(Font* font, std::string_view text, int32_t pos,
+                               int32_t* next_pos, TextTransform transform,
+                               bool password, char password_star) {
+  const uint32_t cp = DecodeUtf8At(text, pos, next_pos);
+  if (password) {
+    return static_cast<unsigned char>(password_star);
+  }
+  if (cp <= 0x7Fu) {
+    return static_cast<unsigned char>(
+        font->ApplyTextTransform(text.data(), text.data() + pos, transform));
+  }
+  return cp <= 0xFFFFu ? static_cast<uint16_t>(cp) : static_cast<uint16_t>(0xFFFDu);
+}
+
+bool IsWordByte(char c) {
+  const unsigned char uc = static_cast<unsigned char>(c);
+  return uc >= 0x80u || std::isalnum(uc) != 0 || c == '_';
+}
+
+}  // namespace
+
 void TextBox::DrawCursor(DrawAPI* API, const Point& p) {
   const ItemState s = GetState();
   Font* font = GetFont(s);
@@ -72,17 +181,16 @@ void TextBox::OnDraw(DrawAPI* API) {
         WB_STATE_NORMAL, WB_ITEM_BACKGROUNDCOLOR);
   }
 
-  for (int32_t x = 0; x < static_cast<int32_t>(text_.size()); x++) {
+  for (int32_t x = 0; x < static_cast<int32_t>(text_.size());) {
     if (ColoredText()) {
       // color coding, to be implemented in child classes
       color = GetTextColor(x, color);
     }
 
-    const auto Char =
-        flags_ & WB_TEXTBOX_PASSWORD
-            ? password_star_
-            : Font->ApplyTextTransform(text_.c_str(), text_.c_str() + x,
-                                       text_transform);
+    int32_t next_x = x;
+    const uint16_t Char = ResolveGlyphCodepoint(
+        Font, text_, x, &next_x, text_transform,
+        (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
     int32_t Width = Font->GetWidth(Char);
 
     if (Char == '\t') {
@@ -130,13 +238,14 @@ void TextBox::OnDraw(DrawAPI* API) {
           Rect(Pos, Point(Pos.x + Width, Pos.y + Font->GetLineHeight())) +
           Offset;
       if (Display.Intersects(GetClientRect())) {
-        Font->WriteChar(API, Char, Pos + Offset, color);
+        Font->WriteChar(API, static_cast<int>(Char), Pos + Offset, color);
       }
       Pos.x += Width;
     }
 
     // draw cursor if needed
     if (Focus && cursor_pos_ == x) DrawCursor(API, CPos + Offset);
+    x = next_x;
   }
 
   // cursor at the end of text
@@ -182,8 +291,12 @@ bool TextBox::Initialize(Widget* Parent, const Rect& Position) {
 }
 
 void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
-  pos = std::clamp(pos, 0, static_cast<int32_t>(text_.size()));
+  pos = Utf8ClampToBoundary(text_, pos);
   cursor_blink_start_time_ = global_timer.GetTime();
+
+  if (flags_ & WB_TEXTBOX_NOSELECTION) {
+    Selecting = false;
+  }
 
   if (!Selecting) {
     selection_start_ = selection_end_ = selection_origin_ = cursor_pos_ = pos;
@@ -195,11 +308,14 @@ void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
     selection_end_ = std::max(cursor_pos_, selection_origin_);
   }
 
-  Font* Font = GetFont(GetState());
+  const ItemState state = GetState();
+  Font* Font = GetFont(state);
   if (!Font) {
     OnCursorPosChange(cursor_pos_);
     return;
   }
+  const auto text_transform = static_cast<TextTransform>(
+      GetDisplayDescriptor().GetValue(state, WB_ITEM_TEXTTRANSFORM));
   const int32_t TabWidth = std::max(1, Font->GetWidth(' ') * 4);
 
   // adjust scrollbars so cursor is visible
@@ -210,8 +326,11 @@ void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
   CPos.x = 0;
   const int32_t Cx = GetCursorX();
 
-  for (int32_t x = 0; x < Cx; x++) {
-    const TCHAR Char = text_[cursor_pos_ - Cx + x];
+  for (int32_t idx = cursor_pos_ - Cx; idx < cursor_pos_;) {
+    int32_t next_idx = idx;
+    const uint16_t Char = ResolveGlyphCodepoint(
+        Font, text_, idx, &next_idx, text_transform,
+        (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
     int32_t Width = Font->GetWidth(Char);
 
     if (Char == '\t') {
@@ -220,11 +339,17 @@ void TextBox::SetCursorPos(int32_t pos, bool Selecting) {
     }
 
     CPos.x += Width;
+    idx = next_idx;
   }
 
   int32_t CurrCharWidth = Font->GetWidth(' ');
-  if (cursor_pos_ != text_.size())
-    CurrCharWidth = Font->GetWidth(text_[cursor_pos_]);
+  if (cursor_pos_ < static_cast<int32_t>(text_.size())) {
+    int32_t unused_next = cursor_pos_;
+    const uint16_t curr_glyph = ResolveGlyphCodepoint(
+        Font, text_, cursor_pos_, &unused_next, text_transform,
+        (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
+    CurrCharWidth = Font->GetWidth(curr_glyph);
+  }
 
   OnCursorPosChange(cursor_pos_);
 
@@ -278,17 +403,16 @@ void TextBox::SetCursorPosXpxY(int32_t x, int32_t y, bool Selecting) {
 
   int32_t xp = 0;
   while (xp < x) {
-    if (p == text_.size() || text_[p] == '\n') {
+    if (p == static_cast<int32_t>(text_.size()) || text_[p] == '\n') {
       // end of line
       SetCursorPos(p, Selecting);
       return;
     }
 
-    const auto Char =
-        flags_ & WB_TEXTBOX_PASSWORD
-            ? password_star_
-            : Font->ApplyTextTransform(text_.c_str(), text_.c_str() + p,
-                                       text_transform);
+    int32_t next_p = p;
+    const uint16_t Char = ResolveGlyphCodepoint(
+        Font, text_, p, &next_p, text_transform,
+        (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
     int32_t Width = Font->GetWidth(Char);
 
     if (Char == '\t') {
@@ -297,7 +421,7 @@ void TextBox::SetCursorPosXpxY(int32_t x, int32_t y, bool Selecting) {
 
     xp += Width;
     if (xp > x) break;
-    p++;
+    p = next_p;
   }
 
   SetCursorPos(p, Selecting);
@@ -466,12 +590,11 @@ int32_t TextBox::GetCursorXinPixels() {
 
   const int32_t c = GetCursorX();
   int32_t Pixels = 0;
-  for (int32_t x = cursor_pos_ - c; x < cursor_pos_; x++) {
-    const auto Char =
-        flags_ & WB_TEXTBOX_PASSWORD
-            ? password_star_
-            : Font->ApplyTextTransform(text_.c_str(), text_.c_str() + x,
-                                       text_transform);
+  for (int32_t x = cursor_pos_ - c; x < cursor_pos_;) {
+    int32_t next_x = x;
+    const uint16_t Char = ResolveGlyphCodepoint(
+        Font, text_, x, &next_x, text_transform,
+        (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
     int32_t Width = Font->GetWidth(Char);
 
     if (Char == '\t') {
@@ -480,6 +603,7 @@ int32_t TextBox::GetCursorXinPixels() {
     }
 
     Pixels += Width;
+    x = next_x;
   }
 
   return Pixels;
@@ -541,15 +665,14 @@ int32_t TextBox::GetCursorPosMouse() {
 
   if (mp.y < Pos.y + Offset.y) return 0;
 
-  for (int32_t x = 0; x < static_cast<int32_t>(text_.size()); x++) {
+  for (int32_t x = 0; x < static_cast<int32_t>(text_.size());) {
+    int32_t next_x = x;
     if ((Pos.y + Font->GetLineHeight() + Offset.y >= 0 &&
          Pos.y + Offset.y < cr.Height()) ||
         flags_ & WB_TEXTBOX_SINGLELINE) {
-      const auto Char =
-          flags_ & WB_TEXTBOX_PASSWORD
-              ? password_star_
-              : Font->ApplyTextTransform(text_.c_str(), text_.c_str() + x,
-                                         text_transform);
+      const uint16_t Char = ResolveGlyphCodepoint(
+          Font, text_, x, &next_x, text_transform,
+          (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
       int32_t Width = Font->GetWidth(Char);
 
       if (Char == '\t') {
@@ -569,6 +692,8 @@ int32_t TextBox::GetCursorPosMouse() {
       }
 
       Pos.x += Width;
+    } else {
+      next_x = Utf8NextPos(text_, x);
     }
 
     if (text_[x] == '\n') {
@@ -579,6 +704,7 @@ int32_t TextBox::GetCursorPosMouse() {
       Pos.x = 0;
       Pos.y += Font->GetLineHeight();
     }
+    x = next_x;
   }
   return text_.size();
 }
@@ -611,7 +737,15 @@ bool TextBox::MessageProc(const Message& message) {
       SetHScrollbarParameters(mi, ma, GetClientRect().Width());
       GetVScrollbarParameters(&mi, &ma, &vi);
       SetVScrollbarParameters(mi, ma, GetClientRect().Height());
+      const int32_t saved_start = selection_start_;
+      const int32_t saved_end = selection_end_;
+      const int32_t saved_origin = selection_origin_;
       SetCursorPos(cursor_pos_, false);
+      if (!(flags_ & WB_TEXTBOX_NOSELECTION)) {
+        selection_start_ = saved_start;
+        selection_end_ = saved_end;
+        selection_origin_ = saved_origin;
+      }
       return b;
     } break;
 
@@ -665,15 +799,14 @@ bool TextBox::MessageProc(const Message& message) {
       // handle cursor movement keys
       switch (message.Key()) {
         case VK_LEFT:
-          SetCursorPos(std::max(0, cursor_pos_ - 1),
+          SetCursorPos(Utf8PrevPos(text_, cursor_pos_),
                        message.KeyboardState() & WB_KBSTATE_SHIFT);
           desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
           return true;
 
         case VK_RIGHT:
-          SetCursorPos(
-              std::min(static_cast<int32_t>(text_.size()), cursor_pos_ + 1),
-              message.KeyboardState() & WB_KBSTATE_SHIFT);
+          SetCursorPos(Utf8NextPos(text_, cursor_pos_),
+                       message.KeyboardState() & WB_KBSTATE_SHIFT);
           desired_cursor_pos_x_in_pixels_ = GetCursorXinPixels();
           return true;
 
@@ -774,7 +907,8 @@ bool TextBox::MessageProc(const Message& message) {
             }
 
             if (selection_start_ == selection_end_) {
-              RemoveText(cursor_pos_, 1, cursor_pos_);
+              const int32_t next = Utf8NextPos(text_, cursor_pos_);
+              RemoveText(cursor_pos_, next - cursor_pos_, cursor_pos_);
             } else {
               RemoveSelectedText();
             }
@@ -815,7 +949,8 @@ bool TextBox::MessageProc(const Message& message) {
           return true;
 
         case 'A':  // select all
-          if (message.KeyboardState() & WB_KBSTATE_CTRL) {
+          if ((message.KeyboardState() & WB_KBSTATE_CTRL) &&
+              !(flags_ & WB_TEXTBOX_NOSELECTION)) {
             SetCursorPos(0, false);
             SetCursorPos(static_cast<int32_t>(text_.size()), true);
           }
@@ -844,7 +979,8 @@ bool TextBox::MessageProc(const Message& message) {
       if (message.Key() == VK_BACK) {
         if (selection_start_ == selection_end_) {
           if (!cursor_pos_) return true;
-          RemoveText(cursor_pos_ - 1, 1, cursor_pos_ - 1);
+          const int32_t prev = Utf8PrevPos(text_, cursor_pos_);
+          RemoveText(prev, cursor_pos_ - prev, prev);
         } else {
           RemoveSelectedText();
         }
@@ -963,12 +1099,11 @@ void TextBox::OnTextChange(bool nonHumanInteraction /* = false*/) {
   Point Size = Point(0, Font->GetLineHeight());
   int32_t XSize = 0;
 
-  for (int32_t x = 0; x < static_cast<int32_t>(text_.size()); x++) {
-    const auto Char =
-        flags_ & WB_TEXTBOX_PASSWORD
-            ? password_star_
-            : Font->ApplyTextTransform(text_.c_str(), text_.c_str() + x,
-                                       text_transform);
+  for (int32_t x = 0; x < static_cast<int32_t>(text_.size());) {
+    int32_t next_x = x;
+    const uint16_t Char = ResolveGlyphCodepoint(
+        Font, text_, x, &next_x, text_transform,
+        (flags_ & WB_TEXTBOX_PASSWORD) != 0, password_star_);
     int32_t Width = Font->GetWidth(Char);
 
     if (Char == '\t') {
@@ -983,6 +1118,7 @@ void TextBox::OnTextChange(bool nonHumanInteraction /* = false*/) {
       Size.y += Font->GetLineHeight();
       XSize = 0;
     }
+    x = next_x;
   }
 
   SetHScrollbarParameters(0, std::max(XSize, Size.x), GetClientRect().Width());
@@ -1033,9 +1169,15 @@ void TextBox::RemoveText(int32_t Position, int32_t Length,
 }
 
 void TextBox::SetSelection(int32_t start, int32_t end) {
-  selection_start_ = std::max(0, std::min(start, end));
-  selection_end_ =
-      std::min(static_cast<int32_t>(text_.size()), std::max(start, end));
+  if (flags_ & WB_TEXTBOX_NOSELECTION) {
+    selection_start_ = selection_end_ = selection_origin_ = cursor_pos_;
+    return;
+  }
+  const int32_t clamped_start = Utf8ClampToBoundary(text_, start);
+  const int32_t clamped_end = Utf8ClampToBoundary(text_, end);
+  selection_start_ = std::min(clamped_start, clamped_end);
+  selection_end_ = std::max(clamped_start, clamped_end);
+  selection_origin_ = selection_start_;
 }
 
 Color TextBox::GetTextColor(int32_t Index, const Color& DefaultColor) {
@@ -1107,19 +1249,19 @@ Widget* TextBox::Factory(Widget* Root, const xml::XMLNode& node, const Rect& Pos
 }
 
 void TextBox::SelectWord(int32_t CharacterInWord) {
+  if (flags_ & WB_TEXTBOX_NOSELECTION) return;
   if (CharacterInWord < 0 ||
       CharacterInWord >= static_cast<int32_t>(text_.size())) {
     return;
   }
+  CharacterInWord = Utf8ClampToBoundary(text_, CharacterInWord);
 
   const bool IsWhiteSpace =
-      std::isspace(static_cast<unsigned char>(text_[CharacterInWord]));
-  const bool IsWordChar =
-      std::isalnum(static_cast<unsigned char>(text_[CharacterInWord])) ||
-      text_[CharacterInWord] == '_';
+      std::isspace(static_cast<unsigned char>(text_[CharacterInWord])) != 0;
+  const bool IsWordChar = IsWordByte(text_[CharacterInWord]);
   if (!IsWhiteSpace && !IsWordChar) {
     SetCursorPos(CharacterInWord, false);
-    SetCursorPos(CharacterInWord + 1, true);
+    SetCursorPos(Utf8NextPos(text_, CharacterInWord), true);
     return;
   }
 
@@ -1138,14 +1280,10 @@ void TextBox::SelectWord(int32_t CharacterInWord) {
       End++;
     }
   } else {
-    while (Start >= 0 &&
-           (std::isalnum(static_cast<unsigned char>(text_[Start])) ||
-            text_[Start] == '_')) {
+    while (Start >= 0 && IsWordByte(text_[Start])) {
       Start--;
     }
-    while (End < static_cast<int32_t>(text_.size()) &&
-           (std::isalnum(static_cast<unsigned char>(text_[End])) ||
-            text_[End] == '_')) {
+    while (End < static_cast<int32_t>(text_.size()) && IsWordByte(text_[End])) {
       End++;
     }
   }
