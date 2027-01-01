@@ -216,5 +216,22 @@ TEST(AtlasTest, AddImageRejectsNullNegativeInvertedAndOutOfBoundsRects) {
   EXPECT_EQ(atlas.AddImage(pixels.data(), 8, 8, Rect(0, 4, 4, 10)), 0);
 }
 
+TEST(AtlasTest, InvalidDimensionsDoNotDereferenceNullOnPackOptimizeOrReset) {
+  std::vector<uint8_t> pixels(4 * 4 * 4, 0xFF);
+  for (const auto [w, h] :
+       {std::pair{0, 0}, std::pair{-16, 16}, std::pair{16, 0}}) {
+    Atlas atlas(w, h);
+    EXPECT_EQ(atlas.GetXRes(), 0);
+    EXPECT_EQ(atlas.GetYRes(), 0);
+
+    const AtlasHandle handle =
+        atlas.AddImage(pixels.data(), 4, 4, Rect(0, 0, 4, 4));
+    Rect uv;
+    EXPECT_FALSE(atlas.RequestImageUse(handle, &uv));
+    EXPECT_FALSE(atlas.Optimize());
+    EXPECT_FALSE(atlas.Reset());
+  }
+}
+
 }  // namespace
 }  // namespace gui
