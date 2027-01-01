@@ -113,7 +113,12 @@ class DrawAPI {
 
   void SetPixelShader(std::unique_ptr<renderer::PixelShader>&& shader);
 
+ protected:
+  const std::vector<Vertex>& GetDisplayList() const { return display_list_; }
+
  private:
+  static constexpr size_t kMaxClippedTriangleVertices = 7;
+
   void AddDisplayRect(const math::Rect& r, float u1, float v1, float u2,
                       float v3, Color a);
   void AddDisplayRectRotated(const math::Rect& r, float u1, float v1, float u2,
@@ -123,9 +128,11 @@ class DrawAPI {
   void AddDisplayTri(const math::Point& p1, const math::Point& p2,
                      const math::Point& p3, float u1, float v1, float u2,
                      float v2, float u3, float v3, Color a, Color b, Color c);
-  void ClipTriX(int32_t x, bool KeepRight, std::array<Vertex, 6>& Vertices,
+  void ClipTriX(int32_t x, bool KeepRight,
+                std::array<Vertex, kMaxClippedTriangleVertices>& Vertices,
                 int32_t& VertexCount);
-  void ClipTriY(int32_t y, bool KeepBottom, std::array<Vertex, 6>& Vertices,
+  void ClipTriY(int32_t y, bool KeepBottom,
+                std::array<Vertex, kMaxClippedTriangleVertices>& Vertices,
                 int32_t& VertexCount);
   void RenderDisplayList();
 

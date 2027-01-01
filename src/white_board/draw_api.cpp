@@ -195,71 +195,91 @@ Vertex Lerp(const Vertex& a, const Vertex& b, float t) {
   return r;
 }
 
-void DrawAPI::ClipTriX(int32_t x, bool KeepRight,
-                       std::array<Vertex, 6>& Vertices, int32_t& VertexCount) {
-  std::array<Vertex, 6> NewVertices;
-  int32_t NewVertexCount = 0;
-
-  if (VertexCount > 6) {
-    Log_Err("Something got fucked up");
+void DrawAPI::ClipTriX(
+    int32_t x, bool KeepRight,
+    std::array<Vertex, kMaxClippedTriangleVertices>& Vertices,
+    int32_t& VertexCount) {
+  if (VertexCount <= 0) return;
+  if (VertexCount > static_cast<int32_t>(Vertices.size())) {
+    Log_Err("[gui] ClipTriX received invalid vertex count: {:d}", VertexCount);
+    VertexCount = 0;
+    return;
   }
+
+  std::array<Vertex, kMaxClippedTriangleVertices> NewVertices;
+  int32_t NewVertexCount = 0;
+  const float clip_x = static_cast<float>(x);
 
   Vertex S = Vertices[VertexCount - 1];
   for (int32_t e = 0; e < VertexCount; e++) {
     Vertex E = Vertices[e];
 
-    const bool eInside =
-        (E.pos.x > x && KeepRight) || (E.pos.x < x && !KeepRight);
-    const bool sInside =
-        (S.pos.x > x && KeepRight) || (S.pos.x < x && !KeepRight);
+    const bool eInside = KeepRight ? (E.pos.x >= clip_x) : (E.pos.x <= clip_x);
+    const bool sInside = KeepRight ? (S.pos.x >= clip_x) : (S.pos.x <= clip_x);
 
     if (eInside) {
-      if (!sInside) {
+      if (!sInside &&
+          NewVertexCount < static_cast<int32_t>(NewVertices.size())) {
         NewVertices[NewVertexCount++] =
-            Lerp(S, E, (x - S.pos.x) / (E.pos.x - S.pos.x));
+            Lerp(S, E, (clip_x - S.pos.x) / (E.pos.x - S.pos.x));
       }
-      NewVertices[NewVertexCount++] = E;
-    } else if (sInside) {
+      if (NewVertexCount < static_cast<int32_t>(NewVertices.size())) {
+        NewVertices[NewVertexCount++] = E;
+      }
+    } else if (sInside &&
+               NewVertexCount < static_cast<int32_t>(NewVertices.size())) {
       NewVertices[NewVertexCount++] =
-          Lerp(S, E, (x - S.pos.x) / (E.pos.x - S.pos.x));
+          Lerp(S, E, (clip_x - S.pos.x) / (E.pos.x - S.pos.x));
     }
     S = E;
   }
 
-  for (int32_t y = 0; y < NewVertexCount; y++) {
-    Vertices[y] = NewVertices[y];
+  for (int32_t i = 0; i < NewVertexCount; i++) {
+    Vertices[i] = NewVertices[i];
   }
   VertexCount = NewVertexCount;
 }
 
-void DrawAPI::ClipTriY(int32_t y, bool KeepBottom,
-                       std::array<Vertex, 6>& Vertices, int32_t& VertexCount) {
-  std::array<Vertex, 6> NewVertices;
+void DrawAPI::ClipTriY(
+    int32_t y, bool KeepBottom,
+    std::array<Vertex, kMaxClippedTriangleVertices>& Vertices,
+    int32_t& VertexCount) {
+  if (VertexCount <= 0) return;
+  if (VertexCount > static_cast<int32_t>(Vertices.size())) {
+    Log_Err("[gui] ClipTriY received invalid vertex count: {:d}", VertexCount);
+    VertexCount = 0;
+    return;
+  }
+
+  std::array<Vertex, kMaxClippedTriangleVertices> NewVertices;
   int32_t NewVertexCount = 0;
+  const float clip_y = static_cast<float>(y);
 
   Vertex S = Vertices[VertexCount - 1];
   for (int32_t e = 0; e < VertexCount; e++) {
     Vertex E = Vertices[e];
 
-    const bool eInside =
-        (E.pos.y > y && KeepBottom) || (E.pos.y < y && !KeepBottom);
-    const bool sInside =
-        (S.pos.y > y && KeepBottom) || (S.pos.y < y && !KeepBottom);
+    const bool eInside = KeepBottom ? (E.pos.y >= clip_y) : (E.pos.y <= clip_y);
+    const bool sInside = KeepBottom ? (S.pos.y >= clip_y) : (S.pos.y <= clip_y);
 
     if (eInside) {
-      if (!sInside) {
+      if (!sInside &&
+          NewVertexCount < static_cast<int32_t>(NewVertices.size())) {
         NewVertices[NewVertexCount++] =
-            Lerp(S, E, (y - S.pos.y) / (E.pos.y - S.pos.y));
+            Lerp(S, E, (clip_y - S.pos.y) / (E.pos.y - S.pos.y));
       }
-      NewVertices[NewVertexCount++] = E;
-    } else if (sInside) {
+      if (NewVertexCount < static_cast<int32_t>(NewVertices.size())) {
+        NewVertices[NewVertexCount++] = E;
+      }
+    } else if (sInside &&
+               NewVertexCount < static_cast<int32_t>(NewVertices.size())) {
       NewVertices[NewVertexCount++] =
-          Lerp(S, E, (y - S.pos.y) / (E.pos.y - S.pos.y));
+          Lerp(S, E, (clip_y - S.pos.y) / (E.pos.y - S.pos.y));
     }
     S = E;
   }
 
-  for (int32_t x = 0; x < NewVertexCount; x++) Vertices[x] = NewVertices[x];
+  for (int32_t i = 0; i < NewVertexCount; i++) Vertices[i] = NewVertices[i];
   VertexCount = NewVertexCount;
 }
 
@@ -277,14 +297,14 @@ void DrawAPI::AddDisplayTri(const Point& _p1, const Point& _p2,
   Bound.y1 = std::min(std::min(p1.y, p2.y), p3.y);
   Bound.y2 = std::max(std::max(p1.y, p2.y), p3.y);
 
-  Bound |= crop_rect_ | Bound;
+  Bound = crop_rect_ | Bound;
   if (Bound.Width() <= 0 || Bound.Height() <= 0) return;
 
   if (draw_mode_ != DrawMode::WBD_TRIANGLES) RenderDisplayList();
   draw_mode_ = DrawMode::WBD_TRIANGLES;
 
-  // max vertex count is 6, when all triangle edges are cut
-  std::array<Vertex, 6> Vertices;
+  // Clipping a triangle against 4 half-planes can produce up to 7 vertices.
+  std::array<Vertex, kMaxClippedTriangleVertices> Vertices;
   int32_t VertexCount = 3;
   Vertices[0].pos =
       Vector4(static_cast<float>(p1.x), static_cast<float>(p1.y), 0, 1);
@@ -306,6 +326,8 @@ void DrawAPI::AddDisplayTri(const Point& _p1, const Point& _p2,
     ClipTriX(crop_rect_.x2, false, Vertices, VertexCount);
     ClipTriY(crop_rect_.y2, false, Vertices, VertexCount);
   }
+
+  if (VertexCount < 3) return;
 
   for (int32_t x = 0; x < VertexCount; x++) {
     const Vector2 p = Vector2(Vertices[x].pos.x, Vertices[x].pos.y);
