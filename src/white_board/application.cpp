@@ -50,20 +50,10 @@ Application::Application()
     : WindowHandlerPlatform(),
       draw_api_(std::make_unique<DrawAPI>()),
       last_frame_time_(0),
-      mouse_capture_item_guid_(0),
-      mouse_item_guid_(0),
-      focused_item_guid_(0),
       skin_(std::make_unique<Skin>()),
       root_(nullptr),
       default_font_(nullptr),
-      alt_(false),
-      ctrl_(false),
-      shift_(false),
-      left_(false),
-      middle_(false),
-      right_(false),
-      vsync_(true),
-      click_repeater_mode_(MouseClickRepeatMode::WB_MCR_OFF) {
+      vsync_(true) {
   mouse_pos_ = Point(-1, -1);
 
   // initialize default factory calls
@@ -77,9 +67,7 @@ Application::Application()
 
 Application::~Application() {
   destroying_ = true;
-  mouse_capture_item_guid_ = 0;
-  mouse_item_guid_ = 0;
-  focused_item_guid_ = 0;
+  input_router_.Reset();
   root_.reset();
   CleanTrash();
   items_.clear();
@@ -143,7 +131,7 @@ void Application::ProcessMessage(Message& message) {
 
     if (Widget* capture = GetMouseCaptureItem()) {
       if (capture->MarkedForDeletion()) {
-        mouse_capture_item_guid_ = 0;
+        input_router_.SetMouseCaptureGuid(0);
       } else {
         // mouse messages are captured by this item, send
         // them directly there
@@ -213,12 +201,15 @@ LRESULT Application::InjectMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 }
 
 void Application::UpdateControlKeyStates() {
-  QueryModifierKeyStates(alt_, ctrl_, shift_);
+  bool alt = false;
+  bool ctrl = false;
+  bool shift = false;
+  QueryModifierKeyStates(alt, ctrl, shift);
+  input_router_.SetModifierStates(alt, ctrl, shift);
 }
 
 int32_t Application::GetKeyboardState() {
-  return (alt_ * WB_KBSTATE_ALT) | (ctrl_ * WB_KBSTATE_CTRL) |
-         (shift_ * WB_KBSTATE_SHIFT);
+  return input_router_.GetKeyboardState();
 }
 
 int32_t Application::GetInitialKeyboardDelay() {
@@ -240,11 +231,14 @@ Point MousePosFromLParam(LPARAM lParam) {
 
 void Application::ReleaseOSMouseCapture() {
   struct ScopedFlag {
-    bool& flag;
+    InputRouter& router;
     bool prev;
-    explicit ScopedFlag(bool& f) : flag(f), prev(f) { flag = true; }
-    ~ScopedFlag() { flag = prev; }
-  } guard(releasing_os_capture_);
+    explicit ScopedFlag(InputRouter& r)
+        : router(r), prev(r.IsReleasingOSCapture()) {
+      router.SetReleasingOSCapture(true);
+    }
+    ~ScopedFlag() { router.SetReleasingOSCapture(prev); }
+  } guard(input_router_);
   SetMouseCapture(false);
 }
 
@@ -254,29 +248,18 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
       if (LOWORD(wParam)) {
         UpdateControlKeyStates();
       } else {
-        left_ = false;
-        right_ = false;
-        middle_ = false;
-        click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
-        ReleaseCapture();
-        ReleaseOSMouseCapture();
+        input_router_.OnCancelInput(*this, destroying_,
+                                    /*release_os_capture=*/true);
       }
       break;
     case WM_CANCELMODE:
-      left_ = false;
-      right_ = false;
-      middle_ = false;
-      click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
-      ReleaseCapture();
-      ReleaseOSMouseCapture();
+      input_router_.OnCancelInput(*this, destroying_,
+                                  /*release_os_capture=*/true);
       break;
     case WM_CAPTURECHANGED:
-      if (releasing_os_capture_) break;
-      left_ = false;
-      right_ = false;
-      middle_ = false;
-      click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
-      ReleaseCapture();
+      if (input_router_.IsReleasingOSCapture()) break;
+      input_router_.OnCancelInput(*this, destroying_,
+                                  /*release_os_capture=*/false);
       break;
     case WM_MOUSEMOVE: {
       const Point ap = MousePosFromLParam(lParam);
@@ -284,79 +267,63 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     } break;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
-      left_ = true;
-
       SetMouseCapture(true);
       const Point ap = MousePosFromLParam(lParam);
       Send(Message(this, WBM_LEFTBUTTONDOWN, 0, ap.x, ap.y));
-
       if (uMsg == WM_LBUTTONDBLCLK) {
         Send(Message(this, WBM_LEFTBUTTONDBLCLK, 0, ap.x, ap.y));
       }
-
-      click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_LEFT;
-      next_repeated_click_time_ =
-          static_cast<int64_t>(global_timer.GetTime()) +
-          static_cast<int64_t>(GetInitialKeyboardDelay());
+      input_router_.OnMouseButtonDown(
+          MouseClickRepeatMode::WB_MCR_LEFT,
+          static_cast<int64_t>(global_timer.GetTime()),
+          GetInitialKeyboardDelay());
     } break;
     case WM_LBUTTONUP: {
-      left_ = false;
-      if (!left_ && !right_ && !middle_) ReleaseOSMouseCapture();
+      if (input_router_.OnMouseButtonUp(MouseClickRepeatMode::WB_MCR_LEFT)) {
+        ReleaseOSMouseCapture();
+      }
       const Point ap = MousePosFromLParam(lParam);
       Send(Message(this, WBM_LEFTBUTTONUP, 0, ap.x, ap.y));
-      if (click_repeater_mode_ == MouseClickRepeatMode::WB_MCR_LEFT) {
-        click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
-      }
     } break;
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK: {
-      right_ = true;
       SetMouseCapture(true);
       const Point ap = MousePosFromLParam(lParam);
       Send(Message(this, WBM_RIGHTBUTTONDOWN, 0, ap.x, ap.y));
-
       if (uMsg == WM_RBUTTONDBLCLK) {
         Send(Message(this, WBM_RIGHTBUTTONDBLCLK, 0, ap.x, ap.y));
       }
-
-      click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_RIGHT;
-      next_repeated_click_time_ =
-          static_cast<int64_t>(global_timer.GetTime()) +
-          static_cast<int64_t>(GetInitialKeyboardDelay());
+      input_router_.OnMouseButtonDown(
+          MouseClickRepeatMode::WB_MCR_RIGHT,
+          static_cast<int64_t>(global_timer.GetTime()),
+          GetInitialKeyboardDelay());
     } break;
     case WM_RBUTTONUP: {
-      right_ = false;
-      if (!left_ && !right_ && !middle_) ReleaseOSMouseCapture();
+      if (input_router_.OnMouseButtonUp(MouseClickRepeatMode::WB_MCR_RIGHT)) {
+        ReleaseOSMouseCapture();
+      }
       const Point ap = MousePosFromLParam(lParam);
       Send(Message(this, WBM_RIGHTBUTTONUP, 0, ap.x, ap.y));
-      if (click_repeater_mode_ == MouseClickRepeatMode::WB_MCR_RIGHT) {
-        click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
-      }
     } break;
     case WM_MBUTTONDOWN:
     case WM_MBUTTONDBLCLK: {
-      middle_ = true;
       SetMouseCapture(true);
       const Point ap = MousePosFromLParam(lParam);
       Send(Message(this, WBM_MIDDLEBUTTONDOWN, 0, ap.x, ap.y));
-
       if (uMsg == WM_MBUTTONDBLCLK) {
         Send(Message(this, WBM_MIDDLEBUTTONDBLCLK, 0, ap.x, ap.y));
       }
-
-      click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_MIDDLE;
-      next_repeated_click_time_ =
-          static_cast<int64_t>(global_timer.GetTime()) +
-          static_cast<int64_t>(GetInitialKeyboardDelay());
+      input_router_.OnMouseButtonDown(
+          MouseClickRepeatMode::WB_MCR_MIDDLE,
+          static_cast<int64_t>(global_timer.GetTime()),
+          GetInitialKeyboardDelay());
     } break;
     case WM_MBUTTONUP: {
-      middle_ = false;
-      if (!left_ && !right_ && !middle_) ReleaseOSMouseCapture();
+      if (input_router_.OnMouseButtonUp(MouseClickRepeatMode::WB_MCR_MIDDLE)) {
+        ReleaseOSMouseCapture();
+      }
       const Point ap = MousePosFromLParam(lParam);
       Send(Message(this, WBM_MIDDLEBUTTONUP, 0, ap.x, ap.y));
-      if (click_repeater_mode_ == MouseClickRepeatMode::WB_MCR_MIDDLE) {
-        click_repeater_mode_ = MouseClickRepeatMode::WB_MCR_OFF;
-      }
     } break;
     case WM_MOUSEWHEEL: {
       Send(Message(this, WBM_MOUSEWHEEL, 0,
@@ -366,13 +333,13 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     case WM_KEYDOWN:
       if (wParam == VK_CONTROL || wParam == VK_LCONTROL ||
           wParam == VK_RCONTROL) {
-        ctrl_ = true;
+        input_router_.SetCtrl(true);
       }
       if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-        shift_ = true;
+        input_router_.SetShift(true);
       }
       if (wParam == VK_MENU || wParam == VK_LMENU || wParam == VK_RMENU) {
-        alt_ = true;
+        input_router_.SetAlt(true);
       }
 
       Send(Message(
@@ -383,13 +350,13 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     case WM_KEYUP:
       if (wParam == VK_CONTROL || wParam == VK_LCONTROL ||
           wParam == VK_RCONTROL) {
-        ctrl_ = false;
+        input_router_.SetCtrl(false);
       }
       if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-        shift_ = false;
+        input_router_.SetShift(false);
       }
       if (wParam == VK_MENU || wParam == VK_LMENU || wParam == VK_RMENU) {
-        alt_ = false;
+        input_router_.SetAlt(false);
       }
 
       switch (wParam) {
@@ -442,7 +409,7 @@ bool Application::Initialize(const renderer::WindowParameters& WindowParams) {
 Widget* Application::GetRoot() { return root_.get(); }
 
 Widget* Application::GetFocusItem() {
-  if (Widget* focused = ResolveItem(focused_item_guid_)) {
+  if (Widget* focused = ResolveItem(input_router_.GetFocusedItemGuid())) {
     return focused;
   }
   return root_.get();
@@ -450,10 +417,10 @@ Widget* Application::GetFocusItem() {
 
 void Application::SetFocusedItem(Widget* item) {
   if (!item || item->MarkedForDeletion()) {
-    focused_item_guid_ = 0;
+    input_router_.SetFocusedItemGuid(0);
     return;
   }
-  focused_item_guid_ = item->GetGuid();
+  input_router_.SetFocusedItemGuid(item->GetGuid());
 }
 
 bool Application::HandleMessages() {
@@ -462,27 +429,11 @@ bool Application::HandleMessages() {
   global_timer.Update();
 
   // mouse click repeater
-  if (click_repeater_mode_ != MouseClickRepeatMode::WB_MCR_OFF) {
-    if (global_timer.GetTime() > next_repeated_click_time_) {
-      Point ap = GetClientMousePos();
-
-      switch (click_repeater_mode_) {
-        case MouseClickRepeatMode::WB_MCR_LEFT:
-          Send(Message(this, WBM_LEFTBUTTONREPEAT, 0, ap.x, ap.y));
-          break;
-        case MouseClickRepeatMode::WB_MCR_RIGHT:
-          Send(Message(this, WBM_RIGHTBUTTONREPEAT, 0, ap.x, ap.y));
-          break;
-        case MouseClickRepeatMode::WB_MCR_MIDDLE:
-          Send(Message(this, WBM_MIDDLEBUTTONREPEAT, 0, ap.x, ap.y));
-          break;
-        case MouseClickRepeatMode::WB_MCR_OFF:
-          break;
-      }
-      next_repeated_click_time_ =
-          static_cast<int64_t>(global_timer.GetTime()) +
-          static_cast<int64_t>(GetKeyboardRepeatTime());
-    }
+  const MessageType repeat_msg = input_router_.PollClickRepeat(
+      static_cast<int64_t>(global_timer.GetTime()), GetKeyboardRepeatTime());
+  if (repeat_msg != WBM_NONE) {
+    const Point ap = GetClientMousePos();
+    Send(Message(this, repeat_msg, 0, ap.x, ap.y));
   }
 
   if (!WindowHandlerPlatform::HandleMessages()) return false;
@@ -518,7 +469,7 @@ void Application::UnRegisterItem(Widget* Item) {
   if (!Item) return;
   Widget* capture = GetMouseCaptureItem();
   if (capture && (capture == Item || capture->FindItemInParentTree(Item))) {
-    mouse_capture_item_guid_ = 0;
+    input_router_.SetMouseCaptureGuid(0);
   }
 
   Widget* current_mouse = GetMouseItem();
@@ -526,7 +477,7 @@ void Application::UnRegisterItem(Widget* Item) {
       current_mouse &&
       (current_mouse == Item || current_mouse->FindItemInParentTree(Item));
 
-  Widget* current_focus = ResolveItem(focused_item_guid_);
+  Widget* current_focus = ResolveItem(input_router_.GetFocusedItemGuid());
   const bool was_focused_item =
       current_focus &&
       (current_focus == Item || current_focus->FindItemInParentTree(Item));
@@ -538,7 +489,7 @@ void Application::UnRegisterItem(Widget* Item) {
     if (surviving && ResolveItem(surviving->GetGuid()) != surviving) {
       surviving = nullptr;
     }
-    focused_item_guid_ = surviving ? surviving->GetGuid() : 0;
+    input_router_.SetFocusedItemGuid(surviving ? surviving->GetGuid() : 0);
   }
 
   if (was_mouse_item) {
@@ -546,7 +497,7 @@ void Application::UnRegisterItem(Widget* Item) {
     if (surviving && ResolveItem(surviving->GetGuid()) != surviving) {
       surviving = nullptr;
     }
-    mouse_item_guid_ = surviving ? surviving->GetGuid() : 0;
+    input_router_.SetMouseItemGuid(surviving ? surviving->GetGuid() : 0);
   }
 
   // Read cached screen_rect_ directly rather than calling virtual
@@ -573,20 +524,20 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
     if (!node) return;
     Widget* capture = GetMouseCaptureItem();
     if (capture && (capture == node || capture->FindItemInParentTree(node))) {
-      mouse_capture_item_guid_ = 0;
+      input_router_.SetMouseCaptureGuid(0);
     }
 
     Widget* current_mouse = GetMouseItem();
     if (current_mouse &&
         (current_mouse == node || current_mouse->FindItemInParentTree(node))) {
-      mouse_item_guid_ = 0;
+      input_router_.SetMouseItemGuid(0);
       was_mouse_item = true;
     }
 
-    Widget* current_focus = ResolveItem(focused_item_guid_);
+    Widget* current_focus = ResolveItem(input_router_.GetFocusedItemGuid());
     if (current_focus &&
         (current_focus == node || current_focus->FindItemInParentTree(node))) {
-      focused_item_guid_ = 0;
+      input_router_.SetFocusedItemGuid(0);
       was_focused_item = true;
     }
 
@@ -612,10 +563,12 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
       surviving_parent = nullptr;
     }
     if (was_mouse_item) {
-      mouse_item_guid_ = surviving_parent ? surviving_parent->GetGuid() : 0;
+      input_router_.SetMouseItemGuid(
+          surviving_parent ? surviving_parent->GetGuid() : 0);
     }
     if (was_focused_item) {
-      focused_item_guid_ = surviving_parent ? surviving_parent->GetGuid() : 0;
+      input_router_.SetFocusedItemGuid(
+          surviving_parent ? surviving_parent->GetGuid() : 0);
     }
   }
 
@@ -701,84 +654,15 @@ void Application::Send(const Message& message) {
 }
 
 Widget* Application::SetCapture(Widget* Capturer) {
-  Widget* old = GetMouseCaptureItem();
-  if (Capturer && Capturer->MarkedForDeletion()) {
-    return old;
-  }
-  mouse_capture_item_guid_ = Capturer ? Capturer->GetGuid() : 0;
-  if (old && old != Capturer && !destroying_ && !old->MarkedForDeletion()) {
-    old->OnCaptureLost();
-  }
-  return old;
+  return input_router_.SetCapture(*this, Capturer, destroying_);
 }
 
 bool Application::ReleaseCapture() {
-  Widget* old = GetMouseCaptureItem();
-  mouse_capture_item_guid_ = 0;
-  if (old && !destroying_ && !old->MarkedForDeletion()) {
-    old->OnCaptureLost();
-  }
-  return true;
+  return input_router_.ReleaseCapture(*this, destroying_);
 }
 
 void Application::UpdateMouseItem() {
-  if (destroying_) return;
-  if (updating_mouse_item_) {
-    mouse_item_update_pending_ = true;
-    return;
-  }
-
-  updating_mouse_item_ = true;
-  struct UpdateMouseItemGuard {
-    bool& active;
-    ~UpdateMouseItemGuard() { active = false; }
-  } guard{updating_mouse_item_};
-
-  constexpr int kMaxMouseUpdatePasses = 16;
-  for (int pass = 0; pass < kMaxMouseUpdatePasses; ++pass) {
-    mouse_item_update_pending_ = false;
-    if (destroying_) break;
-
-    Widget* const mouse_item_old = GetMouseItem();
-    Widget* const mouse_item_new = GetItemUnderMouse(mouse_pos_, WBM_MOUSEMOVE);
-    mouse_item_guid_ = mouse_item_new ? mouse_item_new->GetGuid() : 0;
-
-    if (mouse_item_new != mouse_item_old) {
-      std::vector<WBGUID> leave_guids;
-      for (Widget* old_item = mouse_item_old; old_item;
-           old_item = old_item->GetParent()) {
-        if (!mouse_item_new ||
-            !mouse_item_new->FindItemInParentTree(old_item)) {
-          leave_guids.push_back(old_item->GetGuid());
-        }
-      }
-
-      std::vector<WBGUID> enter_guids;
-      for (Widget* new_item = mouse_item_new; new_item;
-           new_item = new_item->GetParent()) {
-        if (!mouse_item_old ||
-            !mouse_item_old->FindItemInParentTree(new_item)) {
-          enter_guids.push_back(new_item->GetGuid());
-        }
-      }
-
-      for (WBGUID guid : leave_guids) {
-        if (destroying_) break;
-        Widget* item = ResolveItem(guid);
-        if (!item || item->MarkedForDeletion()) continue;
-        item->OnMouseLeave();
-      }
-
-      for (WBGUID guid : enter_guids) {
-        if (destroying_) break;
-        Widget* item = ResolveItem(guid);
-        if (!item || item->MarkedForDeletion()) continue;
-        item->OnMouseEnter();
-      }
-    }
-
-    if (!mouse_item_update_pending_) break;
-  }
+  input_router_.UpdateHover(*this, mouse_pos_, destroying_);
 }
 
 void Application::CleanTrash() {
@@ -791,10 +675,12 @@ void Application::CleanTrash() {
   }
 }
 
-Widget* Application::GetMouseItem() { return ResolveItem(mouse_item_guid_); }
+Widget* Application::GetMouseItem() {
+  return ResolveItem(input_router_.GetMouseItemGuid());
+}
 
 Widget* Application::GetMouseCaptureItem() {
-  return ResolveItem(mouse_capture_item_guid_);
+  return ResolveItem(input_router_.GetMouseCaptureGuid());
 }
 
 bool Application::InitFont(std::string_view FontName, FontDescription* Font) {

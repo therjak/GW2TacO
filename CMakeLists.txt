@@ -320,6 +320,7 @@ set(Whiteboard_Source_Files
     "src/white_board/draw_api.cpp"
     "src/white_board/font.cpp"
     "src/white_board/gui_item.cpp"
+    "src/white_board/input_router.cpp"
     "src/white_board/label.cpp"
     "src/white_board/message.cpp"
     "src/white_board/root.cpp"
@@ -569,6 +570,7 @@ target_sources(whiteboard
             src/white_board/draw_api.ixx
             src/white_board/font.ixx
             src/white_board/gui_item.ixx
+            src/white_board/input_router.ixx
             src/white_board/label.ixx
             src/white_board/message.ixx
             src/white_board/message_enum.ixx

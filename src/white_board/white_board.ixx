@@ -9,6 +9,7 @@ export import :css_item;
 export import :draw_api;
 export import :font;
 export import :gui_item;
+export import :input_router;
 export import :label;
 export import :message;
 export import :message_enum;
