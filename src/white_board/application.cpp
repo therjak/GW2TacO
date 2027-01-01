@@ -143,10 +143,14 @@ void Application::ProcessMessage(Message& message) {
     }
 
     if (mouse_capture_item_) {
-      // mouse messages are captured by this item, send
-      // them directly there
-      mouse_capture_item_->MessageProc(message);
-      return;
+      if (mouse_capture_item_->MarkedForDeletion()) {
+        mouse_capture_item_ = nullptr;
+      } else {
+        // mouse messages are captured by this item, send
+        // them directly there
+        mouse_capture_item_->MessageProc(message);
+        return;
+      }
     }
 
     Widget* mi = GetItemUnderMouse(mouse_pos_, message.Get());
@@ -662,6 +666,9 @@ void Application::Send(const Message& message) {
 }
 
 Widget* Application::SetCapture(Widget* Capturer) {
+  if (Capturer && Capturer->MarkedForDeletion()) {
+    return mouse_capture_item_;
+  }
   Widget* old = mouse_capture_item_;
   mouse_capture_item_ = Capturer;
   if (old && old != Capturer && !destroying_ && !old->MarkedForDeletion()) {
