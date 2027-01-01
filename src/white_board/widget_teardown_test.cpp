@@ -395,5 +395,162 @@ TEST(WidgetTeardownTest, RemoveChildUnregistersSubtreeBeforeMovingToTrash) {
   EXPECT_TRUE(child_destroyed);
 }
 
+class HoverCallbackWidget : public Widget {
+ public:
+  static HoverCallbackWidget* CreateChild(Widget* parent, const Rect& pos) {
+    auto widget = std::make_unique<HoverCallbackWidget>();
+    widget->Initialize(parent, pos);
+    HoverCallbackWidget* raw = widget.get();
+    parent->AddChild(std::move(widget));
+    return raw;
+  }
+
+  void SetOnEnter(std::function<void()> cb) { on_enter_ = std::move(cb); }
+  void SetOnLeave(std::function<void()> cb) { on_leave_ = std::move(cb); }
+
+  int enter_count() const { return enter_count_; }
+  int leave_count() const { return leave_count_; }
+
+  void OnMouseEnter() override {
+    ++enter_count_;
+    if (on_enter_) on_enter_();
+  }
+
+  void OnMouseLeave() override {
+    ++leave_count_;
+    if (on_leave_) on_leave_();
+  }
+
+ private:
+  int enter_count_ = 0;
+  int leave_count_ = 0;
+  std::function<void()> on_enter_;
+  std::function<void()> on_leave_;
+};
+
+TEST(WidgetTeardownTest,
+     UpdateMouseItemHandlesSelfDestructionInOnMouseLeaveAndNotifiesParent) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* old_parent =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100));
+  HoverCallbackWidget* old_leaf =
+      HoverCallbackWidget::CreateChild(old_parent, Rect(0, 0, 100, 100));
+  HoverCallbackWidget* other =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(200, 0, 300, 100));
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), old_leaf);
+
+  const WBGUID leaf_guid = old_leaf->GetGuid();
+  old_leaf->SetOnLeave([&] {
+    old_leaf->MarkForDeletion();
+    app.FlushTrash();
+  });
+
+  app.SetMousePosForTest(Point(250, 50));
+  app.RefreshMouseItem();
+
+  EXPECT_EQ(app.FindItemByGuid(leaf_guid), nullptr);
+  EXPECT_EQ(old_parent->leave_count(), 1);
+  EXPECT_EQ(other->enter_count(), 1);
+  EXPECT_EQ(app.GetMouseItem(), other);
+}
+
+TEST(WidgetTeardownTest,
+     UpdateMouseItemSkipsOnMouseEnterForWidgetDestroyedDuringOnMouseLeave) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* old_widget =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100));
+  HoverCallbackWidget* fallback =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(200, 0, 300, 100));
+  HoverCallbackWidget* target =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(200, 0, 300, 100));
+
+  bool target_entered = false;
+  target->SetOnEnter([&] { target_entered = true; });
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), old_widget);
+  ASSERT_EQ(fallback->enter_count(), 0);
+
+  const WBGUID target_guid = target->GetGuid();
+  old_widget->SetOnLeave([&] {
+    target->MarkForDeletion();
+    app.FlushTrash();
+  });
+
+  app.SetMousePosForTest(Point(250, 50));
+  app.RefreshMouseItem();
+
+  EXPECT_EQ(app.FindItemByGuid(target_guid), nullptr);
+  EXPECT_FALSE(target_entered);
+  EXPECT_EQ(fallback->enter_count(), 1);
+  EXPECT_EQ(app.GetMouseItem(), fallback);
+}
+
+TEST(WidgetTeardownTest,
+     UpdateMouseItemSkipsDestroyedParentDuringOnMouseLeave) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* old_parent =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100));
+  HoverCallbackWidget* old_leaf =
+      HoverCallbackWidget::CreateChild(old_parent, Rect(0, 0, 100, 100));
+  HoverCallbackWidget* other =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(200, 0, 300, 100));
+
+  bool parent_left = false;
+  old_parent->SetOnLeave([&] { parent_left = true; });
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+  ASSERT_EQ(app.GetMouseItem(), old_leaf);
+
+  const WBGUID parent_guid = old_parent->GetGuid();
+  old_leaf->SetOnLeave([&] {
+    old_parent->MarkForDeletion();
+    app.FlushTrash();
+  });
+
+  app.SetMousePosForTest(Point(250, 50));
+  app.RefreshMouseItem();
+
+  EXPECT_EQ(app.FindItemByGuid(parent_guid), nullptr);
+  EXPECT_FALSE(parent_left);
+  EXPECT_EQ(other->enter_count(), 1);
+  EXPECT_EQ(app.GetMouseItem(), other);
+}
+
+TEST(WidgetTeardownTest,
+     UpdateMouseItemReconcilesWidgetAddedDuringOnMouseEnter) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* base =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 100, 100));
+  HoverCallbackWidget* overlay = nullptr;
+
+  base->SetOnEnter([&] {
+    if (!overlay) {
+      overlay = HoverCallbackWidget::CreateChild(base, Rect(0, 0, 100, 100));
+    }
+  });
+
+  app.SetMousePosForTest(Point(50, 50));
+  app.RefreshMouseItem();
+
+  ASSERT_NE(overlay, nullptr);
+  EXPECT_EQ(base->enter_count(), 1);
+  EXPECT_EQ(overlay->enter_count(), 1);
+  EXPECT_EQ(app.GetMouseItem(), overlay);
+}
+
 }  // namespace
 }  // namespace gui

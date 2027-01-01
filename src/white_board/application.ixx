@@ -192,6 +192,8 @@ class Application : public renderer::WindowHandlerPlatform {
   bool alt_, ctrl_, shift_, left_, middle_, right_;
   bool vsync_;
   bool destroying_ = false;
+  bool updating_mouse_item_ = false;
+  bool mouse_item_update_pending_ = false;
   std::string screen_shot_name_;
   MouseClickRepeatMode click_repeater_mode_;
   int64_t next_repeated_click_time_{};
