@@ -233,5 +233,39 @@ TEST(AtlasTest, InvalidDimensionsDoNotDereferenceNullOnPackOptimizeOrReset) {
   }
 }
 
+TEST(AtlasTest, OptimizeFailureStillPacksWhitePixelAndUpdatesPosition) {
+  // 16x16 atlas: can hold the 2x2 white pixel plus one 14x14 image, but not
+  // two 14x14 images.
+  Atlas atlas(16, 16);
+  std::vector<uint8_t> pixels(14 * 14 * 4, 0xAA);
+
+  const AtlasHandle h1 = atlas.AddImage(pixels.data(), 14, 14, Rect(0, 0, 14, 14));
+  const AtlasHandle h2 = atlas.AddImage(pixels.data(), 14, 14, Rect(0, 0, 14, 14));
+  ASSERT_NE(h1, 0);
+  ASSERT_NE(h2, 0);
+
+  // Mark h1 required, Reset() (which keeps required_ flags), then mark h2
+  // required so both 14x14 images are required simultaneously.
+  Rect uv1, uv2;
+  ASSERT_TRUE(atlas.RequestImageUse(h1, &uv1));
+  ASSERT_TRUE(atlas.Reset());
+  ASSERT_TRUE(atlas.RequestImageUse(h2, &uv2));
+
+  // Optimize must fail because both required 14x14 images cannot fit, yet the
+  // internal 2x2 white pixel must still be packed at (0, 0) with UV (1, 1).
+  EXPECT_FALSE(atlas.Optimize());
+  const math::Vector2 wp = atlas.GetWhitePixelUV();
+  EXPECT_FLOAT_EQ(wp.x, 1.0f);
+  EXPECT_FLOAT_EQ(wp.y, 1.0f);
+
+  // One of the two 14x14 images was packed before failure and must not overlap
+  // the 2x2 white pixel.
+  const bool h1_packed = atlas.RequestImageUse(h1, &uv1);
+  const bool h2_packed = atlas.RequestImageUse(h2, &uv2);
+  EXPECT_TRUE(h1_packed || h2_packed);
+  if (h1_packed) EXPECT_FALSE(uv1.Intersects(Rect(0, 0, 2, 2)));
+  if (h2_packed) EXPECT_FALSE(uv2.Intersects(Rect(0, 0, 2, 2)));
+}
+
 }  // namespace
 }  // namespace gui
