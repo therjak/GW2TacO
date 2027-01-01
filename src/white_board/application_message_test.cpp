@@ -142,5 +142,35 @@ TEST(ApplicationMessageTest,
   }
 }
 
+class DestroyFlagWidget : public Widget {
+ public:
+  explicit DestroyFlagWidget(bool* destroyed) : destroyed_(destroyed) {}
+  ~DestroyFlagWidget() override { *destroyed_ = true; }
+
+ private:
+  bool* destroyed_;
+};
+
+TEST(ApplicationMessageTest,
+     DisplayWithoutDeviceOrRootCleansTrashWithoutCrashing) {
+  TestApplication app;
+
+  // Null root_, null device_, and null API must not crash.
+  app.Display(nullptr);
+  app.Display();
+
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+  bool destroyed = false;
+  auto child = std::make_unique<DestroyFlagWidget>(&destroyed);
+  child->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
+  Widget* raw = child.get();
+  app.GetRoot()->AddChild(std::move(child));
+  raw->MarkForDeletion();
+
+  ASSERT_FALSE(destroyed);
+  app.Display(nullptr);
+  EXPECT_TRUE(destroyed);
+}
+
 }  // namespace
 }  // namespace gui
