@@ -236,5 +236,20 @@ TEST(DrawAPITest, DrawAtlasElementRotatedAppliesOffsetOnce) {
   EXPECT_FLOAT_EQ(vertices[3].pos.y, 90.0f);
 }
 
+TEST(DrawAPITest, MaxBatchVerticesAlignsToPrimitiveStride) {
+  const size_t rect_batch = DrawAPI::MaxBatchVertices(DrawMode::WBD_RECTANGLES);
+  const size_t line_batch = DrawAPI::MaxBatchVertices(DrawMode::WBD_LINES);
+  const size_t tri_batch = DrawAPI::MaxBatchVertices(DrawMode::WBD_TRIANGLES);
+
+  EXPECT_GT(rect_batch, 0u);
+  EXPECT_EQ(rect_batch % 4u, 0u);
+  EXPECT_GT(line_batch, 0u);
+  EXPECT_EQ(line_batch % 2u, 0u);
+  EXPECT_GT(tri_batch, 0u);
+  EXPECT_EQ(tri_batch % 3u, 0u);
+  EXPECT_LE(tri_batch, rect_batch);
+  EXPECT_EQ(tri_batch, 16383u);
+}
+
 }  // namespace
 }  // namespace gui
