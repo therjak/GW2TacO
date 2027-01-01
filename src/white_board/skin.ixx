@@ -4,7 +4,6 @@ module;
 #include <deque>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include "src/base/color.h"
@@ -81,7 +80,23 @@ class PositionDescriptor {
   bool IsAutoResizer();
 
  private:
-  std::unordered_map<PositionType, MetricValue> positions_;
+  static constexpr size_t kPositionTypeCount = 10;
+
+  static bool IsValidPositionType(PositionType p) {
+    return static_cast<size_t>(p) < kPositionTypeCount;
+  }
+  bool IsSetAt(PositionType p) const {
+    return IsValidPositionType(p) && set_[static_cast<size_t>(p)];
+  }
+  MetricValue& PositionAt(PositionType p) {
+    return positions_[static_cast<size_t>(p)];
+  }
+  const MetricValue& PositionAt(PositionType p) const {
+    return positions_[static_cast<size_t>(p)];
+  }
+
+  std::array<bool, kPositionTypeCount> set_ = {false};
+  std::array<MetricValue, kPositionTypeCount> positions_;
 };
 
 class PositionDescriptorPixels {
@@ -116,8 +131,6 @@ enum class RectSide : uint8_t {
 class SkinElement {
  public:
   SkinElement();
-  SkinElement(const SkinElement& Copy);
-  SkinElement& operator=(const SkinElement& Copy);
 
   void SetHandle(AtlasHandle h);
   void SetBehavior(int32_t Axis, SkinElementBehavior Behavior);
@@ -157,9 +170,7 @@ class MosaicImage {
 
 class Mosaic {
  public:
-  Mosaic();
-  Mosaic(const Mosaic& Copy);
-  Mosaic& operator=(const Mosaic& Copy);
+  Mosaic() = default;
 
   void SetName(std::string_view Name);
   std::string& GetName();

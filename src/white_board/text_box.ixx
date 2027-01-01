@@ -30,10 +30,6 @@ class TextBox;
 class TextBoxHistoryEntry {
   friend class TextBox;
 
- public:
-  TextBoxHistoryEntry();
-  virtual ~TextBoxHistoryEntry();
-
  private:
   bool remove_ = false;
   bool grouped_with_prev_ = false;
@@ -125,7 +121,7 @@ class TextBox : public GuiType<"textbox", Widget> {
   void SetTextInternal(std::string_view val, bool EnableUndo = false,
                        bool nonHumanInteraction = false);
 
-  std::vector<std::unique_ptr<TextBoxHistoryEntry>> history_;
+  std::vector<TextBoxHistoryEntry> history_;
   uint32_t history_position_ = 0;
 
   int32_t higlight_start_time_ = 0;

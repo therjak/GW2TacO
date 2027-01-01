@@ -84,44 +84,38 @@ Rect PositionDescriptor::GetPosition(Size ParentSize, Size ContentSize,
   int32_t Right = 0;
   int32_t Bottom = 0;
 
-  const bool WidthSet =
-      positions_.find(PositionType::WB_WIDTH) != positions_.end();
-  const bool HeightSet =
-      positions_.find(PositionType::WB_HEIGHT) != positions_.end();
-  const bool TopSet =
-      positions_.find(PositionType::WB_MARGIN_TOP) != positions_.end();
-  const bool LeftSet =
-      positions_.find(PositionType::WB_MARGIN_LEFT) != positions_.end();
-  const bool RightSet =
-      positions_.find(PositionType::WB_MARGIN_RIGHT) != positions_.end();
-  const bool BottomSet =
-      positions_.find(PositionType::WB_MARGIN_BOTTOM) != positions_.end();
+  const bool WidthSet = IsSetAt(PositionType::WB_WIDTH);
+  const bool HeightSet = IsSetAt(PositionType::WB_HEIGHT);
+  const bool TopSet = IsSetAt(PositionType::WB_MARGIN_TOP);
+  const bool LeftSet = IsSetAt(PositionType::WB_MARGIN_LEFT);
+  const bool RightSet = IsSetAt(PositionType::WB_MARGIN_RIGHT);
+  const bool BottomSet = IsSetAt(PositionType::WB_MARGIN_BOTTOM);
 
   if (WidthSet) {
-    Width = static_cast<int32_t>(positions_[PositionType::WB_WIDTH].GetValue(
+    Width = static_cast<int32_t>(PositionAt(PositionType::WB_WIDTH).GetValue(
         static_cast<float>(ParentSize.x), ContentSize.x));
   }
   if (HeightSet) {
-    Height = static_cast<int32_t>(positions_[PositionType::WB_HEIGHT].GetValue(
+    Height = static_cast<int32_t>(PositionAt(PositionType::WB_HEIGHT).GetValue(
         static_cast<float>(ParentSize.y), ContentSize.y));
   }
   if (TopSet) {
-    Top = static_cast<int32_t>(positions_[PositionType::WB_MARGIN_TOP].GetValue(
+    Top = static_cast<int32_t>(PositionAt(PositionType::WB_MARGIN_TOP).GetValue(
         static_cast<float>(ParentSize.y), 0));
   }
   if (LeftSet) {
     Left =
-        static_cast<int32_t>(positions_[PositionType::WB_MARGIN_LEFT].GetValue(
+        static_cast<int32_t>(PositionAt(PositionType::WB_MARGIN_LEFT).GetValue(
             static_cast<float>(ParentSize.x), 0));
   }
   if (RightSet) {
     Right =
-        static_cast<int32_t>(positions_[PositionType::WB_MARGIN_RIGHT].GetValue(
+        static_cast<int32_t>(PositionAt(PositionType::WB_MARGIN_RIGHT).GetValue(
             static_cast<float>(ParentSize.x), 0));
   }
   if (BottomSet) {
     Bottom = static_cast<int32_t>(
-        positions_[PositionType::WB_MARGIN_BOTTOM].GetValue(
+        PositionAt(PositionType::WB_MARGIN_BOTTOM).GetValue(
             static_cast<float>(ParentSize.y), 0));
   }
 
@@ -156,8 +150,8 @@ Rect PositionDescriptor::GetPosition(Size ParentSize, Size ContentSize,
 Rect PositionDescriptor::GetPadding(Size ParentSize,
                                     const Rect& BorderSizes) const {
   auto padding_value = [this](PositionType type, float parent_dim) -> int32_t {
-    if (auto it = positions_.find(type); it != positions_.end()) {
-      return static_cast<int32_t>(it->second.GetValue(parent_dim, 0));
+    if (IsSetAt(type)) {
+      return static_cast<int32_t>(PositionAt(type).GetValue(parent_dim, 0));
     }
     return 0;
   };
@@ -182,52 +176,58 @@ Rect PositionDescriptor::GetPadding(Size ParentSize,
 }
 
 void PositionDescriptor::SetMetric(PositionType p, MetricType m, float Value) {
-  positions_[p].SetMetric(m, Value);
+  if (!IsValidPositionType(p)) return;
+  set_[static_cast<size_t>(p)] = true;
+  PositionAt(p).SetMetric(m, Value);
 }
 
 void PositionDescriptor::SetValue(PositionType p, float Relative,
                                   float Pixels) {
-  positions_[p].SetValue(Relative, Pixels);
+  if (!IsValidPositionType(p)) return;
+  set_[static_cast<size_t>(p)] = true;
+  PositionAt(p).SetValue(Relative, Pixels);
 }
 
-void PositionDescriptor::ClearMetrics(PositionType p) { positions_.erase(p); }
+void PositionDescriptor::ClearMetrics(PositionType p) {
+  if (!IsValidPositionType(p)) return;
+  set_[static_cast<size_t>(p)] = false;
+  PositionAt(p) = MetricValue{};
+}
 
 bool PositionDescriptor::IsWidthSet() const {
-  return positions_.find(PositionType::WB_WIDTH) != positions_.end();
+  return IsSetAt(PositionType::WB_WIDTH);
 }
 
 bool PositionDescriptor::IsHeightSet() const {
-  return positions_.find(PositionType::WB_HEIGHT) != positions_.end();
+  return IsSetAt(PositionType::WB_HEIGHT);
 }
 
 int32_t PositionDescriptor::GetWidth(Size ParentSize, Size ContentSize) const {
-  const auto pos = positions_.find(PositionType::WB_WIDTH);
-  if (pos == positions_.end()) {
+  if (!IsSetAt(PositionType::WB_WIDTH)) {
     return 0;
   }
-  return static_cast<int32_t>(
-      pos->second.GetValue(static_cast<float>(ParentSize.x), ContentSize.x));
+  return static_cast<int32_t>(PositionAt(PositionType::WB_WIDTH)
+                                  .GetValue(static_cast<float>(ParentSize.x),
+                                            ContentSize.x));
 }
 
 int32_t PositionDescriptor::GetHeight(Size ParentSize, Size ContentSize) const {
-  const auto pos = positions_.find(PositionType::WB_HEIGHT);
-  if (pos == positions_.end()) {
+  if (!IsSetAt(PositionType::WB_HEIGHT)) {
     return 0;
   }
-  return static_cast<int32_t>(
-      pos->second.GetValue(static_cast<float>(ParentSize.y), ContentSize.y));
+  return static_cast<int32_t>(PositionAt(PositionType::WB_HEIGHT)
+                                  .GetValue(static_cast<float>(ParentSize.y),
+                                            ContentSize.y));
 }
 
 bool PositionDescriptor::IsAutoResizer() {
-  const bool WidthSet =
-      positions_.find(PositionType::WB_WIDTH) != positions_.end();
-  if (WidthSet && positions_[PositionType::WB_WIDTH].IsAutoResizer()) {
+  if (IsSetAt(PositionType::WB_WIDTH) &&
+      PositionAt(PositionType::WB_WIDTH).IsAutoResizer()) {
     return true;
   }
 
-  const bool HeightSet =
-      positions_.find(PositionType::WB_HEIGHT) != positions_.end();
-  if (HeightSet && positions_[PositionType::WB_HEIGHT].IsAutoResizer()) {
+  if (IsSetAt(PositionType::WB_HEIGHT) &&
+      PositionAt(PositionType::WB_HEIGHT).IsAutoResizer()) {
     return true;
   }
 
@@ -235,7 +235,9 @@ bool PositionDescriptor::IsAutoResizer() {
 }
 
 void PositionDescriptor::SetAutoSize(PositionType p) {
-  positions_[p].SetAutoSize(true);
+  if (!IsValidPositionType(p)) return;
+  set_[static_cast<size_t>(p)] = true;
+  PositionAt(p).SetAutoSize(true);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -333,19 +335,6 @@ void Mosaic::SetName(std::string_view name) { name_ = name; }
 
 std::string& Mosaic::GetName() { return name_; }
 
-Mosaic::Mosaic(const Mosaic& Copy)
-    : name_(Copy.name_), images_(Copy.images_), overshoot_(Copy.overshoot_) {}
-
-Mosaic::Mosaic() = default;
-
-Mosaic& Mosaic::operator=(const Mosaic& Copy) {
-  if (&Copy == this) return *this;
-  name_ = Copy.name_;
-  images_ = Copy.images_;
-  overshoot_ = Copy.overshoot_;
-  return *this;
-}
-
 void Mosaic::Flush() { images_.clear(); }
 
 void Mosaic::SetOverShoot(RectSide side, int32_t val) {
@@ -380,20 +369,6 @@ SkinElementBehavior SkinElement::GetBehavior(int32_t Axis) {
   }
   return default_behavior_[Axis];
 }
-
-SkinElement& SkinElement::operator=(const SkinElement& Copy) {
-  if (&Copy == this) return *this;
-  name_ = Copy.name_;
-  handle_ = Copy.handle_;
-  default_behavior_[0] = Copy.default_behavior_[0];
-  default_behavior_[1] = Copy.default_behavior_[1];
-  return *this;
-}
-
-SkinElement::SkinElement(const SkinElement& Copy)
-    : name_(Copy.name_),
-      handle_(Copy.handle_),
-      default_behavior_(Copy.default_behavior_) {}
 
 SkinElement::SkinElement()
     : handle_(0),
