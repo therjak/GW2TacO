@@ -476,7 +476,7 @@ void Widget::DrawBorder(DrawAPI* API) {
 
 void Widget::DrawBorder(DrawAPI* API, const Rect& r,
                         CssPropertyBatch& cssProps) {
-  const auto& crop = API->GetCropRect();
+  const Rect crop = API->GetCropRect();
 
   const Color color =
       cssProps.display_descriptor_.GetColor(GetState(), WB_ITEM_BORDERCOLOR);
