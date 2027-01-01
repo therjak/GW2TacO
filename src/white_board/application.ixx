@@ -142,6 +142,7 @@ class Application : public renderer::WindowHandlerPlatform {
   LRESULT WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
   virtual void UpdateMouseItem();
   void ProcessPendingMessages();
+  void RecordFrameTime(int32_t frame_time_ms);
   void CleanTrash();
   void SetRoot(std::unique_ptr<Root> root) {
     root_ = std::move(root);
