@@ -500,20 +500,25 @@ void Application::Display() { Display(draw_api_.get()); }
 void Application::Display(DrawAPI* API) {
   CleanTrash();
 
+  if (!API || !device_) return;
+
   FinalizeMouseCursor();
   SelectMouseCursor(renderer::MouseCursor::kArrow);
 
-  draw_api_->SetUIRenderState();
+  API->SetUIRenderState();
   device_->Clear(true, true, clear_color_);
   device_->BeginScene();
 
-  draw_api_->SetOffset(root_->GetScreenRect().TopLeft());
-  draw_api_->SetParentCropRect(root_->GetScreenRect());
-  draw_api_->SetCropRect(root_->GetScreenRect());
+  if (atlas_) {
+    atlas_->ClearImageUsageflags();
+  }
 
-  atlas_->ClearImageUsageflags();
-
-  root_->DrawTree(API);
+  if (root_) {
+    API->SetOffset(root_->GetScreenRect().TopLeft());
+    API->SetParentCropRect(root_->GetScreenRect());
+    API->SetCropRect(root_->GetScreenRect());
+    root_->DrawTree(API);
+  }
 
 #ifndef _WIN32
   std::vector<Rect> input_rects;
@@ -528,7 +533,7 @@ void Application::Display(DrawAPI* API) {
   SetKeyboardInteractivity(needs_keyboard);
 #endif
 
-  draw_api_->RenderDisplayList();
+  API->RenderDisplayList();
   device_->EndScene();
   device_->Flip(vsync_);
 
