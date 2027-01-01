@@ -381,5 +381,46 @@ TEST(TextBoxTest, NoSelectionFlagBlocksAllSelectionCreation) {
   EXPECT_EQ(box->GetText(), "hell world");
 }
 
+TEST(TextBoxTest, FactoryParsesBooleanFlagsWithoutBitmaskCorruption) {
+  TestTextBoxApplication app;
+  app.InitHeadlessRoot();
+
+  ASSERT_TRUE(app.LoadXMLLayout(R"(
+    <guidescriptor>
+      <gui id="tb_layout">
+        <textbox id="tb_pos" singleline="2" text="hello" />
+        <textbox id="tb_neg" singleline="-1" text="world" />
+        <textbox id="tb_nosel" singleline="1" selection="0" text="locked" />
+      </gui>
+    </guidescriptor>
+  )"));
+  ASSERT_TRUE(app.GenerateGUI(app.GetRoot(), "tb_layout"));
+
+  auto* tb_pos =
+      dynamic_cast<TextBox*>(app.GetRoot()->FindChildByID("tb_pos"));
+  auto* tb_neg =
+      dynamic_cast<TextBox*>(app.GetRoot()->FindChildByID("tb_neg"));
+  auto* tb_nosel =
+      dynamic_cast<TextBox*>(app.GetRoot()->FindChildByID("tb_nosel"));
+  ASSERT_NE(tb_pos, nullptr);
+  ASSERT_NE(tb_neg, nullptr);
+  ASSERT_NE(tb_nosel, nullptr);
+
+  // Non-0/1 singleline values must set WB_TEXTBOX_SINGLELINE without spilling
+  // into WB_TEXTBOX_NOSELECTION or other flag bits.
+  EXPECT_FALSE(tb_pos->IsHScrollbarEnabled());
+  EXPECT_FALSE(tb_pos->IsVScrollbarEnabled());
+  tb_pos->SetSelection(0, 5);
+  EXPECT_EQ(tb_pos->GetSelectedText(), "hello");
+
+  EXPECT_FALSE(tb_neg->IsHScrollbarEnabled());
+  EXPECT_FALSE(tb_neg->IsVScrollbarEnabled());
+  tb_neg->SetSelection(0, 5);
+  EXPECT_EQ(tb_neg->GetSelectedText(), "world");
+
+  tb_nosel->SetSelection(0, 6);
+  EXPECT_EQ(tb_nosel->GetSelectedText(), "");
+}
+
 }  // namespace
 }  // namespace gui
