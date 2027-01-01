@@ -646,9 +646,47 @@ TEST(WidgetTeardownTest, AddToTrashIgnoresNullAndTransfersOwnership) {
   auto orphan = std::make_unique<HoverCallbackWidget>();
   orphan->Initialize(app.GetRoot(), Rect(0, 0, 50, 50));
   Widget* raw = orphan.get();
+  const WBGUID raw_guid = raw->GetGuid();
+  HoverCallbackWidget* child =
+      HoverCallbackWidget::CreateChild(raw, Rect(0, 0, 25, 25));
+  const WBGUID child_guid = child->GetGuid();
+
+  ASSERT_EQ(app.FindItemByGuid(raw_guid), raw);
+  ASSERT_EQ(app.FindItemByGuid(child_guid), child);
+  app.SetCapture(child);
+  ASSERT_EQ(app.GetMouseCaptureItem(), child);
+
   app.AddToTrash(std::move(orphan));
   EXPECT_EQ(orphan, nullptr);
   EXPECT_TRUE(raw->MarkedForDeletion());
+  EXPECT_TRUE(child->MarkedForDeletion());
+  EXPECT_EQ(app.FindItemByGuid(raw_guid), nullptr);
+  EXPECT_EQ(app.FindItemByGuid(child_guid), nullptr);
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+
+  app.FlushTrash();
+}
+
+TEST(WidgetTeardownTest, MarkedForDeletionPropagatesToDescendants) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  HoverCallbackWidget* parent =
+      HoverCallbackWidget::CreateChild(app.GetRoot(), Rect(0, 0, 200, 200));
+  HoverCallbackWidget* child =
+      HoverCallbackWidget::CreateChild(parent, Rect(0, 0, 100, 100));
+  HoverCallbackWidget* grandchild =
+      HoverCallbackWidget::CreateChild(child, Rect(0, 0, 50, 50));
+
+  EXPECT_FALSE(parent->MarkedForDeletion());
+  EXPECT_FALSE(child->MarkedForDeletion());
+  EXPECT_FALSE(grandchild->MarkedForDeletion());
+
+  parent->MarkForDeletion();
+
+  EXPECT_TRUE(parent->MarkedForDeletion());
+  EXPECT_TRUE(child->MarkedForDeletion());
+  EXPECT_TRUE(grandchild->MarkedForDeletion());
 
   app.FlushTrash();
 }

@@ -515,6 +515,7 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
     surviving_parent = Item->GetParent();
   }
 
+  bool any_erased = false;
   bool was_mouse_item = false;
   bool contained_mouse = false;
 
@@ -525,7 +526,9 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
          mouse_capture_item_->FindItemInParentTree(node))) {
       ReleaseCapture();
     }
-    items_.erase(node->GetGuid());
+    if (items_.erase(node->GetGuid()) > 0) {
+      any_erased = true;
+    }
 
     if (mouse_item_ &&
         (mouse_item_ == node || mouse_item_->FindItemInParentTree(node))) {
@@ -553,7 +556,7 @@ void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
     mouse_item_ = surviving_parent;
   }
 
-  if (!destroying_ && (was_mouse_item || contained_mouse)) {
+  if (!destroying_ && (was_mouse_item || (any_erased && contained_mouse))) {
     UpdateMouseItem();
   }
 }
@@ -769,6 +772,8 @@ bool Application::SetDefaultFont(std::string_view FontName) {
 
 void Application::AddToTrash(std::unique_ptr<Widget> item) {
   if (!item) return;
+  UnRegisterSubtree(item.get());
+  item->MarkSubtreeForDeletion();
   std::scoped_lock l(trash_mutex_);
   trash_.emplace_back(std::move(item));
 }

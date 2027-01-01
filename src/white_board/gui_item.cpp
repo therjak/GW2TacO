@@ -776,6 +776,9 @@ Widget::~Widget() {
 void Widget::AddChild(std::unique_ptr<Widget>&& Item) {
   if (!Item) return;
   Item->parent_ = this;
+  if (marked_for_deletion_.load(std::memory_order_acquire)) {
+    Item->MarkSubtreeForDeletion();
+  }
   children_.emplace_back(std::move(Item));
 }
 
@@ -2466,13 +2469,17 @@ void Widget::SetForcedMouseTransparency(bool transparent) {
   force_mouse_transparent_ = transparent;
 }
 
-bool Widget::MarkedForDeletion() {
-  if (!app_) return false;
-  std::scoped_lock l(app_->trash_mutex_);
-  auto it = std::find_if(
-      app_->trash_.begin(), app_->trash_.end(),
-      [this](const std::unique_ptr<Widget>& i) { return i.get() == this; });
-  return (it != app_->trash_.end());
+void Widget::MarkSubtreeForDeletion() {
+  marked_for_deletion_.store(true, std::memory_order_release);
+  for (auto& child : children_) {
+    if (child) {
+      child->MarkSubtreeForDeletion();
+    }
+  }
+}
+
+bool Widget::MarkedForDeletion() const {
+  return marked_for_deletion_.load(std::memory_order_acquire);
 }
 
 const Widget* Widget::GetMouseItem() const {
