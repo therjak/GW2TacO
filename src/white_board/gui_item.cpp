@@ -670,13 +670,15 @@ void Widget::CollectInputRects(const Rect& crop_rect,
 }
 
 void Widget::SetChildAsTopmost(int32_t Index) {
+  if (Index < 0 || static_cast<size_t>(Index) >= children_.size()) return;
   auto it = children_.begin() + Index;
   std::rotate(it, it + 1, children_.end());
 }
 
 void Widget::SetChildAsBottommost(int32_t Index) {
+  if (Index < 0 || static_cast<size_t>(Index) >= children_.size()) return;
   auto it = children_.begin() + Index;
-  std::rotate(children_.begin(), it, it);
+  std::rotate(children_.begin(), it, it + 1);
 }
 
 void Widget::SetTopmost() {

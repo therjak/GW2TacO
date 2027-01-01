@@ -28,6 +28,8 @@ class TestGuiItem : public Widget {
   }
 
   void CallDrawBorder(DrawAPI* api) { DrawBorder(api); }
+  void CallSetChildAsTopmost(int32_t index) { SetChildAsTopmost(index); }
+  void CallSetChildAsBottommost(int32_t index) { SetChildAsBottommost(index); }
 };
 
 TEST(GuiItemTest, ExplodeValueHandlesEmptyAndTrailingWhitespaceWithoutOOB) {
@@ -73,6 +75,55 @@ TEST(GuiItemTest, DrawBorderRestoresPreviousCropRect) {
   item->CallDrawBorder(&api);
 
   EXPECT_EQ(api.GetCropRect(), initial_crop);
+}
+
+TEST(GuiItemTest, SetChildAsBottommostAndTopmostReorderAndBoundsCheck) {
+  TestGuiItemApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto container_owner = std::make_unique<TestGuiItem>();
+  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestGuiItem* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  auto make_child = [&]() {
+    auto child = std::make_unique<TestGuiItem>();
+    child->Initialize(container, Rect(0, 0, 50, 50));
+    Widget* raw = child.get();
+    container->AddChild(std::move(child));
+    return raw;
+  };
+
+  Widget* a = make_child();
+  Widget* b = make_child();
+  Widget* c = make_child();
+
+  // Move last child to bottommost: [a, b, c] -> [c, a, b]
+  c->SetBottommost();
+  EXPECT_EQ(container->GetChild(0), c);
+  EXPECT_EQ(container->GetChild(1), a);
+  EXPECT_EQ(container->GetChild(2), b);
+
+  // Move middle child to bottommost: [c, a, b] -> [a, c, b]
+  a->SetBottommost();
+  EXPECT_EQ(container->GetChild(0), a);
+  EXPECT_EQ(container->GetChild(1), c);
+  EXPECT_EQ(container->GetChild(2), b);
+
+  // Move bottommost child to topmost: [a, c, b] -> [c, b, a]
+  a->SetTopmost();
+  EXPECT_EQ(container->GetChild(0), c);
+  EXPECT_EQ(container->GetChild(1), b);
+  EXPECT_EQ(container->GetChild(2), a);
+
+  // Out-of-bounds indices must safely no-op.
+  container->CallSetChildAsBottommost(-1);
+  container->CallSetChildAsBottommost(3);
+  container->CallSetChildAsTopmost(-1);
+  container->CallSetChildAsTopmost(3);
+  EXPECT_EQ(container->GetChild(0), c);
+  EXPECT_EQ(container->GetChild(1), b);
+  EXPECT_EQ(container->GetChild(2), a);
 }
 
 }  // namespace
