@@ -20,10 +20,11 @@ namespace gui {
 
 ItemState Button::GetState() {
   ItemState i = Widget::GetState();
+  const Widget* capture = GetMouseCaptureItem();
   if (pushed_) {
     i = IsEnabled() ? WB_STATE_ACTIVE : WB_STATE_DISABLED_ACTIVE;
   } else {
-    if (GetApplication()->GetMouseCaptureItem() == this && MouseOver()) {
+    if (capture == this && MouseOver()) {
       i = WB_STATE_ACTIVE;
     } else {
       if (IsEnabled()) {
@@ -34,9 +35,8 @@ ItemState Button::GetState() {
     }
   }
 
-  if (i == WB_STATE_HOVER && GetApplication()->GetMouseCaptureItem()) {
-    if (GetApplication()->GetMouseCaptureItem() != this &&
-        GetApplication()->GetMouseCaptureItem()->GetType() != "contextmenu") {
+  if (i == WB_STATE_HOVER && capture) {
+    if (capture != this && capture->GetType() != "contextmenu") {
       i = WB_STATE_NORMAL;
     }
   }
@@ -97,13 +97,12 @@ bool Button::MessageProc(const Message& message) {
       return true;
 
     case WBM_LEFTBUTTONUP: {
-      const bool had_capture =
-          (GetApplication()->GetMouseCaptureItem() == this);
+      Application* app = GetApplication();
+      const bool had_capture = (GetMouseCaptureItem() == this);
       if (had_capture) {
-        GetApplication()->ReleaseCapture();
-        if (GetApplication()->GetMouseItem() == this && IsEnabled()) {
-          GetApplication()->Send(
-              Message(GetApplication(), WBM_COMMAND, GetGuid()));
+        (void)ReleaseCapture();
+        if (GetMouseItem() == this && IsEnabled() && app) {
+          app->Send(Message(app, WBM_COMMAND, GetGuid()));
         }
       }
       return true;

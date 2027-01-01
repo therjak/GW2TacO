@@ -196,5 +196,24 @@ TEST(ButtonTest, RightAndMiddleMouseButtonsDoNotCaptureOrFireCommand) {
   EXPECT_EQ(container->command_count(), 1);
 }
 
+TEST(ButtonTest, DetachedButtonAndNullParentCreateAreNullSafe) {
+  Button detached("Detached");
+  EXPECT_EQ(detached.GetState(), WB_STATE_NORMAL);
+  detached.Push(true);
+  EXPECT_EQ(detached.GetState(), WB_STATE_ACTIVE);
+  detached.Enable(false);
+  EXPECT_EQ(detached.GetState(), WB_STATE_DISABLED_ACTIVE);
+
+  Message up(nullptr, WBM_LEFTBUTTONUP, detached.GetGuid(), 0, 0);
+  EXPECT_TRUE(static_cast<Widget&>(detached).MessageProc(up));
+
+  EXPECT_EQ(Button::Create(nullptr, Rect(0, 0, 10, 10), "x"), nullptr);
+  EXPECT_EQ(Label::Create(nullptr, Rect(0, 0, 10, 10), "x"), nullptr);
+  EXPECT_EQ(Box::Create(nullptr, Rect(0, 0, 10, 10)), nullptr);
+  EXPECT_EQ(Window::Create(nullptr, Rect(0, 0, 10, 10), "x"), nullptr);
+  EXPECT_EQ(ContextMenu::Create(nullptr, Rect(0, 0, 10, 10), 0), nullptr);
+  EXPECT_EQ(TextBox::Create(nullptr, Rect(0, 0, 10, 10)), nullptr);
+}
+
 }  // namespace
 }  // namespace gui

@@ -19,10 +19,10 @@ class Button : public GuiType<"button", Widget> {
   Button(std::string_view txt);
   static inline Button* Create(Widget* Parent, const math::Rect& Pos,
                                std::string_view txt = "") {
+    if (!Parent) return nullptr;
     auto p = std::make_unique<Button>(txt);
-    p->Initialize(Parent, Pos);
+    if (!p->Initialize(Parent, Pos)) return nullptr;
     Button* r = p.get();
-    assert(Parent);
     Parent->AddChild(std::move(p));
     return r;
   }

@@ -170,5 +170,22 @@ TEST(SkinTest, MosaicImageRenderPreservesNarrowerActiveCropRect) {
   image.Render(nullptr, Rect(0, 0, 200, 200));
 }
 
+TEST(SkinTest, NullDrawApiIsSafeForSkinElementAndSkinMethods) {
+  Skin skin;
+  skin.AddElement("tile", 1, SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT);
+  const SkinElementId id = skin.GetElementID("tile");
+  ASSERT_NE(id, 0xffffffffu);
+
+  SkinElement* elem = skin.GetElement(id);
+  ASSERT_NE(elem, nullptr);
+  elem->Render(nullptr, Rect(0, 0, 10, 10));
+  EXPECT_EQ(elem->GetElementSize(nullptr), Size(0, 0));
+
+  skin.RenderElement(nullptr, id, Rect(0, 0, 10, 10));
+  skin.RenderElement(nullptr, "tile", Rect(0, 0, 10, 10));
+  EXPECT_EQ(skin.GetElementSize(nullptr, id), Size(0, 0));
+}
+
 }  // namespace
 }  // namespace gui

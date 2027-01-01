@@ -346,6 +346,7 @@ void SkinElement::SetName(std::string_view name) { name_ = name; }
 std::string& SkinElement::GetName() { return name_; }
 
 void SkinElement::Render(DrawAPI* API, const Rect& Pos) {
+  if (!API) return;
   API->DrawAtlasElement(
       handle_, Pos,
       default_behavior_[0] == SkinElementBehavior::WB_SKINBEHAVIOR_TILE,
@@ -386,11 +387,12 @@ SkinElement::SkinElement()
 AtlasHandle SkinElement::GetHandle() { return handle_; }
 
 Size SkinElement::GetElementSize(DrawAPI* API) {
+  if (!API) return Size(0, 0);
   return API->GetAtlasElementSize(handle_);
 }
 
 void Skin::RenderElement(DrawAPI* API, SkinElementId ID, const Rect& Pos) {
-  if (ID == 0xffffffff) return;
+  if (!API || ID == 0xffffffff) return;
 
   const uint32_t idx = ID & 0x7fffffff;
 
@@ -561,7 +563,7 @@ SkinElement* Skin::GetElement(SkinElementId id) {
 }
 
 Size Skin::GetElementSize(DrawAPI* API, SkinElementId ID) {
-  if (ID == 0xffffffff) return Size(0, 0);
+  if (!API || ID == 0xffffffff) return Size(0, 0);
 
   const uint32_t idx = ID & 0x7fffffff;
 

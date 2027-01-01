@@ -19,10 +19,10 @@ class Label : public GuiType<"label", Widget> {
   Label(std::string_view txt);
   static inline Label* Create(Widget* Parent, const math::Rect& Pos,
                               std::string_view txt = "") {
+    if (!Parent) return nullptr;
     auto p = std::make_unique<Label>(txt);
-    p->Initialize(Parent, Pos);
+    if (!p->Initialize(Parent, Pos)) return nullptr;
     Label* r = p.get();
-    assert(Parent);
     Parent->AddChild(std::move(p));
     return r;
   }

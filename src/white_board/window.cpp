@@ -259,16 +259,16 @@ bool Window::MessageProc(const Message& message) {
 
     case WBM_MOUSEMOVE:
       if (Widget::MessageProc(message)) return true;
-      if (GetMouseCaptureItem() == this) {
+      if (Application* app = GetApplication();
+          app && GetMouseCaptureItem() == this) {
         if (drag_mode_ == WB_DRAGMODE_MOVE && (style_ & WB_WINDOW_MOVEABLE)) {
-          SetPosition(GetSavedPosition() - GetApplication()->GetLeftDownPos() +
+          SetPosition(GetSavedPosition() - app->GetLeftDownPos() +
                       message.GetPosition());
           return true;
         }
         if ((drag_mode_ & WB_DRAGMASK) && (style_ & WB_WINDOW_RESIZABLE)) {
           Rect r = GetSavedPosition();
-          const Point md =
-              message.GetPosition() - GetApplication()->GetLeftDownPos();
+          const Point md = message.GetPosition() - app->GetLeftDownPos();
           if (drag_mode_ & WB_DRAGMODE_LEFT) {
             r.x1 = std::min(r.x1 + md.x, r.x2 - min_size_.x);
           }
@@ -290,19 +290,21 @@ bool Window::MessageProc(const Message& message) {
     case WBM_LEFTBUTTONUP:
       if (Widget::MessageProc(message)) return true;
       if (GetMouseCaptureItem() == this) {
+        Application* app = GetApplication();
         if (drag_mode_ == WB_DRAGMODE_CLOSEBUTTON) {
           if (GetElementPos(WindowElement::WB_WINELEMENT_CLOSE)
-                  .Contains(ScreenToClient(message.GetPosition()))) {
-            GetApplication()->Send(
-                Message(GetApplication(), WBM_CLOSE, GetGuid()));
+                  .Contains(ScreenToClient(message.GetPosition())) &&
+              app) {
+            app->Send(Message(app, WBM_CLOSE, GetGuid()));
           }
         }
 
         const bool b = ReleaseCapture();
         if (drag_mode_) {
           drag_mode_ = 0;
-          GetApplication()->Send(
-              Message(GetApplication(), WBM_WINDOWDRAGSTOPPED, GetGuid()));
+          if (app) {
+            app->Send(Message(app, WBM_WINDOWDRAGSTOPPED, GetGuid()));
+          }
           return b;
         }
       }

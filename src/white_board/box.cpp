@@ -51,7 +51,8 @@ bool Box::MessageProc(const Message& message) {
       break;
 
     case WBM_MOUSEWHEEL:
-      if (GetApplication()->GetCtrlState() && IsVScrollbarEnabled()) {
+      if (GetApplication() && GetApplication()->GetCtrlState() &&
+          IsVScrollbarEnabled()) {
         const Point content = GetContentSize();
         const Rect client = GetClientRect();
         if (content.y < client.Height()) break;
@@ -99,7 +100,9 @@ bool Box::MessageProc(const Message& message) {
         return true;
       }
 
-      Widget* i = GetApplication()->FindItemByGuid(message.GetTarget());
+      Application* app = GetApplication();
+      if (!app) break;
+      Widget* i = app->FindItemByGuid(message.GetTarget());
 
       if (i && i->GetParent() == this) {
         if (arrangement_ == BoxArrangement::WB_ARRANGE_NONE) {
