@@ -2,7 +2,9 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <future>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -490,6 +492,99 @@ TEST(ApplicationMessageTest, NullSafeApplicationAndRootOperationsDoNotCrash) {
   Message resize(nullptr, WBM_REPOSITION, detached_root->GetGuid(),
                  Rect(0, 0, 200, 200), false, true);
   EXPECT_TRUE(static_cast<Widget*>(detached_root.get())->MessageProc(resize));
+}
+
+class ReentrantDispatchWidget : public Widget {
+ public:
+  explicit ReentrantDispatchWidget(TestApplication* app) : app_(app) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_COMMAND) {
+      received_.push_back(message.Data());
+      if (message.Data() == 1 && !reentered_) {
+        reentered_ = true;
+        app_->Send(Message(app_, WBM_COMMAND, GetGuid(), 3));
+        app_->DispatchPendingMessages();
+      }
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  const std::vector<int32_t>& received() const { return received_; }
+
+ private:
+  TestApplication* app_;
+  bool reentered_ = false;
+  std::vector<int32_t> received_;
+};
+
+TEST(ApplicationMessageTest,
+     ReentrantProcessPendingMessagesDoesNotDoubleDispatch) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<ReentrantDispatchWidget>(&app);
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  ReentrantDispatchWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  app.Send(Message(&app, WBM_COMMAND, widget->GetGuid(), 0));
+  app.Send(Message(&app, WBM_COMMAND, widget->GetGuid(), 1));
+  app.Send(Message(&app, WBM_COMMAND, widget->GetGuid(), 2));
+  app.DispatchPendingMessages();
+
+  // Message 1 queues message 3 and re-enters ProcessPendingMessages().
+  // Earlier messages (0, 1) must not be re-dispatched, and all four messages
+  // must be delivered exactly once.
+  const std::vector<int32_t> expected = {0, 1, 3, 2};
+  EXPECT_EQ(widget->received(), expected);
+}
+
+class CrossThreadSendWidget : public Widget {
+ public:
+  explicit CrossThreadSendWidget(TestApplication* app) : app_(app) {}
+
+  bool MessageProc(const Message& message) override {
+    if (message.Get() == WBM_COMMAND) {
+      received_.push_back(message.Data());
+      if (message.Data() == 1) {
+        std::promise<void> sent;
+        std::future<void> sent_future = sent.get_future();
+        std::thread sender([&]() {
+          app_->Send(Message(app_, WBM_COMMAND, GetGuid(), 2));
+          sent.set_value();
+        });
+        sent_future.wait();
+        sender.join();
+      }
+      return true;
+    }
+    return Widget::MessageProc(message);
+  }
+
+  const std::vector<int32_t>& received() const { return received_; }
+
+ private:
+  TestApplication* app_;
+  std::vector<int32_t> received_;
+};
+
+TEST(ApplicationMessageTest,
+     CrossThreadSendDoesNotBlockDuringProcessPendingMessages) {
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto widget_owner = std::make_unique<CrossThreadSendWidget>(&app);
+  widget_owner->Initialize(app.GetRoot(), Rect(0, 0, 100, 100));
+  CrossThreadSendWidget* widget = widget_owner.get();
+  app.GetRoot()->AddChild(std::move(widget_owner));
+
+  app.Send(Message(&app, WBM_COMMAND, widget->GetGuid(), 1));
+  app.DispatchPendingMessages();
+
+  const std::vector<int32_t> expected = {1, 2};
+  EXPECT_EQ(widget->received(), expected);
 }
 
 }  // namespace

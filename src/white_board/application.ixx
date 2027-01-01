@@ -171,7 +171,7 @@ class Application : public renderer::WindowHandlerPlatform {
   int32_t last_frame_time_;
 
   std::unordered_map<WBGUID, Widget*> items_;
-  std::recursive_mutex message_buffer_mutex_;
+  std::mutex message_buffer_mutex_;
   std::vector<Message> message_buffer_;
   std::recursive_mutex trash_mutex_;
   std::vector<std::unique_ptr<Widget>> trash_;

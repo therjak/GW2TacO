@@ -461,16 +461,17 @@ bool Application::HandleMessages() {
 }
 
 void Application::ProcessPendingMessages() {
-  std::scoped_lock l(message_buffer_mutex_);
-  // Messages added via Send() during dispatch must be processed before
-  // clearing the queue. Copy each message by value so a reallocation of
-  // message_buffer_ inside Send() cannot invalidate the reference passed to
-  // ProcessMessage().
-  for (size_t i = 0; i < message_buffer_.size(); ++i) {
-    Message msg = message_buffer_[i];
-    ProcessMessage(msg);
+  while (true) {
+    std::vector<Message> batch;
+    {
+      std::scoped_lock l(message_buffer_mutex_);
+      if (message_buffer_.empty()) break;
+      std::swap(batch, message_buffer_);
+    }
+    for (Message& msg : batch) {
+      ProcessMessage(msg);
+    }
   }
-  message_buffer_.clear();
 }
 
 void Application::RegisterItem(Widget* Item) {
