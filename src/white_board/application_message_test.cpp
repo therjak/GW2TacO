@@ -26,11 +26,23 @@ class TestApplication : public Application {
 
   void DispatchPendingMessages() { ProcessPendingMessages(); }
 
-  void SetMouseCapture(bool capture) override { os_capture_ = capture; }
+  void SetMouseCapture(bool capture) override {
+    const bool was_captured = os_capture_;
+    os_capture_ = capture;
+    if (!capture && was_captured) {
+      // Simulate Win32 ::ReleaseCapture() synchronously sending
+      // WM_CAPTURECHANGED before returning.
+      WindowProc(WM_CAPTURECHANGED, 0, 0);
+    }
+  }
   bool os_capture() const { return os_capture_; }
+
+  Point GetClientMousePos() const override { return client_mouse_pos_; }
+  void set_client_mouse_pos(Point pos) { client_mouse_pos_ = pos; }
 
  private:
   bool os_capture_ = false;
+  Point client_mouse_pos_{0, 0};
 };
 
 class ReentrantSenderWidget : public Widget {
@@ -344,6 +356,109 @@ TEST(ApplicationMessageTest,
   EXPECT_FALSE(app.GetRightButtonState());
   EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
   EXPECT_FALSE(app.os_capture());
+}
+
+TEST(ApplicationMessageTest,
+     ButtonUpWithSynchronousCaptureChangedPreservesWidgetCapture) {
+  class CaptureReleaseRecorder : public Widget {
+   public:
+    bool MessageProc(const Message& message) override {
+      if (message.Get() == WBM_LEFTBUTTONDOWN ||
+          message.Get() == WBM_RIGHTBUTTONDOWN ||
+          message.Get() == WBM_MIDDLEBUTTONDOWN) {
+        GetApplication()->SetCapture(this);
+        return true;
+      }
+      if (message.Get() == WBM_LEFTBUTTONUP ||
+          message.Get() == WBM_RIGHTBUTTONUP ||
+          message.Get() == WBM_MIDDLEBUTTONUP) {
+        if (GetApplication()->GetMouseCaptureItem() == this) {
+          ++captured_up_count_;
+          GetApplication()->ReleaseCapture();
+        }
+        return true;
+      }
+      return Widget::MessageProc(message);
+    }
+
+    int captured_up_count() const { return captured_up_count_; }
+
+   private:
+    int captured_up_count_ = 0;
+  };
+
+  class CommandRecorder : public Widget {
+   public:
+    bool MessageProc(const Message& message) override {
+      if (message.Get() == WBM_COMMAND) {
+        ++command_count_;
+        return true;
+      }
+      return Widget::MessageProc(message);
+    }
+
+    int command_count() const { return command_count_; }
+
+   private:
+    int command_count_ = 0;
+  };
+
+  TestApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  // 1. Clicking a Button must still fire WBM_COMMAND even though releasing OS
+  //    capture synchronously triggers WM_CAPTURECHANGED.
+  auto container_owner = std::make_unique<CommandRecorder>();
+  container_owner->Initialize(app.GetRoot(), Rect(0, 0, 300, 300));
+  CommandRecorder* container = container_owner.get();
+  app.GetRoot()->AddChild(std::move(container_owner));
+
+  Button* button = Button::Create(container, Rect(10, 10, 110, 50), "Click");
+  ASSERT_NE(button, nullptr);
+
+  app.set_client_mouse_pos(Point(50, 30));
+  app.InjectMessage(WM_MOUSEMOVE, 0, 0);
+  app.InjectMessage(WM_LBUTTONDOWN, 0, 0);
+  app.DispatchPendingMessages();
+  EXPECT_EQ(app.GetMouseCaptureItem(), button);
+  EXPECT_TRUE(app.os_capture());
+
+  app.InjectMessage(WM_LBUTTONUP, 0, 0);
+  EXPECT_FALSE(app.os_capture());
+  EXPECT_EQ(app.GetMouseCaptureItem(), button);
+
+  app.DispatchPendingMessages();
+  EXPECT_EQ(container->command_count(), 1);
+  EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+
+  // 2. Releasing L/R/M buttons outside a capturing widget still delivers
+  //    WBM_*BUTTONUP to the capturing widget with capture intact.
+  auto drag_owner = std::make_unique<CaptureReleaseRecorder>();
+  drag_owner->Initialize(app.GetRoot(), Rect(400, 10, 500, 60));
+  CaptureReleaseRecorder* drag_widget = drag_owner.get();
+  app.GetRoot()->AddChild(std::move(drag_owner));
+
+  for (const auto [down_msg, up_msg] : std::vector<std::pair<UINT, UINT>>{
+           {WM_LBUTTONDOWN, WM_LBUTTONUP},
+           {WM_RBUTTONDOWN, WM_RBUTTONUP},
+           {WM_MBUTTONDOWN, WM_MBUTTONUP}}) {
+    app.set_client_mouse_pos(Point(450, 30));
+    app.InjectMessage(WM_MOUSEMOVE, 0, 0);
+    app.InjectMessage(down_msg, 0, 0);
+    app.DispatchPendingMessages();
+    ASSERT_EQ(app.GetMouseCaptureItem(), drag_widget);
+
+    // Move outside widget before releasing.
+    app.set_client_mouse_pos(Point(700, 500));
+    app.InjectMessage(WM_MOUSEMOVE, 0, 0);
+    app.InjectMessage(up_msg, 0, 0);
+    EXPECT_FALSE(app.os_capture());
+    EXPECT_EQ(app.GetMouseCaptureItem(), drag_widget);
+
+    app.DispatchPendingMessages();
+    EXPECT_EQ(app.GetMouseCaptureItem(), nullptr);
+  }
+  EXPECT_EQ(drag_widget->captured_up_count(), 3);
 }
 
 class DeletingDispatchWidget : public Widget {
