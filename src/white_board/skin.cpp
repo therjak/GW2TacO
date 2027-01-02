@@ -404,12 +404,12 @@ void Skin::RenderElement(DrawAPI* API, std::string_view Name, const Rect& Pos) {
 }
 
 SkinElementId Skin::GetElementID(std::string_view Name) {
-  for (uint32_t x = 0; x < mosaics_.size(); x++) {
-    if (mosaics_[x].GetName() == Name) return x;
+  if (auto it = mosaic_index_.find(Name); it != mosaic_index_.end()) {
+    return it->second;
   }
 
-  for (uint32_t x = 0; x < skin_items_.size(); x++) {
-    if (skin_items_[x].GetName() == Name) return x | 0x80000000;
+  if (auto it = skin_item_index_.find(Name); it != skin_item_index_.end()) {
+    return it->second | 0x80000000;
   }
 
   return 0xffffffff;
@@ -417,32 +417,33 @@ SkinElementId Skin::GetElementID(std::string_view Name) {
 
 void Skin::AddElement(std::string_view Name, AtlasHandle Handle,
                       SkinElementBehavior Xbehav, SkinElementBehavior Ybehav) {
-  for (auto& skin : skin_items_) {
-    if (skin.GetName() == Name) {
-      skin.SetHandle(Handle);
-      skin.SetBehavior(0, Xbehav);
-      skin.SetBehavior(1, Ybehav);
-      return;
-    }
+  if (auto it = skin_item_index_.find(Name); it != skin_item_index_.end()) {
+    SkinElement& skin = skin_items_[it->second];
+    skin.SetHandle(Handle);
+    skin.SetBehavior(0, Xbehav);
+    skin.SetBehavior(1, Ybehav);
+    return;
   }
 
+  const uint32_t idx = static_cast<uint32_t>(skin_items_.size());
   skin_items_.emplace_back(SkinElement());
   skin_items_.back().SetName(Name);
   skin_items_.back().SetHandle(Handle);
   skin_items_.back().SetBehavior(0, Xbehav);
   skin_items_.back().SetBehavior(1, Ybehav);
+  skin_item_index_.emplace(std::string(Name), idx);
 }
 
 Mosaic* Skin::AddMosaic(std::string_view Name, std::string_view Description,
                         int32_t OverShootLeft, int32_t OverShootTop,
                         int32_t OverShootRight, int32_t OverShootBottom) {
-  for (auto& mosaic : mosaics_) {
-    if (mosaic.GetName() == Name) {
-      return &mosaic;
-    }
+  if (auto it = mosaic_index_.find(Name); it != mosaic_index_.end()) {
+    return &mosaics_[it->second];
   }
 
+  const uint32_t idx = static_cast<uint32_t>(mosaics_.size());
   mosaics_.emplace_back(Mosaic());
+  mosaic_index_.emplace(std::string(Name), idx);
   mosaics_.back().SetName(Name);
 
   mosaics_.back().SetOverShoot(RectSide::WB_RECTSIDE_LEFT, OverShootLeft);
@@ -537,10 +538,8 @@ Mosaic* Skin::AddMosaic(std::string_view Name, std::string_view Description,
 }
 
 SkinElement* Skin::GetElement(std::string_view Name) {
-  for (auto& skin : skin_items_) {
-    if (skin.GetName() == Name) {
-      return &skin;
-    }
+  if (auto it = skin_item_index_.find(Name); it != skin_item_index_.end()) {
+    return &skin_items_[it->second];
   }
   return nullptr;
 }

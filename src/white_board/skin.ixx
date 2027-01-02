@@ -2,8 +2,10 @@ module;
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "src/base/color.h"
@@ -12,6 +14,23 @@ export module whiteboard:skin;
 
 import :draw_api;
 import math;
+
+namespace gui {
+
+struct TransparentStringHash {
+  using is_transparent = void;
+  size_t operator()(std::string_view sv) const noexcept {
+    return std::hash<std::string_view>{}(sv);
+  }
+  size_t operator()(const std::string& s) const noexcept {
+    return std::hash<std::string_view>{}(s);
+  }
+  size_t operator()(const char* s) const noexcept {
+    return std::hash<std::string_view>{}(s);
+  }
+};
+
+}  // namespace gui
 
 export namespace gui {
 
@@ -211,6 +230,12 @@ class Skin {
 
   std::deque<SkinElement> skin_items_;
   std::deque<Mosaic> mosaics_;
+  std::unordered_map<std::string, uint32_t, TransparentStringHash,
+                     std::equal_to<>>
+      skin_item_index_;
+  std::unordered_map<std::string, uint32_t, TransparentStringHash,
+                     std::equal_to<>>
+      mosaic_index_;
 };
 
 }  // namespace gui

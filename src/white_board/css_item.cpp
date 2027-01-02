@@ -34,7 +34,7 @@ void CSS::ToggleClass(std::string_view s) {
   }
 }
 
-bool CSS::HasClass(std::string_view s) {
+bool CSS::HasClass(std::string_view s) const {
   return std::find(classes_.begin(), classes_.end(), s) != classes_.end();
 }
 
@@ -42,7 +42,7 @@ void CSS::SetID(std::string_view s) { id_ = s; }
 
 std::string_view CSS::GetID() const { return id_; }
 
-bool CSS::IsFitForSelector(std::string_view selector) {
+bool CSS::IsFitForSelector(std::string_view selector) const {
   if (selector.empty()) {
     return false;
   }

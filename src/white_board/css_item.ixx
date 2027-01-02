@@ -18,8 +18,11 @@ class CSS {
   void AddClass(std::string_view s);
   void RemoveClass(std::string_view s);
   void ToggleClass(std::string_view s);
-  bool HasClass(std::string_view s);
-  bool IsFitForSelector(std::string_view selector);
+  bool HasClass(std::string_view s) const;
+  [[nodiscard]] const std::vector<std::string>& GetClasses() const {
+    return classes_;
+  }
+  bool IsFitForSelector(std::string_view selector) const;
 
   [[nodiscard]] virtual const std::string& GetType() const = 0;
   static const std::string& GetClassName() {
@@ -27,6 +30,9 @@ class CSS {
     return type;
   }
   [[nodiscard]] virtual bool InstanceOf(std::string_view name) const = 0;
+  virtual void CollectTypeNames(std::vector<std::string_view>& out) const {
+    out.push_back(GetType());
+  }
 
   virtual bool ApplyStyle(std::string_view prop, std::string_view value,
                           const std::vector<std::string>& Pseudo);

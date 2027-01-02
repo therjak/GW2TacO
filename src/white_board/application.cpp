@@ -738,8 +738,7 @@ bool Application::InitFont(std::string_view FontName, FontDescription* Font) {
     return false;
   }
 
-  std::string key(FontName);
-  auto it = fonts_.find(key);
+  auto it = fonts_.find(FontName);
   const bool replacing_default =
       (it != fonts_.end() && it->second.get() == default_font_);
 
@@ -750,14 +749,14 @@ bool Application::InitFont(std::string_view FontName, FontDescription* Font) {
   if (it != fonts_.end()) {
     it->second = std::move(f);
   } else {
-    fonts_.emplace(std::move(key), std::move(f));
+    fonts_.emplace(std::string(FontName), std::move(f));
   }
 
   return true;
 }
 
 Font* Application::GetFont(std::string_view FontName) const {
-  auto f = fonts_.find(std::string(FontName));
+  auto f = fonts_.find(FontName);
   if (f != fonts_.end()) {
     return f->second.get();
   }
@@ -768,7 +767,7 @@ Font* Application::GetFont(std::string_view FontName) const {
 Font* Application::GetDefaultFont() const { return default_font_; }
 
 bool Application::SetDefaultFont(std::string_view FontName) {
-  auto it = fonts_.find(std::string(FontName));
+  auto it = fonts_.find(FontName);
   if (it == fonts_.end()) return false;
   default_font_ = it->second.get();
   return true;
@@ -827,13 +826,13 @@ bool Application::LoadXMLLayoutFromFile(std::string_view FileName) {
 
 bool Application::GenerateGUI(Widget* Root, std::string_view Layout) {
   if (!Root) return false;
-  std::string l(Layout);
-  if (layout_repository_.find(l) == layout_repository_.end()) {
-    Log_Err("[gui] Error generating UI: layout '{:s}' not loaded", l);
+  auto it = layout_repository_.find(Layout);
+  if (it == layout_repository_.end()) {
+    Log_Err("[gui] Error generating UI: layout '{:s}' not loaded", Layout);
     return false;
   }
 
-  const bool b = GenerateGUIFromXML(Root, layout_repository_[l].get());
+  const bool b = GenerateGUIFromXML(Root, it->second.get());
   if (!b) return false;
 
   style_manager_.ApplyStyles(Root);
@@ -845,14 +844,14 @@ bool Application::GenerateGUI(Widget* Root, std::string_view Layout) {
 bool Application::GenerateGUITemplate(Widget* Root, std::string_view Layout,
                                       std::string_view TemplateID) {
   if (!Root) return false;
-  std::string l(Layout);
-  if (layout_repository_.find(l) == layout_repository_.end()) {
-    Log_Err("[gui] Error generating UI template: layout '{:s}' not loaded", l);
+  auto it = layout_repository_.find(Layout);
+  if (it == layout_repository_.end()) {
+    Log_Err("[gui] Error generating UI template: layout '{:s}' not loaded",
+            Layout);
     return false;
   }
 
-  const bool b =
-      GenerateGUITemplateFromXML(Root, layout_repository_[l].get(), TemplateID);
+  const bool b = GenerateGUITemplateFromXML(Root, it->second.get(), TemplateID);
   if (!b) return false;
 
   style_manager_.ApplyStyles(Root);
@@ -1116,12 +1115,19 @@ Widget* Application::GenerateUIItem(Widget* Root, const xml::XMLNode& node,
 
 void Application::RegisterUIFactoryCallback(std::string_view ElementName,
                                             FactoryCallback FactoryCallback) {
-  const std::string key(ElementName);
   if (!FactoryCallback) {
-    factory_callbacks_.erase(key);
+    if (auto it = factory_callbacks_.find(ElementName);
+        it != factory_callbacks_.end()) {
+      factory_callbacks_.erase(it);
+    }
     return;
   }
-  factory_callbacks_[key] = FactoryCallback;
+  if (auto it = factory_callbacks_.find(ElementName);
+      it != factory_callbacks_.end()) {
+    it->second = FactoryCallback;
+    return;
+  }
+  factory_callbacks_.emplace(std::string(ElementName), FactoryCallback);
 }
 
 int32_t Application::ParseScreenshotIndex(std::string_view file_name,
