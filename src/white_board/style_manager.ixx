@@ -10,8 +10,8 @@ module;
 export module whiteboard:style_manager;
 
 import :gui_item;
-import :skin;
 import :style_parser;
+import string_hash;
 
 export namespace gui {
 
@@ -43,7 +43,7 @@ class StyleManager {
   };
 
   using RuleIndexMap = std::unordered_map<std::string, std::vector<size_t>,
-                                          TransparentStringHash,
+                                          base::TransparentStringHash,
                                           std::equal_to<>>;
 
   void IndexRule(size_t rule_idx);

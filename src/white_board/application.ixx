@@ -22,9 +22,9 @@ import :gui_item;
 import :input_router;
 import :message;
 import :root;
-import :skin;
 import :style_manager;
 import math;
+import string_hash;
 import xml;
 
 export namespace gui {
@@ -180,8 +180,8 @@ class Application : public renderer::WindowHandlerPlatform {
   InputRouter input_router_;
 
   std::unique_ptr<Skin> skin_;
-  std::unordered_map<std::string, std::unique_ptr<Font>, TransparentStringHash,
-                     std::equal_to<>>
+  std::unordered_map<std::string, std::unique_ptr<Font>,
+                     base::TransparentStringHash, std::equal_to<>>
       fonts_;
   std::unique_ptr<Atlas> atlas_;
   std::unique_ptr<Root> root_;
@@ -194,10 +194,10 @@ class Application : public renderer::WindowHandlerPlatform {
   bool screenshot_requested_ = false;
   std::string screen_shot_name_;
   std::unordered_map<std::string, std::unique_ptr<xml::XMLDocument>,
-                     TransparentStringHash, std::equal_to<>>
+                     base::TransparentStringHash, std::equal_to<>>
       layout_repository_;
   StyleManager style_manager_;
-  std::unordered_map<std::string, FactoryCallback, TransparentStringHash,
+  std::unordered_map<std::string, FactoryCallback, base::TransparentStringHash,
                      std::equal_to<>>
       factory_callbacks_;
   Color clear_color_ = Color(0, 0, 0, 255);
