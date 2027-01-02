@@ -439,9 +439,10 @@ void Font::AddSymbol(uint16_t Char, AtlasHandle Handle, const Size& Size,
   }
 }
 
-uint32_t ReadUTF8Char(char const*& Text) {
-  const uint8_t lead = static_cast<uint8_t>(*Text);
-  Text++;
+uint32_t ReadUTF8Char(const char*& text, const char* end) {
+  if (text >= end) return 0;
+  const uint8_t lead = static_cast<uint8_t>(*text);
+  ++text;
 
   if ((lead & 0x80u) == 0) {
     return lead;
@@ -464,12 +465,15 @@ uint32_t ReadUTF8Char(char const*& Text) {
   }
 
   for (int z = 0; z < extra_bytes; ++z) {
-    const uint8_t cont = static_cast<uint8_t>(*Text);
+    if (text >= end) {
+      return 0xFFFDu;
+    }
+    const uint8_t cont = static_cast<uint8_t>(*text);
     if ((cont & 0xC0u) != 0x80u) {
       return 0xFFFDu;
     }
     cp = (cp << 6) | (cont & 0x3Fu);
-    Text++;
+    ++text;
   }
 
   return cp;
@@ -516,14 +520,16 @@ int32_t Font::Write(DrawAPI* DrawApi, std::string_view String, int32_t x,
                     int32_t y, Color color, TextTransform Transform,
                     bool DoKerning) {
   if (String.empty()) return 0;
-  std::string t(String);  // make sure we have a \0 at the correct place.
-  auto Text = t.c_str();
+  const char* const begin = String.data();
+  const char* const end = begin + String.size();
+  const char* text = begin;
   int32_t xp = x;
   int32_t yp = y;
 
-  while (*Text) {
-    // Increments Text
-    const uint16_t Char = ApplyTextTransformUtf8(t.c_str(), Text, Transform);
+  while (text < end) {
+    // Increments text
+    const uint16_t Char =
+        ApplyTextTransformUtf8(begin, end, text, Transform);
 
     if (Char == '\n') {
       xp = x;
@@ -533,12 +539,14 @@ int32_t Font::Write(DrawAPI* DrawApi, std::string_view String, int32_t x,
 
     xp += WriteChar(DrawApi, Char, xp, yp, color);
 
-    if (DoKerning && *Text && !kerning_.empty()) {
-      auto next = Text;
+    if (DoKerning && text < end && !kerning_.empty()) {
+      const char* next = text;
       const uint16_t NextChar =
-          ApplyTextTransformUtf8(t.c_str(), next, Transform);
+          ApplyTextTransformUtf8(begin, end, next, Transform);
       const KerningPair k = KerningPair(Char, NextChar);
-      if (kerning_.find(k) != kerning_.end()) xp += kerning_[k];
+      if (auto it = kerning_.find(k); it != kerning_.end()) {
+        xp += it->second;
+      }
     }
   }
 
@@ -570,15 +578,17 @@ int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
                        TextTransform Transform, bool DoKerning,
                        bool firstCharHack) {
   if (String.empty()) return 0;
-  std::string t(String);  // make sure we have a \0 at the correct place.
-  auto Text = t.c_str();
+  const char* const begin = String.data();
+  const char* const end = begin + String.size();
+  const char* text = begin;
   int32_t xp = 0;
   int32_t maxXp = 0;
 
   bool firstChar = true;
 
-  while (*Text) {
-    const uint16_t Char = ApplyTextTransformUtf8(t.c_str(), Text, Transform);
+  while (text < end) {
+    const uint16_t Char =
+        ApplyTextTransformUtf8(begin, end, text, Transform);
 
     if (Char == '\n') {
       maxXp = std::max(xp, maxXp);
@@ -599,19 +609,21 @@ int32_t Font::GetWidth(std::string_view String, bool AdvanceLastChar,
     if (AdvanceLastChar) {
       xp += GetWidth(Char);
     } else {
-      if (*Text) {
+      if (text < end) {
         xp += GetWidth(Char);
       } else {
         xp += GetWidth(Char, false);
       }
     }
 
-    if (DoKerning && *Text && !kerning_.empty()) {
-      auto next = Text;
+    if (DoKerning && text < end && !kerning_.empty()) {
+      const char* next = text;
       const uint16_t NextChar =
-          ApplyTextTransformUtf8(t.c_str(), next, Transform);
+          ApplyTextTransformUtf8(begin, end, next, Transform);
       const KerningPair k = KerningPair(Char, NextChar);
-      if (kerning_.find(k) != kerning_.end()) xp += kerning_[k];
+      if (auto it = kerning_.find(k); it != kerning_.end()) {
+        xp += it->second;
+      }
     }
   }
 
@@ -797,11 +809,12 @@ char Font::ApplyTextTransform(const char* Text, const char* CurrPos,
   }
 }
 
-// Also increments CurrPos.
-uint16_t Font::ApplyTextTransformUtf8(const char* Text, char const*& CurrPos,
-                                      TextTransform Transform) {
-  const char* prev_pos = CurrPos;
-  const uint32_t decoded = ReadUTF8Char(CurrPos);
+// Also increments curr_pos.
+uint16_t Font::ApplyTextTransformUtf8(const char* begin, const char* end,
+                                      const char*& curr_pos,
+                                      TextTransform transform) {
+  const char* prev_pos = curr_pos;
+  const uint32_t decoded = ReadUTF8Char(curr_pos, end);
   if (decoded > 0xFFFFu) {
     return 0xFFFDu;
   }
@@ -810,13 +823,13 @@ uint16_t Font::ApplyTextTransformUtf8(const char* Text, char const*& CurrPos,
   }
 
   const unsigned char ch = static_cast<unsigned char>(decoded);
-  switch (Transform) {
+  switch (transform) {
     default:
     case TextTransform::WBTT_NONE:
       return ch;
     case TextTransform::WBTT_CAPITALIZE:
-      if (Text == prev_pos ||
-          (prev_pos > Text &&
+      if (begin == prev_pos ||
+          (prev_pos > begin &&
            std::isspace(static_cast<unsigned char>(*(prev_pos - 1))))) {
         return static_cast<uint16_t>(std::toupper(ch));
       }
