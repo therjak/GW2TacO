@@ -42,6 +42,7 @@ target_sources(taco_base
             matrix.ixx
             rectangle.ixx
             spec_math.ixx
+            string_hash.ixx
             vector.ixx
             time.ixx
 )
