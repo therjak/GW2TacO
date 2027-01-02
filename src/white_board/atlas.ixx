@@ -104,6 +104,18 @@ class Atlas {
     std::lock_guard<std::mutex> lockGuard(mtx_);
     return y_res_;
   }
+  [[nodiscard]] math::Size GetResolution() const {
+    std::lock_guard<std::mutex> lockGuard(mtx_);
+    return math::Size(x_res_, y_res_);
+  }
+  bool GetWhitePixelAndResolution(math::Point* uv,
+                                  math::Size* resolution) const {
+    std::lock_guard<std::mutex> lockGuard(mtx_);
+    if (x_res_ <= 0 || y_res_ <= 0) return false;
+    if (uv) *uv = white_pixel_position_;
+    if (resolution) *resolution = math::Size(x_res_, y_res_);
+    return true;
+  }
 
   bool Resize(renderer::Device* Device, int32_t XSize, int32_t YSize);
 
