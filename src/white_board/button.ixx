@@ -1,6 +1,5 @@
 module;
 
-#include <cassert>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -8,9 +7,9 @@ module;
 
 export module whiteboard:button;
 
-import :application;
-import :css_item;
 import :gui_item;
+import math;
+import xml;
 
 export namespace gui {
 

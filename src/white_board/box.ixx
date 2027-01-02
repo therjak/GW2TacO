@@ -1,6 +1,5 @@
 module;
 
-#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -10,9 +9,9 @@ module;
 
 export module whiteboard:box;
 
-import :application;
-import :css_item;
 import :gui_item;
+import math;
+import xml;
 
 export namespace gui {
 

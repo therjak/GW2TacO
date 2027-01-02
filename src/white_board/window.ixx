@@ -1,8 +1,6 @@
 module;
 #include <tchar.h>
 
-#include <algorithm>
-#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -13,9 +11,9 @@ module;
 
 export module whiteboard:window;
 
-import :application;
-import :css_item;
 import :gui_item;
+import math;
+import xml;
 
 export namespace gui {
 

@@ -14,7 +14,7 @@ import :font;
 import :gui_item;
 import :skin;
 
-export namespace gui {
+namespace gui {
 
 enum class ParsedDeclKind : uint8_t {
   kUnparsed = 0,
@@ -78,7 +78,7 @@ bool IsSubElementPseudo(std::string_view p);
 bool HasNonNormalStatePseudo(const std::vector<std::string>& pseudo);
 bool HasUnknownPseudo(const std::vector<std::string>& pseudo);
 
-std::vector<std::string> ExplodeValueWithoutSplittingParameters(
+export std::vector<std::string> ExplodeValueWithoutSplittingParameters(
     std::string_view str);
 bool ParseRGBA(std::string_view description, Color* output);
 bool ScanPXValue(std::string_view value, int32_t* result,

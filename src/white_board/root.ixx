@@ -3,8 +3,8 @@ module;
 
 export module whiteboard:root;
 
-import :css_item;
 import :gui_item;
+import math;
 
 export namespace gui {
 
