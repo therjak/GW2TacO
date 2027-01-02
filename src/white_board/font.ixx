@@ -165,8 +165,9 @@ class Font {
                  const math::Point& Offset, int32_t Advance,
                  math::Rect contentRect);
   void AddKerningPair(uint16_t First, uint16_t Second, int16_t Amount);
-  uint16_t ApplyTextTransformUtf8(const char* Text, char const*& CurrPos,
-                                  TextTransform Transform);
+  uint16_t ApplyTextTransformUtf8(const char* begin, const char* end,
+                                  const char*& curr_pos,
+                                  TextTransform transform);
 
   Atlas* atlas_;
   int32_t alphabet_size_ = 0;

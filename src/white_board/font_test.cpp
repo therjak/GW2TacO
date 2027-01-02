@@ -531,5 +531,40 @@ TEST(FontTest, LoadBMFontTextRejectsOverflowingOrNegativeGlyphRects) {
       static_cast<int32_t>(negative_fnt.size()), image.data(), kRes, kRes));
 }
 
+TEST(FontTest, GetWidthAndWriteRespectStringViewBoundsAndEmbeddedNuls) {
+  Atlas atlas(128, 128);
+  FontDescription desc;
+  // 'A' (65)=10, 'B' (66)=12, 'o' (111, fallback)=7, U+00E9 'é' (233)=14.
+  const std::string fnt =
+      "info face=\"Test\" size=16\n"
+      "common lineHeight=16 base=12\n"
+      "char id=65 x=0 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=10\n"
+      "char id=66 x=4 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=12\n"
+      "char id=111 x=8 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=7\n"
+      "char id=233 x=12 y=0 width=4 height=4 xoffset=0 yoffset=0 xadvance=14\n";
+  ASSERT_TRUE(LoadTextFont(desc, fnt));
+
+  Font font(&atlas);
+  ASSERT_TRUE(font.Initialize(&desc, 'o'));
+
+  // Non-NUL-terminated slice into a larger string must stop at slice.size().
+  const std::string backing = "AB\xC3\xA9" "BB";  // "ABéBB"
+  const std::string_view ab_slice(backing.data(), 2);
+  EXPECT_EQ(font.GetWidth(ab_slice, true), 22);
+  EXPECT_EQ(font.Write(nullptr, ab_slice, 0, 0), 22);
+
+  // Slice cutting off a multi-byte UTF-8 sequence before its continuation byte
+  // (0xA9 is still in backing right after the slice) must NOT read past end.
+  const std::string_view truncated_utf8(backing.data(), 3);  // "AB\xC3"
+  EXPECT_EQ(font.GetWidth(truncated_utf8, true), 10 + 12 + 7);
+  EXPECT_EQ(font.Write(nullptr, truncated_utf8, 0, 0), 10 + 12 + 7);
+
+  // Embedded NUL byte must not prematurely truncate the string_view.
+  const char embedded_nul_buf[] = {'A', '\0', 'B'};
+  const std::string_view with_nul(embedded_nul_buf, sizeof(embedded_nul_buf));
+  EXPECT_EQ(font.GetWidth(with_nul, true), 10 + 7 + 12);
+  EXPECT_EQ(font.Write(nullptr, with_nul, 0, 0), 10 + 7 + 12);
+}
+
 }  // namespace
 }  // namespace gui
