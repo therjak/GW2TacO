@@ -15,6 +15,10 @@ class TestFontApplication : public Application {
   void InitHeadlessAtlas(int32_t width = 64, int32_t height = 64) {
     SetAtlas(std::make_unique<Atlas>(width, height));
   }
+  void ResetAtlas() { SetAtlas(nullptr); }
+  bool InitNullDeviceAtlas(int32_t width = 64, int32_t height = 64) {
+    return InitializeAtlas(nullptr, width, height);
+  }
 };
 
 bool LoadSingleGlyphFont(FontDescription& desc, int32_t xadvance) {
@@ -141,6 +145,58 @@ TEST(ApplicationFontTest, SetDefaultFontReturnsFalseForMissingFont) {
   // and leave the existing default font intact.
   EXPECT_FALSE(app.SetDefaultFont("missing"));
   EXPECT_EQ(app.GetDefaultFont(), regular_ptr);
+}
+
+TEST(ApplicationFontTest, ReplacingAtlasClearsExistingFontsBeforeDestroyingAtlas) {
+  TestFontApplication app;
+  app.InitHeadlessAtlas();
+
+  FontDescription regular_desc;
+  ASSERT_TRUE(LoadSingleGlyphFont(regular_desc, 10));
+  ASSERT_TRUE(app.InitFont("regular", &regular_desc));
+  ASSERT_NE(app.GetDefaultFont(), nullptr);
+
+  // Replacing the atlas must destroy fonts bound to the old atlas first so
+  // Font::~Font() does not dereference a destroyed Atlas*.
+  app.InitHeadlessAtlas(128, 128);
+  EXPECT_EQ(app.GetDefaultFont(), nullptr);
+  EXPECT_EQ(app.GetFont("regular"), nullptr);
+
+  // New fonts can be initialized against the replacement atlas.
+  FontDescription updated_desc;
+  ASSERT_TRUE(LoadSingleGlyphFont(updated_desc, 18));
+  ASSERT_TRUE(app.InitFont("regular", &updated_desc));
+  ASSERT_NE(app.GetDefaultFont(), nullptr);
+  EXPECT_EQ(app.GetDefaultFont()->GetWidth('A'), 18);
+
+  // Clearing the atlas to nullptr also clears loaded fonts safely.
+  app.ResetAtlas();
+  EXPECT_EQ(app.GetAtlas(), nullptr);
+  EXPECT_EQ(app.GetDefaultFont(), nullptr);
+  EXPECT_EQ(app.GetFont("regular"), nullptr);
+}
+
+TEST(ApplicationFontTest, FailedInitializeAtlasDoesNotLeaveHalfInitializedAtlas) {
+  TestFontApplication app;
+  EXPECT_EQ(app.GetAtlas(), nullptr);
+  EXPECT_FALSE(app.InitNullDeviceAtlas());
+  EXPECT_EQ(app.GetAtlas(), nullptr);
+
+  // A failed re-initialization must preserve an existing valid atlas and fonts.
+  app.InitHeadlessAtlas(64, 64);
+  Atlas* initial_atlas_ptr = app.GetAtlas();
+  ASSERT_NE(initial_atlas_ptr, nullptr);
+
+  FontDescription regular_desc;
+  ASSERT_TRUE(LoadSingleGlyphFont(regular_desc, 12));
+  ASSERT_TRUE(app.InitFont("regular", &regular_desc));
+  Font* regular_ptr = app.GetDefaultFont();
+  ASSERT_NE(regular_ptr, nullptr);
+
+  EXPECT_FALSE(app.InitNullDeviceAtlas());
+  EXPECT_EQ(app.GetAtlas(), initial_atlas_ptr);
+  EXPECT_EQ(app.GetDefaultFont(), regular_ptr);
+  EXPECT_EQ(app.GetFont("regular"), regular_ptr);
 }
 
 }  // namespace
