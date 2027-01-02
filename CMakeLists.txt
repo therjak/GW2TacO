@@ -322,6 +322,7 @@ set(Whiteboard_Source_Files
     "src/white_board/gui_item.cpp"
     "src/white_board/input_router.cpp"
     "src/white_board/label.cpp"
+    "src/white_board/layout_builder.cpp"
     "src/white_board/message.cpp"
     "src/white_board/root.cpp"
     "src/white_board/scrollbar.cpp"
@@ -572,6 +573,7 @@ target_sources(whiteboard
             src/white_board/gui_item.ixx
             src/white_board/input_router.ixx
             src/white_board/label.ixx
+            src/white_board/layout_builder.ixx
             src/white_board/message.ixx
             src/white_board/message_enum.ixx
             src/white_board/root.ixx

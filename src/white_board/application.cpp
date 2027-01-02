@@ -31,12 +31,7 @@ module;
 module whiteboard;
 
 import :application;
-import :box;
-import :button;
 import :gui_item;
-import :label;
-import :text_box;
-import :window;
 import file_io;
 import math;
 import xml;
@@ -58,12 +53,7 @@ Application::Application()
   mouse_pos_ = Point(-1, -1);
 
   // initialize default factory calls
-
-  RegisterUIFactoryCallback("window", Window::Factory);
-  RegisterUIFactoryCallback("button", Button::Factory);
-  RegisterUIFactoryCallback("box", Box::Factory);
-  RegisterUIFactoryCallback("label", Label::Factory);
-  RegisterUIFactoryCallback("textbox", TextBox::Factory);
+  layout_builder_.RegisterDefaultFactories();
 }
 
 Application::~Application() {
@@ -76,7 +66,7 @@ Application::~Application() {
   skin_.reset();
   atlas_.reset();
   draw_api_.reset();
-  layout_repository_.clear();
+  layout_builder_.Clear();
 }
 
 bool Application::SendMessageToItem(const Message& message, Widget* Target) {
@@ -781,83 +771,25 @@ void Application::AddToTrash(std::unique_ptr<Widget> item) {
 }
 
 bool Application::LoadXMLLayout(std::string_view XML) {
-  auto doc = std::make_unique<xml::XMLDocument>();
-  if (!doc->LoadFromString(XML)) {
-    Log_Err("[gui] Error loading XML Layout: parsing failed");
-    return false;
-  }
-
-  xml::XMLNode root = doc->GetDocumentNode();
-
-  if (!root.GetChildCount("guidescriptor")) {
-    Log_Err("[gui] Error loading XML Layout: 'guidescriptor' member missing");
-    return false;
-  }
-
-  root = root.GetChild("guidescriptor");
-
-  if (!root.GetChildCount("gui")) {
-    Log_Err("[gui] Error loading XML Layout: 'gui' member missing");
-    return false;
-  }
-
-  xml::XMLNode gui = root.GetChild("gui");
-  if (!gui.HasAttribute("id")) {
-    Log_Err("[gui] Error loading XML Layout: 'id' member missing from 'gui'");
-    return false;
-  }
-
-  auto id = gui.GetAttribute("id");
-
-  layout_repository_[id] = std::move(doc);
-
-  return true;
+  return layout_builder_.LoadXMLLayout(XML);
 }
 
 bool Application::LoadXMLLayoutFromFile(std::string_view FileName) {
-  auto content = base::ReadFileString(FileName);
-  if (!content) {
-    Log_Err("[gui] Error loading XML Layout: file '{:s}' not found", FileName);
-    return false;
-  }
-
-  return LoadXMLLayout(*content);
+  return layout_builder_.LoadXMLLayoutFromFile(FileName);
 }
 
 bool Application::GenerateGUI(Widget* Root, std::string_view Layout) {
-  if (!Root) return false;
-  auto it = layout_repository_.find(Layout);
-  if (it == layout_repository_.end()) {
-    Log_Err("[gui] Error generating UI: layout '{:s}' not loaded", Layout);
-    return false;
-  }
-
-  const bool b = GenerateGUIFromXML(Root, it->second.get());
-  if (!b) return false;
-
-  style_manager_.ApplyStyles(Root);
-  Message m = Root->BuildPositionMessage(Root->GetPosition(), true);
-  Root->MessageProc(m);
+  if (!layout_builder_.GenerateGUI(Root, Layout)) return false;
+  ApplyStyle(Root);
   return true;
 }
 
 bool Application::GenerateGUITemplate(Widget* Root, std::string_view Layout,
                                       std::string_view TemplateID) {
-  if (!Root) return false;
-  auto it = layout_repository_.find(Layout);
-  if (it == layout_repository_.end()) {
-    Log_Err("[gui] Error generating UI template: layout '{:s}' not loaded",
-            Layout);
+  if (!layout_builder_.GenerateGUITemplate(Root, Layout, TemplateID)) {
     return false;
   }
-
-  const bool b = GenerateGUITemplateFromXML(Root, it->second.get(), TemplateID);
-  if (!b) return false;
-
-  style_manager_.ApplyStyles(Root);
-  Message m = Root->BuildPositionMessage(Root->GetPosition(), true);
-  Root->MessageProc(m);
-
+  ApplyStyle(Root);
   return true;
 }
 
@@ -868,13 +800,7 @@ void Application::ApplyStyle(Widget* Target) {
   Target->MessageProc(m);
 }
 
-void Application::ReApplyStyle() {
-  Widget* Root = GetRoot();
-  if (!Root) return;
-  style_manager_.ApplyStyles(Root);
-  Message m = Root->BuildPositionMessage(Root->GetPosition(), true);
-  Root->MessageProc(m);
-}
+void Application::ReApplyStyle() { ApplyStyle(GetRoot()); }
 
 bool Application::LoadCSS(std::string_view CSS, bool ResetStyleManager) {
   if (ResetStyleManager) style_manager_.Reset();
@@ -1002,132 +928,9 @@ bool Application::LoadSkinFromFile(std::string_view FileName,
   return b;
 }
 
-bool Application::GenerateGUIFromXML(Widget* Root, xml::XMLDocument* doc) {
-  xml::XMLNode root = doc->GetDocumentNode();
-
-  if (!root.GetChildCount("guidescriptor")) return false;
-
-  root = root.GetChild("guidescriptor");
-
-  if (!root.GetChildCount("gui")) return false;
-
-  xml::XMLNode gui = root.GetChild("gui");
-
-  return ProcessGUIXML(Root, gui);
-}
-
-bool Application::GenerateGUITemplateFromXML(Widget* Root, xml::XMLDocument* doc,
-                                             std::string_view TemplateID) {
-  xml::XMLNode root = doc->GetDocumentNode();
-
-  if (!root.GetChildCount("guidescriptor")) return false;
-
-  root = root.GetChild("guidescriptor");
-
-  for (int32_t x = 0; x < root.GetChildCount("guitemplate"); x++) {
-    xml::XMLNode t = root.GetChild("guitemplate", x);
-
-    if (t.HasAttribute("id")) {
-      if (t.GetAttributeAsString("id") == TemplateID) {
-        if (t.HasAttribute("class")) {
-          auto a = Split(t.GetAttribute("class"), " ");
-          for (const auto& s : a) {
-            if (!s.empty()) Root->AddClass(s);
-          }
-        }
-
-        return ProcessGUIXML(Root, t);
-      }
-    }
-  }
-
-  return false;
-}
-
-bool Application::ProcessGUIXML(Widget* Root, const xml::XMLNode& node) {
-  Rect Pos(5, 5, 25, 25);
-
-  bool b = true;
-  for (int i = 0; i < node.GetChildCount(); i++) {
-    b &= GenerateGUIFromXMLNode(Root, node.GetChild(i), &Pos);
-    Pos =
-        Rect(Pos.BottomLeft() + Point(0, 2), Pos.BottomLeft() + Point(20, 22));
-  }
-  return b;
-}
-
-bool Application::GenerateGUIFromXMLNode(Widget* Root, const xml::XMLNode& node,
-                                         Rect* Pos) {
-  Rect item_pos = *Pos;
-
-  if (node.HasAttribute("pos")) {
-    const auto& pos = node.GetAttribute("pos");
-    if (std::count(pos.begin(), pos.end(), ',') == 3) {
-      int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-      if (std::sscanf(pos.c_str(), "%d,%d,%d,%d", &x1, &y1, &x2, &y2) == 4) {
-        item_pos.x1 = x1;
-        item_pos.y1 = y1;
-        item_pos.x2 = x2;
-        item_pos.y2 = y2;
-      }
-    } else {
-      int32_t x = 0, y = 0;
-      if (std::sscanf(pos.c_str(), "%d,%d", &x, &y) == 2) {
-        item_pos.MoveTo(x, y);
-      }
-    }
-  }
-
-  if (node.HasAttribute("size")) {
-    int32_t x = 0, y = 0;
-    if (std::sscanf(node.GetAttribute("size").c_str(), "%d,%d", &x, &y) == 2) {
-      item_pos.SetSize(x, y);
-    }
-  }
-
-  Widget* NewItem = GenerateUIItem(Root, node, item_pos);
-  if (!NewItem) return false;
-  *Pos = item_pos;
-
-  if (node.HasAttribute("id")) NewItem->SetID(node.GetAttribute("id"));
-
-  if (node.HasAttribute("class")) {
-    auto a = Split(node.GetAttribute("class"), " ");
-    for (const auto& s : a) {
-      if (!s.empty()) NewItem->AddClass(s);
-    }
-  }
-
-  return ProcessGUIXML(NewItem, node);
-}
-
-Widget* Application::GenerateUIItem(Widget* Root, const xml::XMLNode& node,
-                                    const Rect& Pos) {
-  const std::string tag_name = node.GetNodeName();
-  const auto it = factory_callbacks_.find(tag_name);
-  if (it != factory_callbacks_.end() && it->second) {
-    return it->second(Root, node, Pos);
-  }
-
-  Log_Err("[xml2gui] Unknown tag: '{:s}'", tag_name);
-  return nullptr;
-}
-
 void Application::RegisterUIFactoryCallback(std::string_view ElementName,
                                             FactoryCallback FactoryCallback) {
-  if (!FactoryCallback) {
-    if (auto it = factory_callbacks_.find(ElementName);
-        it != factory_callbacks_.end()) {
-      factory_callbacks_.erase(it);
-    }
-    return;
-  }
-  if (auto it = factory_callbacks_.find(ElementName);
-      it != factory_callbacks_.end()) {
-    it->second = FactoryCallback;
-    return;
-  }
-  factory_callbacks_.emplace(std::string(ElementName), FactoryCallback);
+  layout_builder_.RegisterFactoryCallback(ElementName, FactoryCallback);
 }
 
 int32_t Application::ParseScreenshotIndex(std::string_view file_name,
