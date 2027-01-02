@@ -26,7 +26,6 @@ module;
 #include "src/base/timer.h"
 #include "src/core2/enums.h"
 #include "src/core2/window_handler.h"
-#include "src/util/png_decompressor.h"
 
 module whiteboard;
 
@@ -34,7 +33,6 @@ import :application;
 import :gui_item;
 import file_io;
 import math;
-import xml;
 
 using math::Point;
 using math::Rect;
@@ -46,9 +44,7 @@ Application::Application()
     : WindowHandlerPlatform(),
       draw_api_(std::make_unique<DrawAPI>()),
       last_frame_time_(0),
-      skin_(std::make_unique<Skin>()),
       root_(nullptr),
-      default_font_(nullptr),
       vsync_(true) {
   mouse_pos_ = Point(-1, -1);
 
@@ -62,9 +58,7 @@ Application::~Application() {
   root_.reset();
   CleanTrash();
   items_.clear();
-  fonts_.clear();
-  skin_.reset();
-  atlas_.reset();
+  resources_.Clear();
   draw_api_.reset();
   layout_builder_.Clear();
 }
@@ -383,13 +377,11 @@ LRESULT Application::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 }
 
 bool Application::Initialize() {
-  atlas_ = std::make_unique<Atlas>(2048, 2048);
-  if (!atlas_->InitializeTexture(device_.get())) {
-    Log_Err("[gui] Error creating UI Texture Atlas");
+  if (!resources_.InitializeAtlas(device_.get())) {
     return false;
   }
 
-  if (!draw_api_->Initialize(device_.get(), atlas_.get(),
+  if (!draw_api_->Initialize(device_.get(), resources_.GetAtlas(),
                              math::Size(x_res_, y_res_)))
     return false;
 
@@ -629,8 +621,8 @@ void Application::Display(DrawAPI* API) {
   device_->Clear(true, true, clear_color_);
   device_->BeginScene();
 
-  if (atlas_) {
-    atlas_->ClearImageUsageflags();
+  if (Atlas* atlas = resources_.GetAtlas()) {
+    atlas->ClearImageUsageflags();
   }
 
   if (root_) {
@@ -720,47 +712,19 @@ Widget* Application::GetMouseCaptureItem() const {
 }
 
 bool Application::InitFont(std::string_view FontName, FontDescription* Font) {
-  if (!Font) return false;
-
-  auto f = std::make_unique<gui::Font>(atlas_.get());
-
-  if (!f->Initialize(Font)) {
-    return false;
-  }
-
-  auto it = fonts_.find(FontName);
-  const bool replacing_default =
-      (it != fonts_.end() && it->second.get() == default_font_);
-
-  if (!default_font_ || replacing_default) {
-    default_font_ = f.get();
-  }
-
-  if (it != fonts_.end()) {
-    it->second = std::move(f);
-  } else {
-    fonts_.emplace(std::string(FontName), std::move(f));
-  }
-
-  return true;
+  return resources_.InitFont(FontName, Font);
 }
 
 Font* Application::GetFont(std::string_view FontName) const {
-  auto f = fonts_.find(FontName);
-  if (f != fonts_.end()) {
-    return f->second.get();
-  }
-  Log_Warn("[gui] Font {:s} not found, falling back to default font", FontName);
-  return default_font_;
+  return resources_.GetFont(FontName);
 }
 
-Font* Application::GetDefaultFont() const { return default_font_; }
+Font* Application::GetDefaultFont() const {
+  return resources_.GetDefaultFont();
+}
 
 bool Application::SetDefaultFont(std::string_view FontName) {
-  auto it = fonts_.find(FontName);
-  if (it == fonts_.end()) return false;
-  default_font_ = it->second.get();
-  return true;
+  return resources_.SetDefaultFont(FontName);
 }
 
 void Application::AddToTrash(std::unique_ptr<Widget> item) {
@@ -818,114 +782,18 @@ bool Application::LoadCSSFromFile(std::string_view FileName,
   return LoadCSS(*content, ResetStyleManager);
 }
 
-Atlas* Application::GetAtlas() const { return atlas_.get(); }
+Atlas* Application::GetAtlas() const { return resources_.GetAtlas(); }
 
-Skin* Application::GetSkin() const { return skin_.get(); }
+Skin* Application::GetSkin() const { return resources_.GetSkin(); }
 
 bool Application::LoadSkin(std::string_view XML,
                            std::span<const int> enabled_glyphs) {
-  if (!atlas_ || !skin_) return false;
-  xml::XMLDocument doc;
-  if (!doc.LoadFromString(XML)) return false;
-  if (!doc.GetDocumentNode().GetChildCount("whiteboardskin")) return false;
-
-  xml::XMLNode r = doc.GetDocumentNode().GetChild("whiteboardskin");
-
-  for (int32_t x = 0; x < r.GetChildCount("image"); x++) {
-    xml::XMLNode n = r.GetChild("image", x);
-    auto img = n.GetAttributeAsString("image");
-
-    auto data = B64Decode(img);
-
-    std::unique_ptr<uint8_t[]> Image;
-    int32_t XRes = 0, YRes = 0;
-    if (DecompressPNG((unsigned char*)data.c_str(), data.size(), &Image, &XRes,
-                      &YRes)) {
-      ARGBtoABGR(Image.get(), XRes, YRes);
-      ClearZeroAlpha(Image.get(), XRes, YRes);
-
-      for (int32_t y = 0; y < n.GetChildCount("element"); y++) {
-        xml::XMLNode e = n.GetChild("element", y);
-
-        Rect r2;
-        e.GetAttributeAsInteger("x1", &r2.x1);
-        e.GetAttributeAsInteger("y1", &r2.y1);
-        e.GetAttributeAsInteger("x2", &r2.x2);
-        e.GetAttributeAsInteger("y2", &r2.y2);
-
-        Point b;
-        e.GetAttributeAsInteger("x-behavior", &b.x);
-        e.GetAttributeAsInteger("y-behavior", &b.y);
-
-        const AtlasHandle h = atlas_->AddImage(Image.get(), XRes, YRes, r2);
-        skin_->AddElement(e.GetAttributeAsString("name"), h,
-                          static_cast<SkinElementBehavior>(b.x),
-                          static_cast<SkinElementBehavior>(b.y));
-      }
-    }
-  }
-
-  for (int32_t x = 0; x < r.GetChildCount("mosaic"); x++) {
-    xml::XMLNode m = r.GetChild("mosaic", x);
-
-    Rect r2;
-    m.GetAttributeAsInteger("overshootx1", &r2.x1);
-    m.GetAttributeAsInteger("overshooty1", &r2.y1);
-    m.GetAttributeAsInteger("overshootx2", &r2.x2);
-    m.GetAttributeAsInteger("overshooty2", &r2.y2);
-
-    skin_->AddMosaic(m.GetAttributeAsString("name"),
-                     m.GetAttributeAsString("description"), r2.x1, r2.y1, r2.x2,
-                     r2.y2);
-  }
-
-  for (int32_t x = 0; x < r.GetChildCount("font"); x++) {
-    xml::XMLNode n = r.GetChild("font", x);
-
-    auto Name = n.GetAttributeAsString("name");
-
-    auto img = n.GetAttributeAsString("image");
-    auto bin = n.GetAttributeAsString("binary");
-
-    const int32_t Sizeimg = 0;
-    const int32_t Sizebin = 0;
-    auto dataimg = B64Decode(img);
-    auto databin = B64Decode(bin);
-
-    int32_t XRes = 0, YRes = 0;
-    std::unique_ptr<uint8_t[]> Image;
-    if (DecompressPNG((unsigned char*)dataimg.c_str(), dataimg.size(), &Image,
-                      &XRes, &YRes)) {
-      ARGBtoABGR(Image.get(), XRes, YRes);
-      auto fd = std::make_unique<FontDescription>();
-      if (fd->LoadBMFontBinary((unsigned char*)databin.c_str(), databin.size(),
-                               Image.get(), XRes, YRes, enabled_glyphs)) {
-        InitFont(Name, fd.get());
-      } else if (fd->LoadBMFontText((unsigned char*)databin.c_str(),
-                                    databin.size(), Image.get(), XRes, YRes,
-                                    enabled_glyphs)) {
-        InitFont(Name, fd.get());
-      }
-
-      fd.reset();
-    }
-  }
-
-  return true;
+  return resources_.LoadSkin(XML, enabled_glyphs);
 }
 
 bool Application::LoadSkinFromFile(std::string_view FileName,
                                    std::span<const int> enabled_glyphs) {
-  auto content = base::ReadFileString(FileName);
-  if (!content) {
-    Log_Err("[gui] Error loading Skin: file '{:s}' not found", FileName);
-    return false;
-  }
-
-  const bool b = LoadSkin(*content, enabled_glyphs);
-  if (b) Log_Nfo("[gui] Successfully loaded Skin '{:s}'", FileName);
-
-  return b;
+  return resources_.LoadSkinFromFile(FileName, enabled_glyphs);
 }
 
 void Application::RegisterUIFactoryCallback(std::string_view ElementName,

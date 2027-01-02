@@ -14,6 +14,7 @@ export import :label;
 export import :layout_builder;
 export import :message;
 export import :message_enum;
+export import :resource_manager;
 export import :root;
 export import :scrollbar;
 export import :skin;
