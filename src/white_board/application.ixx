@@ -143,6 +143,10 @@ class Application : public renderer::WindowHandlerPlatform {
   void SetAtlas(std::unique_ptr<Atlas> atlas) {
     resources_.SetAtlas(std::move(atlas));
   }
+  bool InitializeAtlas(renderer::Device* device, int32_t width = 2048,
+                       int32_t height = 2048) {
+    return resources_.InitializeAtlas(device, width, height);
+  }
 
   std::unique_ptr<DrawAPI> draw_api_;
 

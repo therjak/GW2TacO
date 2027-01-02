@@ -29,7 +29,7 @@ class ResourceManager {
 
   bool InitializeAtlas(renderer::Device* device, int32_t width = 2048,
                        int32_t height = 2048);
-  void SetAtlas(std::unique_ptr<Atlas> atlas) { atlas_ = std::move(atlas); }
+  void SetAtlas(std::unique_ptr<Atlas> atlas);
   [[nodiscard]] Atlas* GetAtlas() const { return atlas_.get(); }
   [[nodiscard]] Skin* GetSkin() const { return skin_.get(); }
 
@@ -46,11 +46,11 @@ class ResourceManager {
   void Clear();
 
  private:
+  std::unique_ptr<Atlas> atlas_;
   std::unique_ptr<Skin> skin_;
   std::unordered_map<std::string, std::unique_ptr<Font>,
                      base::TransparentStringHash, std::equal_to<>>
       fonts_;
-  std::unique_ptr<Atlas> atlas_;
   Font* default_font_ = nullptr;
 };
 

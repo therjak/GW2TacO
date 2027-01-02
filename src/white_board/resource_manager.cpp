@@ -33,12 +33,20 @@ ResourceManager::~ResourceManager() { Clear(); }
 
 bool ResourceManager::InitializeAtlas(renderer::Device* device, int32_t width,
                                       int32_t height) {
-  atlas_ = std::make_unique<Atlas>(width, height);
-  if (!atlas_->InitializeTexture(device)) {
+  auto atlas = std::make_unique<Atlas>(width, height);
+  if (!atlas->InitializeTexture(device)) {
     Log_Err("[gui] Error creating UI Texture Atlas");
     return false;
   }
+  SetAtlas(std::move(atlas));
   return true;
+}
+
+void ResourceManager::SetAtlas(std::unique_ptr<Atlas> atlas) {
+  if (atlas.get() == atlas_.get()) return;
+  fonts_.clear();
+  default_font_ = nullptr;
+  atlas_ = std::move(atlas);
 }
 
 bool ResourceManager::InitFont(std::string_view font_name,
