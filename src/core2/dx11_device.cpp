@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "src/base/logger.h"
 #include "src/core2/dx11_constant_buffer.h"
 #include "src/core2/dx11_index_buffer.h"
 #include "src/core2/dx11_render_state.h"
@@ -23,6 +22,7 @@
 // #pragma comment(lib,"dcomp.lib")
 #endif
 
+import logger;
 import math;
 
 namespace renderer {

@@ -18,13 +18,13 @@ module;
 #include <string>
 #include <string_view>
 
-#include "src/base/logger.h"
 #include "src/base/ring_buffer.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 
 module taco.mumble_link;
 
+import logger;
 import math;
 import taco.app;
 import taco.gw2_tactical;

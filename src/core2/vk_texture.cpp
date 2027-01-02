@@ -1,8 +1,9 @@
 #include "src/core2/vk_texture.h"
 #include <cstring>
 #include "src/base/image_decompressor.h"
-#include "src/base/logger.h"
 #include "src/util/png_decompressor.h"
+
+import logger;
 
 namespace renderer {
 

@@ -18,7 +18,6 @@ module;
 #include "src/base/color.h"
 #include "src/base/file_list.h"
 #include "src/base/hasher.h"
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/util/miniz.h"
@@ -27,6 +26,7 @@ module;
 module taco.gw2_tactical;
 
 import file_io;
+import logger;
 import math;
 import taco.api_scheduler;
 import taco.gw2;

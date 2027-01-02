@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
 #include "src/core2/window_handler.h"
@@ -33,6 +32,7 @@
 #pragma comment(lib, "Urlmon.lib")
 #endif
 
+import logger;
 import math;
 import taco.api_scheduler;
 import taco.app;
@@ -542,12 +542,8 @@ INT WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
   ImmDisableIME(-1);
   lastSlowEventTime = global_timer.GetTime();
 
-  logger.AddOutput(std::make_unique<LoggerOutput_File>("GW2TacO.log"));
-  logger.SetVerbosity(LOGVERBOSITY::LOG_DEBUG);
-
-  logger.Log(LOGVERBOSITY::LOG_INFO, false, false, "");
-  logger.Log(LOGVERBOSITY::LOG_INFO, false, false,
-             "----------------------------------------------");
+  InitLogging("GW2TacO.log", LogVerbosity::kDebug);
+  Log_Nfo("----------------------------------------------");
   std::string cmdLine(GetCommandLineA());
   Log_Nfo("[GW2TacO] CommandLine: {:s}", cmdLine);
 

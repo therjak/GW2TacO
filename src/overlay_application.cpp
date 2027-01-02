@@ -2,7 +2,6 @@ module;
 
 #include <utility>
 
-#include "src/base/logger.h"
 #include "src/core2/core2_config.h"
 #include "src/core2/device.h"
 #include "src/core2/resource.h"
@@ -10,6 +9,7 @@ module;
 
 module taco.overlay_application;
 
+import logger;
 import whiteboard;
 
 OverlayApplication::OverlayApplication() {

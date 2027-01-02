@@ -2,7 +2,6 @@
 #include <string>
 #include <string_view>
 
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 
 #ifdef _WIN32
@@ -14,6 +13,8 @@
 #else
 #include <curl/curl.h>
 #endif
+
+import logger;
 
 #ifndef _WIN32
 static size_t CurlWriteCallback(void* contents, size_t size, size_t nmemb,

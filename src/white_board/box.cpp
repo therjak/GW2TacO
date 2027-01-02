@@ -9,13 +9,13 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/base/logger.h"
 
 module whiteboard;
 
 import :application;
 import :box;
 import :message;
+import logger;
 
 using math::Point;
 using math::Rect;

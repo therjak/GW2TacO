@@ -12,12 +12,12 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/base/logger.h"
 #include "src/base/socket.h"
 #include "src/base/string_format.h"
 
 module taco.ts3connection;
 
+import logger;
 import taco.gw2_tactical;
 import taco.overlay_config;
 import time;

@@ -6,11 +6,11 @@ module;
 #include <string_view>
 #include <unordered_map>
 
-#include "src/base/logger.h"
 #include "src/base/timer.h"
 
 module taco.overlay_config;
 
+import logger;
 import math;
 import taco.gw2_tactical;
 import taco.gw2taco;

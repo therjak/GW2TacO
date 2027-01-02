@@ -5,8 +5,9 @@
 #include <limits>
 #include <memory>
 
-#include "src/base/logger.h"
 #include "src/util/stb_image.h"
+
+import logger;
 
 std::unique_ptr<uint8_t[]> DecompressImage(const uint8_t* ImageData,
                                            int32_t ImageDataSize,

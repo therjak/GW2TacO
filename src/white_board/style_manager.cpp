@@ -7,7 +7,6 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 
 module whiteboard;
@@ -15,6 +14,7 @@ module whiteboard;
 import :gui_item;
 import :style_manager;
 import :style_parser;
+import logger;
 
 namespace gui {
 

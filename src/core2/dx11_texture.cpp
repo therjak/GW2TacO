@@ -12,9 +12,10 @@
 
 #include "src/base/assert.h"
 #include "src/base/image_decompressor.h"
-#include "src/base/logger.h"
 #include "src/core2/dss_texture_loader.h"
 #include "src/util/png_decompressor.h"
+
+import logger;
 
 namespace renderer {
 

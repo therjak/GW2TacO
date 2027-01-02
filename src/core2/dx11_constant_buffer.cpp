@@ -4,7 +4,8 @@
 
 #include <cstring>
 
-#include "src/base/logger.h"
+import logger;
+
 
 namespace renderer {
 

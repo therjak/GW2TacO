@@ -19,7 +19,6 @@ module;
 
 #include "src/base/color.h"
 #include "src/base/file_list.h"
-#include "src/base/logger.h"
 #include "src/base/ring_buffer.h"
 #include "src/base/string_format.h"
 #include "src/base/timer.h"
@@ -31,6 +30,7 @@ module whiteboard;
 import :application;
 import :gui_item;
 import file_io;
+import logger;
 import math;
 
 using math::Point;
@@ -552,9 +552,6 @@ void Application::Display(DrawAPI* API) {
   device_->Flip(vsync_);
 
   // Log_Dbg("End Frame");
-
-  // this is a convenient place to store this:
-  logger.ResetEntryCounter();
 
   // update frame time
   const int32_t frametime = global_timer.GetTime();

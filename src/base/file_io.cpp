@@ -14,9 +14,10 @@ module;
 #include <system_error>
 #include <vector>
 
-#include "src/base/logger.h"
 
 module file_io;
+
+import logger;
 
 namespace base {
 namespace {

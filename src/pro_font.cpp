@@ -2,11 +2,11 @@ module;
 #include <memory>
 
 #include "src/base/image_decompressor.h"
-#include "src/base/logger.h"
 #include "src/util/png_decompressor.h"
 
 module taco.pro_font;
 
+import logger;
 import whiteboard;
 
 unsigned char raw_profont_bin[] = {

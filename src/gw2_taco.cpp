@@ -11,11 +11,11 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 #include "src/build_count.h"
 
 module taco.gw2taco;
 
+import logger;
 import taco.api_scheduler;
 import taco.app;
 import taco.build_info;

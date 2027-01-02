@@ -12,7 +12,6 @@ module;
 #include <system_error>
 #include <utility>
 
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 
 module whiteboard;
@@ -25,6 +24,7 @@ import :layout_builder;
 import :text_box;
 import :window;
 import file_io;
+import logger;
 import math;
 import xml;
 

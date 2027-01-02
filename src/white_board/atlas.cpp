@@ -10,7 +10,6 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/base/logger.h"
 #include "src/core2/core2_config.h"
 #include "src/core2/device.h"
 #include "src/core2/resource.h"
@@ -19,6 +18,7 @@ module;
 module whiteboard;
 
 import :atlas;
+import logger;
 import math;
 
 using math::Point;

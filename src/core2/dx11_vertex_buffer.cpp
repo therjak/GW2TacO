@@ -3,7 +3,8 @@
 #include <comdef.h>
 #include <d3d11.h>
 
-#include "src/base/logger.h"
+import logger;
+
 
 namespace renderer {
 

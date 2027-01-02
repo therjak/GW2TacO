@@ -15,9 +15,10 @@ module;
 #include <utility>
 #include <vector>
 
-#include "src/base/logger.h"
 
 module taco.api_scheduler;
+
+import logger;
 
 namespace taco {
 

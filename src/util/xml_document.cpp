@@ -5,13 +5,13 @@ module;
 #include <string>
 #include <string_view>
 
-#include "src/base/logger.h"
 #include "src/util/RapidXML/rapidxml.hpp"
 #include "src/util/RapidXML/rapidxml_print.hpp"
 
 module xml;
 
 import :node;
+import logger;
 
 namespace xml {
 

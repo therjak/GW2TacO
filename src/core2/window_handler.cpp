@@ -16,10 +16,10 @@
 #include <string_view>
 #include <vector>
 
-#include "src/base/logger.h"
 #include "src/base/timer.h"
 #include "src/core2/vk_device.h"
 
+import logger;
 import math;
 
 using math::Point;

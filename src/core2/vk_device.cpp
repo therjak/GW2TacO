@@ -8,7 +8,6 @@
 #include <string_view>
 #include <vector>
 
-#include "src/base/logger.h"
 #include "src/core2/core2_config.h"
 #include "src/core2/vk_constant_buffer.h"
 #include "src/core2/vk_index_buffer.h"
@@ -18,6 +17,7 @@
 #include "src/core2/vk_vertex_buffer.h"
 #include "src/core2/vk_vertex_format.h"
 
+import logger;
 import math;
 
 namespace renderer {
