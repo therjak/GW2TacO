@@ -97,7 +97,7 @@ bool ComputeRgbaBufferSize(int32_t width, int32_t height, size_t* out_size) {
 bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
                                        const uint8_t* img, int32_t xr,
                                        int32_t yr,
-                                       std::vector<int>* enabledGlyphs) {
+                                       std::span<const int> enabled_glyphs) {
   size_t byte_size = 0;
   if (!img || !Binary || BinarySize <= 0 ||
       !ComputeRgbaBufferSize(xr, yr, &byte_size)) {
@@ -205,9 +205,9 @@ bool FontDescription::LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
         const auto* c = reinterpret_cast<const BMCHAR*>(block_data->data());
 
         for (size_t x = 0; x < block_data->size() / sizeof(BMCHAR); x++) {
-          if (!enabledGlyphs || enabledGlyphs->empty() ||
-              std::find(enabledGlyphs->begin(), enabledGlyphs->end(),
-                        c[x].id) != enabledGlyphs->end()) {
+          if (enabled_glyphs.empty() ||
+              std::find(enabled_glyphs.begin(), enabled_glyphs.end(),
+                        c[x].id) != enabled_glyphs.end()) {
             SymbolInput s;
             s.id = c[x].id;
             s.advance = c[x].xadvance;
@@ -260,7 +260,7 @@ bool ReadInt(const std::string& s, const std::string& val, int32_t* result) {
 
 bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
                                      const uint8_t* img, int32_t xr, int32_t yr,
-                                     std::vector<int>* enabledGlyphs) {
+                                     std::span<const int> enabled_glyphs) {
   size_t byte_size = 0;
   if (!img || !Binary || BinarySize <= 0 ||
       !ComputeRgbaBufferSize(xr, yr, &byte_size)) {
@@ -345,9 +345,9 @@ bool FontDescription::LoadBMFontText(uint8_t* Binary, int32_t BinarySize,
       r.uv = Rect(x, y, static_cast<int32_t>(x2), static_cast<int32_t>(y2));
 
       if (id >= 0 && id <= 0xffff &&
-          (!enabledGlyphs || enabledGlyphs->empty() ||
-           std::find(enabledGlyphs->begin(), enabledGlyphs->end(), id) !=
-               enabledGlyphs->end())) {
+          (enabled_glyphs.empty() ||
+           std::find(enabled_glyphs.begin(), enabled_glyphs.end(), id) !=
+               enabled_glyphs.end())) {
         r.id = static_cast<uint16_t>(id);
         alphabet_.push_back(r);
       }
