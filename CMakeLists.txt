@@ -331,6 +331,7 @@ set(Whiteboard_Source_Files
     "src/white_board/style_manager.cpp"
     "src/white_board/style_parser.cpp"
     "src/white_board/text_box.cpp"
+    "src/white_board/widget_registry.cpp"
     "src/white_board/window.cpp"
 )
 
@@ -585,6 +586,7 @@ target_sources(whiteboard
             src/white_board/style_parser.ixx
             src/white_board/text_box.ixx
             src/white_board/white_board.ixx
+            src/white_board/widget_registry.ixx
             src/white_board/window.ixx
 )
 target_include_directories(whiteboard PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

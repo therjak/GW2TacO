@@ -21,4 +21,5 @@ export import :skin;
 export import :style_manager;
 export import :style_parser;
 export import :text_box;
+export import :widget_registry;
 export import :window;

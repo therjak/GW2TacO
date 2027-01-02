@@ -132,6 +132,7 @@ class Widget : public CSS {
                        // functions to the user
   friend class InputRouter;
   friend class ScrollController;
+  friend class WidgetRegistry;
   friend void LayoutWidgetTree(Widget* root);
   friend void RenderWidgetTree(Widget* root, DrawAPI* api);
 
