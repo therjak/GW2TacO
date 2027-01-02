@@ -3,6 +3,7 @@ module;
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -89,21 +90,11 @@ class FontDescription {
   // 32 bit raw image data
   bool LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
                         const uint8_t* Image, int32_t XRes, int32_t YRes,
-                        std::vector<int>* enabledGlyphs);
-  bool LoadBMFontBinary(uint8_t* Binary, int32_t BinarySize,
-                        const uint8_t* Image, int32_t XRes, int32_t YRes) {
-    std::vector<int> eg;
-    return LoadBMFontBinary(Binary, BinarySize, Image, XRes, YRes, &eg);
-  }
+                        std::span<const int> enabled_glyphs = {});
   // 32 bit raw image data
   bool LoadBMFontText(uint8_t* Binary, int32_t BinarySize, const uint8_t* Image,
                       int32_t XRes, int32_t YRes,
-                      std::vector<int>* enabledGlyphs);
-  bool LoadBMFontText(uint8_t* Binary, int32_t BinarySize, const uint8_t* Image,
-                      int32_t XRes, int32_t YRes) {
-    std::vector<int> eg;
-    return LoadBMFontText(Binary, BinarySize, Image, XRes, YRes, &eg);
-  }
+                      std::span<const int> enabled_glyphs = {});
 
  private:
   std::unique_ptr<uint8_t[]> image_;

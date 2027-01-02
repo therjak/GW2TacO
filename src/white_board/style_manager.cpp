@@ -61,8 +61,9 @@ void StyleManager::ParseDeclarations(std::string_view s,
   for (const auto& p : properties_arr) {
     const size_t colon = p.find(':');
     if (colon == std::string_view::npos) continue;
-    const std::string_view key = Trim(p.substr(0, colon));
-    const std::string_view value = Trim(p.substr(colon + 1));
+    const std::string_view pv(p);
+    const std::string_view key = Trim(pv.substr(0, colon));
+    const std::string_view value = Trim(pv.substr(colon + 1));
     if (key.empty()) continue;
     dRuleset->push_back(ParseStyleDeclaration(key, value));
   }

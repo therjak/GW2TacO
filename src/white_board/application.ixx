@@ -3,6 +3,7 @@ module;
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -40,13 +41,17 @@ class Application : public renderer::WindowHandlerPlatform {
  public:
   Application();
   ~Application() override;
+  Application(const Application&) = delete;
+  Application& operator=(const Application&) = delete;
+  Application(Application&&) = delete;
+  Application& operator=(Application&&) = delete;
   bool Initialize(const renderer::WindowParameters& WindowParams) override;
 
-  Widget* GetRoot();
-  Widget* GetFocusItem();
+  Widget* GetRoot() const;
+  Widget* GetFocusItem() const;
   void SetFocusedItem(Widget* item);
   bool HandleMessages() override;
-  virtual bool IsDone() { return done_; }
+  virtual bool IsDone() const { return done_; }
   virtual void SetDone(bool d);
   virtual void Display();
   virtual void Display(DrawAPI* DrawAPI);
@@ -71,13 +76,13 @@ class Application : public renderer::WindowHandlerPlatform {
   Widget* SetCapture(Widget* Capturer);
   bool ReleaseCapture();
 
-  Widget* GetMouseItem();
-  Widget* GetMouseCaptureItem();
+  Widget* GetMouseItem() const;
+  Widget* GetMouseCaptureItem() const;
   void RequestHoverUpdate();
 
   bool InitFont(std::string_view FontName, FontDescription* Font);
-  Font* GetFont(std::string_view FontName);
-  Font* GetDefaultFont();
+  Font* GetFont(std::string_view FontName) const;
+  Font* GetDefaultFont() const;
   bool SetDefaultFont(std::string_view FontName);
   // Must be called on the UI thread; marks the subtree for deletion,
   // unregisters it from the application, and defers destruction until
@@ -103,20 +108,12 @@ class Application : public renderer::WindowHandlerPlatform {
   bool GenerateGUI(Widget* Root, std::string_view Layout);
   bool GenerateGUITemplate(Widget* Root, std::string_view Layout,
                            std::string_view TemplateID);
-  bool LoadSkin(std::string_view XML, std::vector<int>& enabledGlyphs);
-  bool LoadSkin(std::string_view XML) {
-    std::vector<int> eg;
-    return LoadSkin(XML, eg);
-  }
+  bool LoadSkin(std::string_view XML, std::span<const int> enabled_glyphs = {});
   bool LoadSkinFromFile(std::string_view FileName,
-                        std::vector<int>& enabledGlyphs);
-  bool LoadSkinFromFile(std::string_view FileName) {
-    std::vector<int> eg;
-    return LoadSkinFromFile(FileName, eg);
-  }
+                        std::span<const int> enabled_glyphs = {});
 
-  Atlas* GetAtlas();
-  Skin* GetSkin();
+  Atlas* GetAtlas() const;
+  Skin* GetSkin() const;
 
   void ApplyStyle(Widget* Target);
   void ReApplyStyle();
@@ -132,9 +129,9 @@ class Application : public renderer::WindowHandlerPlatform {
   void SetVSync(bool vs) { vsync_ = vs; }
   void SetClearColor(Color color) { clear_color_ = color; }
 
-  float GetFrameRate();
-  int32_t GetInitialKeyboardDelay();
-  int32_t GetKeyboardRepeatTime();
+  float GetFrameRate() const;
+  int32_t GetInitialKeyboardDelay() const;
+  int32_t GetKeyboardRepeatTime() const;
 
   void HandleResize() override;
 
@@ -165,7 +162,7 @@ class Application : public renderer::WindowHandlerPlatform {
   Widget* GetItemUnderMouse(const math::Point& Point, MessageType w);
 
   virtual void UpdateControlKeyStates();  // update ctrl alt shift states
-  virtual int32_t GetKeyboardState();
+  virtual int32_t GetKeyboardState() const;
   bool ProcessGUIXML(Widget* Root, const xml::XMLNode& node);
   bool GenerateGUIFromXMLNode(Widget* Root, const xml::XMLNode& node,
                               math::Rect* Pos);

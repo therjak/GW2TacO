@@ -10,6 +10,7 @@ module;
 #include <format>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -217,15 +218,15 @@ void Application::UpdateControlKeyStates() {
   input_router_.SetModifierStates(alt, ctrl, shift);
 }
 
-int32_t Application::GetKeyboardState() {
+int32_t Application::GetKeyboardState() const {
   return input_router_.GetKeyboardState();
 }
 
-int32_t Application::GetInitialKeyboardDelay() {
+int32_t Application::GetInitialKeyboardDelay() const {
   return GetKeyboardRepeatDelayMs();
 }
 
-int32_t Application::GetKeyboardRepeatTime() {
+int32_t Application::GetKeyboardRepeatTime() const {
   return GetKeyboardRepeatIntervalMs();
 }
 
@@ -415,9 +416,9 @@ bool Application::Initialize(const renderer::WindowParameters& WindowParams) {
   return Initialize();
 }
 
-Widget* Application::GetRoot() { return root_.get(); }
+Widget* Application::GetRoot() const { return root_.get(); }
 
-Widget* Application::GetFocusItem() {
+Widget* Application::GetFocusItem() const {
   if (Widget* focused = ResolveItem(input_router_.GetFocusedItemGuid())) {
     return focused;
   }
@@ -720,11 +721,11 @@ void Application::CleanTrash() {
   }
 }
 
-Widget* Application::GetMouseItem() {
+Widget* Application::GetMouseItem() const {
   return ResolveItem(input_router_.GetMouseItemGuid());
 }
 
-Widget* Application::GetMouseCaptureItem() {
+Widget* Application::GetMouseCaptureItem() const {
   return ResolveItem(input_router_.GetMouseCaptureGuid());
 }
 
@@ -755,7 +756,7 @@ bool Application::InitFont(std::string_view FontName, FontDescription* Font) {
   return true;
 }
 
-Font* Application::GetFont(std::string_view FontName) {
+Font* Application::GetFont(std::string_view FontName) const {
   auto f = fonts_.find(std::string(FontName));
   if (f != fonts_.end()) {
     return f->second.get();
@@ -764,7 +765,7 @@ Font* Application::GetFont(std::string_view FontName) {
   return default_font_;
 }
 
-Font* Application::GetDefaultFont() { return default_font_; }
+Font* Application::GetDefaultFont() const { return default_font_; }
 
 bool Application::SetDefaultFont(std::string_view FontName) {
   auto it = fonts_.find(std::string(FontName));
@@ -892,12 +893,12 @@ bool Application::LoadCSSFromFile(std::string_view FileName,
   return LoadCSS(*content, ResetStyleManager);
 }
 
-Atlas* Application::GetAtlas() { return atlas_.get(); }
+Atlas* Application::GetAtlas() const { return atlas_.get(); }
 
-Skin* Application::GetSkin() { return skin_.get(); }
+Skin* Application::GetSkin() const { return skin_.get(); }
 
 bool Application::LoadSkin(std::string_view XML,
-                           std::vector<int>& enabledGlyphs) {
+                           std::span<const int> enabled_glyphs) {
   if (!atlas_ || !skin_) return false;
   xml::XMLDocument doc;
   if (!doc.LoadFromString(XML)) return false;
@@ -973,11 +974,11 @@ bool Application::LoadSkin(std::string_view XML,
       ARGBtoABGR(Image.get(), XRes, YRes);
       auto fd = std::make_unique<FontDescription>();
       if (fd->LoadBMFontBinary((unsigned char*)databin.c_str(), databin.size(),
-                               Image.get(), XRes, YRes, &enabledGlyphs)) {
+                               Image.get(), XRes, YRes, enabled_glyphs)) {
         InitFont(Name, fd.get());
       } else if (fd->LoadBMFontText((unsigned char*)databin.c_str(),
                                     databin.size(), Image.get(), XRes, YRes,
-                                    &enabledGlyphs)) {
+                                    enabled_glyphs)) {
         InitFont(Name, fd.get());
       }
 
@@ -989,14 +990,14 @@ bool Application::LoadSkin(std::string_view XML,
 }
 
 bool Application::LoadSkinFromFile(std::string_view FileName,
-                                   std::vector<int>& enabledGlyphs) {
+                                   std::span<const int> enabled_glyphs) {
   auto content = base::ReadFileString(FileName);
   if (!content) {
     Log_Err("[gui] Error loading Skin: file '{:s}' not found", FileName);
     return false;
   }
 
-  const bool b = LoadSkin(*content, enabledGlyphs);
+  const bool b = LoadSkin(*content, enabled_glyphs);
   if (b) Log_Nfo("[gui] Successfully loaded Skin '{:s}'", FileName);
 
   return b;
@@ -1188,7 +1189,7 @@ void Application::RecordFrameTime(int32_t frame_time_ms) {
   frame_times_.Add(frame_time_ms);
 }
 
-float Application::GetFrameRate() {
+float Application::GetFrameRate() const {
   const int32_t frame_count = std::min<int32_t>(frame_times_.NumItems(), 60);
   if (frame_count <= 0) return 0.0f;
 
