@@ -60,6 +60,8 @@ class TestWidget : public Widget {
   explicit TestWidget(std::function<void()> on_destroy = {})
       : on_destroy_(std::move(on_destroy)) {}
 
+  using Widget::GetItemUnderMouse;
+
   ~TestWidget() override {
     if (on_destroy_) {
       on_destroy_();
@@ -797,6 +799,97 @@ TEST(WidgetTeardownTest,
 
   EXPECT_EQ(get_screen_rect_calls, 0);
   EXPECT_EQ(app.GetMouseItem(), app.GetRoot());
+}
+
+TEST(WidgetTeardownTest, DetachedSubtreeTraversalDefersSiblingDestruction) {
+  class CallbackWidget : public Widget {
+   public:
+    explicit CallbackWidget(std::function<void()> on_hit_test,
+                            std::function<void()> on_destroy = {})
+        : on_hit_test_(std::move(on_hit_test)),
+          on_destroy_(std::move(on_destroy)) {}
+
+    ~CallbackWidget() override {
+      if (on_destroy_) on_destroy_();
+    }
+
+    bool IsMouseTransparent(const math::Point& pt, MessageType msg) override {
+      if (on_hit_test_) on_hit_test_();
+      return true;
+    }
+
+   private:
+    std::function<void()> on_hit_test_;
+    std::function<void()> on_destroy_;
+  };
+
+  auto root = TestWidget::CreateOwned(nullptr, Rect(0, 0, 200, 200));
+  ASSERT_EQ(root->GetApplication(), nullptr);
+
+  bool sibling_destroyed = false;
+  bool sibling_hit_tested = false;
+  auto sibling_owned = std::make_unique<CallbackWidget>(
+      [&] { sibling_hit_tested = true; }, [&] { sibling_destroyed = true; });
+  sibling_owned->Initialize(root.get(), Rect(0, 0, 200, 200));
+  Widget* sibling = sibling_owned.get();
+  root->AddChild(std::move(sibling_owned));
+
+  bool sibling_destroyed_during_callback = false;
+  auto killer_owned = std::make_unique<CallbackWidget>([&] {
+    sibling->MarkForDeletion();
+    sibling_destroyed_during_callback = sibling_destroyed;
+  });
+  killer_owned->Initialize(root.get(), Rect(0, 0, 200, 200));
+  root->AddChild(std::move(killer_owned));
+
+  // GetItemUnderMouse iterates children in reverse, visiting killer before
+  // sibling. Sibling removal must be deferred until traversal completes so
+  // checking sibling->MarkedForDeletion() does not use-after-free.
+  Widget* hit =
+      root->GetItemUnderMouse(Point(50, 50), Rect(0, 0, 200, 200), WBM_MOUSEMOVE);
+  EXPECT_EQ(hit, root.get());
+  EXPECT_FALSE(sibling_destroyed_during_callback);
+  EXPECT_FALSE(sibling_hit_tested);
+  EXPECT_TRUE(sibling_destroyed);
+  EXPECT_EQ(root->NumChildren(), 1u);
+}
+
+TEST(WidgetTeardownTest, DetachedSubtreeTraversalDefersParentDestruction) {
+  class CallbackWidget : public Widget {
+   public:
+    explicit CallbackWidget(std::function<void()> on_hit_test)
+        : on_hit_test_(std::move(on_hit_test)) {}
+
+    bool IsMouseTransparent(const math::Point& pt, MessageType msg) override {
+      if (on_hit_test_) on_hit_test_();
+      return true;
+    }
+
+   private:
+    std::function<void()> on_hit_test_;
+  };
+
+  auto outer = TestWidget::CreateOwned(nullptr, Rect(0, 0, 200, 200));
+  ASSERT_EQ(outer->GetApplication(), nullptr);
+
+  bool inner_destroyed = false;
+  TestWidget* inner = TestWidget::CreateChild(
+      outer.get(), Rect(0, 0, 200, 200), [&] { inner_destroyed = true; });
+
+  bool inner_destroyed_during_callback = false;
+  auto child_owned = std::make_unique<CallbackWidget>([&] {
+    inner->MarkForDeletion();
+    inner_destroyed_during_callback = inner_destroyed;
+  });
+  child_owned->Initialize(inner, Rect(0, 0, 200, 200));
+  inner->AddChild(std::move(child_owned));
+
+  Widget* hit = outer->GetItemUnderMouse(Point(50, 50), Rect(0, 0, 200, 200),
+                                         WBM_MOUSEMOVE);
+  EXPECT_EQ(hit, outer.get());
+  EXPECT_FALSE(inner_destroyed_during_callback);
+  EXPECT_TRUE(inner_destroyed);
+  EXPECT_EQ(outer->NumChildren(), 0u);
 }
 
 }  // namespace

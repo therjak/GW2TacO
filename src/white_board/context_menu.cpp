@@ -282,11 +282,12 @@ bool ContextMenu::MessageProc(const Message& message) {
 
       // need to close the context menu and resend the click
       if (!root->MouseInContextHierarchy()) {
+        Application* app = GetApplication();
         root->MarkForDeletion();
-        if (GetApplication()) {
-          GetApplication()->ReleaseCapture();
+        if (app) {
+          app->ReleaseCapture();
           // resend message
-          GetApplication()->Send(message);
+          app->Send(message);
         }
         return true;
       }
@@ -323,9 +324,10 @@ bool ContextMenu::MessageProc(const Message& message) {
                                              items_[x]->return_id_));
             }
             if (items_[x]->closes_context_) {
+              Application* app = GetApplication();
               root->MarkForDeletion();
-              if (GetApplication()) {
-                GetApplication()->ReleaseCapture();
+              if (app) {
+                app->ReleaseCapture();
               }
             } else if (GetApplication()) {
               GetApplication()->Send(Message(
@@ -341,16 +343,18 @@ bool ContextMenu::MessageProc(const Message& message) {
       if (root->MouseInContextHierarchy()) {
         if (ContextMenu* sub = GetSubMenu()) {
           sub->MessageProc(message);
+        } else {
+          root->pushed_ = false;
         }
-        root->pushed_ = false;
         return true;
       }
 
       // check for off item mouse releases
       root->pushed_ = false;
+      Application* app = GetApplication();
       root->MarkForDeletion();
-      if (GetApplication()) {
-        GetApplication()->ReleaseCapture();
+      if (app) {
+        app->ReleaseCapture();
       }
 
       return true;
