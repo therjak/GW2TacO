@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -211,6 +212,59 @@ TEST(SkinTest, OutOfRangeAxisAndSideAreIgnoredSafely) {
   metric.SetMetric(MetricType::WB_PIXELS, 12.0f);
   metric.SetMetric(static_cast<MetricType>(99), 42.0f);
   EXPECT_FLOAT_EQ(metric.GetValue(100.0f, 0), 12.0f);
+}
+
+TEST(SkinTest, LoadSkinValidatesElementBehaviorAttributes) {
+  class TestSkinApp : public Application {
+   public:
+    void InitHeadlessAtlas() { SetAtlas(std::make_unique<Atlas>(64, 64)); }
+  };
+
+  TestSkinApp app;
+  app.InitHeadlessAtlas();
+
+  // Valid 1x1 RGBA PNG encoded in base64.
+  constexpr const char* kOneByOnePngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA"
+      "hKmMIQAAAABJRU5ErkJggg==";
+
+  const std::string xml =
+      std::string("<whiteboardskin><image image=\"") + kOneByOnePngBase64 +
+      "\">"
+      "<element name=\"missing_beh\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" />"
+      "<element name=\"invalid_beh\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" "
+      "x-behavior=\"99\" y-behavior=\"-1\" />"
+      "<element name=\"non_numeric\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" "
+      "x-behavior=\"abc\" y-behavior=\"\" />"
+      "<element name=\"valid_beh\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" "
+      "x-behavior=\"1\" y-behavior=\"2\" />"
+      "</image></whiteboardskin>";
+
+  ASSERT_TRUE(app.LoadSkin(xml));
+  Skin* skin = app.GetSkin();
+  ASSERT_NE(skin, nullptr);
+
+  auto expect_behavior = [&](std::string_view name, SkinElementBehavior ex,
+                             SkinElementBehavior ey) {
+    const SkinElementId id = skin->GetElementID(name);
+    ASSERT_NE(id, 0xffffffffu) << name;
+    SkinElement* elem = skin->GetElement(id);
+    ASSERT_NE(elem, nullptr) << name;
+    EXPECT_EQ(elem->GetBehavior(0), ex) << name;
+    EXPECT_EQ(elem->GetBehavior(1), ey) << name;
+  };
+
+  expect_behavior("missing_beh",
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT);
+  expect_behavior("invalid_beh",
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT);
+  expect_behavior("non_numeric",
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT);
+  expect_behavior("valid_beh", SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH,
+                  SkinElementBehavior::WB_SKINBEHAVIOR_TILE);
 }
 
 }  // namespace

@@ -27,6 +27,28 @@ using math::Rect;
 
 namespace gui {
 
+namespace {
+
+SkinElementBehavior ParseSkinElementBehavior(int32_t value) {
+  switch (value) {
+    case static_cast<int32_t>(
+        SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT):
+      return SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT;
+    case static_cast<int32_t>(SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH):
+      return SkinElementBehavior::WB_SKINBEHAVIOR_STRETCH;
+    case static_cast<int32_t>(SkinElementBehavior::WB_SKINBEHAVIOR_TILE):
+      return SkinElementBehavior::WB_SKINBEHAVIOR_TILE;
+    default:
+      Log_Warn(
+          "[gui] Invalid skin element behavior {:d}, defaulting to "
+          "pixel-correct",
+          value);
+      return SkinElementBehavior::WB_SKINBEHAVIOR_PIXELCORRECT;
+  }
+}
+
+}  // namespace
+
 ResourceManager::ResourceManager() : skin_(std::make_unique<Skin>()) {}
 
 ResourceManager::~ResourceManager() { Clear(); }
@@ -122,14 +144,14 @@ bool ResourceManager::LoadSkin(std::string_view xml_data,
         e.GetAttributeAsInteger("x2", &r2.x2);
         e.GetAttributeAsInteger("y2", &r2.y2);
 
-        Point b;
+        Point b(0, 0);
         e.GetAttributeAsInteger("x-behavior", &b.x);
         e.GetAttributeAsInteger("y-behavior", &b.y);
 
         const AtlasHandle h = atlas_->AddImage(image.get(), x_res, y_res, r2);
         skin_->AddElement(e.GetAttributeAsString("name"), h,
-                          static_cast<SkinElementBehavior>(b.x),
-                          static_cast<SkinElementBehavior>(b.y));
+                          ParseSkinElementBehavior(b.x),
+                          ParseSkinElementBehavior(b.y));
       }
     }
   }
