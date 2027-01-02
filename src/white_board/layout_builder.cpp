@@ -1,11 +1,15 @@
 module;
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <charconv>
 #include <cstdint>
-#include <cstdio>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "src/base/logger.h"
@@ -28,6 +32,41 @@ using math::Point;
 using math::Rect;
 
 namespace gui {
+
+namespace {
+
+bool ParseInt32List(std::string_view sv, std::span<int32_t> out) {
+  size_t start = 0;
+  for (size_t i = 0; i < out.size(); ++i) {
+    const size_t comma = sv.find(',', start);
+    if (i + 1 < out.size()) {
+      if (comma == std::string_view::npos) return false;
+    } else if (comma != std::string_view::npos) {
+      return false;
+    }
+    const std::string_view part =
+        Trim(comma == std::string_view::npos
+                 ? sv.substr(start)
+                 : sv.substr(start, comma - start));
+    if (part.empty()) return false;
+    const char* p = part.data();
+    const char* const end = part.data() + part.size();
+    if (*p == '+') {
+      if (p + 1 >= end || !std::isdigit(static_cast<unsigned char>(p[1]))) {
+        return false;
+      }
+      ++p;
+    }
+    int32_t val = 0;
+    const auto [ptr, ec] = std::from_chars(p, end, val);
+    if (ec != std::errc{} || ptr != end) return false;
+    out[i] = val;
+    if (comma != std::string_view::npos) start = comma + 1;
+  }
+  return true;
+}
+
+}  // namespace
 
 void LayoutBuilder::RegisterDefaultFactories() {
   RegisterFactoryCallback("window", Window::Factory);
@@ -174,27 +213,22 @@ bool LayoutBuilder::GenerateGUIFromXMLNode(Widget* root,
 
   if (node.HasAttribute("pos")) {
     const auto& pos_attr = node.GetAttribute("pos");
-    if (std::count(pos_attr.begin(), pos_attr.end(), ',') == 3) {
-      int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-      if (std::sscanf(pos_attr.c_str(), "%d,%d,%d,%d", &x1, &y1, &x2, &y2) ==
-          4) {
-        item_pos.x1 = x1;
-        item_pos.y1 = y1;
-        item_pos.x2 = x2;
-        item_pos.y2 = y2;
-      }
-    } else {
-      int32_t x = 0, y = 0;
-      if (std::sscanf(pos_attr.c_str(), "%d,%d", &x, &y) == 2) {
-        item_pos.MoveTo(x, y);
-      }
+    std::array<int32_t, 4> rect_vals{};
+    std::array<int32_t, 2> pt_vals{};
+    if (ParseInt32List(pos_attr, rect_vals)) {
+      item_pos.x1 = rect_vals[0];
+      item_pos.y1 = rect_vals[1];
+      item_pos.x2 = rect_vals[2];
+      item_pos.y2 = rect_vals[3];
+    } else if (ParseInt32List(pos_attr, pt_vals)) {
+      item_pos.MoveTo(pt_vals[0], pt_vals[1]);
     }
   }
 
   if (node.HasAttribute("size")) {
-    int32_t x = 0, y = 0;
-    if (std::sscanf(node.GetAttribute("size").c_str(), "%d,%d", &x, &y) == 2) {
-      item_pos.SetSize(x, y);
+    std::array<int32_t, 2> size_vals{};
+    if (ParseInt32List(node.GetAttribute("size"), size_vals)) {
+      item_pos.SetSize(size_vals[0], size_vals[1]);
     }
   }
 
