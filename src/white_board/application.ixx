@@ -20,17 +20,14 @@ import :draw_api;
 import :font;
 import :gui_item;
 import :input_router;
+import :layout_builder;
 import :message;
 import :root;
 import :style_manager;
 import math;
 import string_hash;
-import xml;
 
 export namespace gui {
-
-typedef Widget*(__cdecl* FactoryCallback)(Widget* Root, const xml::XMLNode& node,
-                                          const math::Rect& Pos);
 
 class Application : public renderer::WindowHandlerPlatform {
   friend class InputRouter;
@@ -154,20 +151,12 @@ class Application : public renderer::WindowHandlerPlatform {
   bool Initialize();
   void PollInputRepeat();
   void ReleaseOSMouseCapture();
-  bool GenerateGUIFromXML(Widget* Root, xml::XMLDocument* doc);
   bool SendMessageToItem(const Message& Message, Widget* Target);
   void ProcessMessage(Message& message);
   Widget* GetItemUnderMouse(const math::Point& Point, MessageType w);
 
   virtual void UpdateControlKeyStates();  // update ctrl alt shift states
   virtual int32_t GetKeyboardState() const;
-  bool ProcessGUIXML(Widget* Root, const xml::XMLNode& node);
-  bool GenerateGUIFromXMLNode(Widget* Root, const xml::XMLNode& node,
-                              math::Rect* Pos);
-  bool GenerateGUITemplateFromXML(Widget* Root, xml::XMLDocument* doc,
-                                  std::string_view TemplateID);
-  Widget* GenerateUIItem(Widget* Root, const xml::XMLNode& node,
-                         const math::Rect& Pos);
 
   RingBuffer<int32_t, 60> frame_times_;
   int32_t last_frame_time_;
@@ -193,13 +182,8 @@ class Application : public renderer::WindowHandlerPlatform {
   int32_t dispatch_depth_ = 0;
   bool screenshot_requested_ = false;
   std::string screen_shot_name_;
-  std::unordered_map<std::string, std::unique_ptr<xml::XMLDocument>,
-                     base::TransparentStringHash, std::equal_to<>>
-      layout_repository_;
+  LayoutBuilder layout_builder_;
   StyleManager style_manager_;
-  std::unordered_map<std::string, FactoryCallback, base::TransparentStringHash,
-                     std::equal_to<>>
-      factory_callbacks_;
   Color clear_color_ = Color(0, 0, 0, 255);
 };
 

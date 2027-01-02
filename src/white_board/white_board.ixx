@@ -11,6 +11,7 @@ export import :font;
 export import :gui_item;
 export import :input_router;
 export import :label;
+export import :layout_builder;
 export import :message;
 export import :message_enum;
 export import :root;
