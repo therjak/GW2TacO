@@ -1,4 +1,6 @@
 module;
+#include <algorithm>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -95,13 +97,42 @@ bool StyleManager::ParseStyleData(std::string_view s) {
       const std::string_view selector = Trim(sel);
       ParsedSelector parsed_selector;
       if (!ParseSelector(selector, &parsed_selector)) continue;
+      const size_t rule_idx = rules_.size();
       rules_.push_back(StyleRule{std::move(parsed_selector), dRuleset});
+      IndexRule(rule_idx);
     }
   }
   return true;
 }
 
-void StyleManager::Reset() { rules_.clear(); }
+void StyleManager::IndexRule(size_t rule_idx) {
+  const auto& components = rules_[rule_idx].selector.components;
+  if (components.empty()) return;
+  const std::string_view key = components.back();
+  if (key.empty()) return;
+
+  if (key == "*") {
+    universal_rules_.push_back(rule_idx);
+  } else if (key[0] == '#') {
+    if (key.size() > 1) {
+      id_rules_[std::string(key.substr(1))].push_back(rule_idx);
+    }
+  } else if (key[0] == '.') {
+    if (key.size() > 1) {
+      class_rules_[std::string(key.substr(1))].push_back(rule_idx);
+    }
+  } else {
+    tag_rules_[std::string(key)].push_back(rule_idx);
+  }
+}
+
+void StyleManager::Reset() {
+  rules_.clear();
+  id_rules_.clear();
+  class_rules_.clear();
+  tag_rules_.clear();
+  universal_rules_.clear();
+}
 
 void StyleManager::CollectElementsBySimpleSelector(
     Widget* pItem, std::vector<Widget*>* itemset, std::string_view selector,
@@ -147,22 +178,87 @@ std::vector<Widget*> StyleManager::GetElementsBySelector(
   return GetElementsByComponents(pRootItem, SplitByWhitespace(selector));
 }
 
-void StyleManager::ApplyStyles(Widget* pRootItem) {
-  if (!pRootItem) return;
-  for (const auto& r : rules_) {
-    std::vector<Widget*> items =
-        GetElementsByComponents(pRootItem, r.selector.components);
+bool StyleManager::MatchesAncestors(
+    const Widget* widget, const Widget* root_boundary,
+    const std::vector<std::string>& components) {
+  if (components.size() <= 1) return true;
+  if (widget == root_boundary) return false;
 
-    for (auto& item : items) {
-      for (const auto& decl : r.declarations) {
-        if (!item->ApplyParsedStyle(decl, r.selector.pseudo_tags)) {
-          Log_Dbg("[css] rule {:s} was not handled by item '{:s}' #{:s} .{:s}",
-                  decl.name, item->GetType(), item->GetID(),
-                  item->GetClassString());
-        }
+  size_t comp_idx = components.size() - 2;
+  const Widget* current = widget->GetParent();
+  while (current) {
+    if (current->IsFitForSelector(components[comp_idx])) {
+      if (comp_idx == 0) return true;
+      --comp_idx;
+    }
+    if (current == root_boundary) break;
+    current = current->GetParent();
+  }
+  return false;
+}
+
+void StyleManager::ApplyStylesRecursive(
+    Widget* widget, const Widget* root_boundary,
+    std::vector<size_t>& candidates,
+    std::vector<std::string_view>& type_names) const {
+  if (!widget) return;
+
+  candidates.clear();
+  candidates.insert(candidates.end(), universal_rules_.begin(),
+                    universal_rules_.end());
+
+  if (const std::string_view id = widget->GetID(); !id.empty()) {
+    if (auto it = id_rules_.find(id); it != id_rules_.end()) {
+      candidates.insert(candidates.end(), it->second.begin(), it->second.end());
+    }
+  }
+
+  for (const std::string& cls : widget->GetClasses()) {
+    if (auto it = class_rules_.find(cls); it != class_rules_.end()) {
+      candidates.insert(candidates.end(), it->second.begin(), it->second.end());
+    }
+  }
+
+  type_names.clear();
+  widget->CollectTypeNames(type_names);
+  for (const std::string_view type_name : type_names) {
+    if (auto it = tag_rules_.find(type_name); it != tag_rules_.end()) {
+      candidates.insert(candidates.end(), it->second.begin(), it->second.end());
+    }
+  }
+
+  if (candidates.size() > 1) {
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                     candidates.end());
+  }
+
+  for (const size_t rule_idx : candidates) {
+    const StyleRule& r = rules_[rule_idx];
+    if (!MatchesAncestors(widget, root_boundary, r.selector.components)) {
+      continue;
+    }
+    for (const auto& decl : r.declarations) {
+      if (!widget->ApplyParsedStyle(decl, r.selector.pseudo_tags)) {
+        Log_Dbg("[css] rule {:s} was not handled by item '{:s}' #{:s} .{:s}",
+                decl.name, widget->GetType(), widget->GetID(),
+                widget->GetClassString());
       }
     }
   }
+
+  const uint32_t num_children = widget->NumChildren();
+  for (uint32_t i = 0; i < num_children; ++i) {
+    ApplyStylesRecursive(widget->GetChild(i), root_boundary, candidates,
+                         type_names);
+  }
+}
+
+void StyleManager::ApplyStyles(Widget* pRootItem) {
+  if (!pRootItem || rules_.empty()) return;
+  std::vector<size_t> candidates;
+  std::vector<std::string_view> type_names;
+  ApplyStylesRecursive(pRootItem, pRootItem, candidates, type_names);
 }
 
 void StyleManager::ApplyStylesFromDeclarations(Widget* pRootItem,

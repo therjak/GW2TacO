@@ -1,12 +1,16 @@
 module;
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 export module whiteboard:style_manager;
 
 import :gui_item;
+import :skin;
 import :style_parser;
 
 export namespace gui {
@@ -38,6 +42,18 @@ class StyleManager {
     DeclarationList declarations;
   };
 
+  using RuleIndexMap = std::unordered_map<std::string, std::vector<size_t>,
+                                          TransparentStringHash,
+                                          std::equal_to<>>;
+
+  void IndexRule(size_t rule_idx);
+  static bool MatchesAncestors(const Widget* widget,
+                               const Widget* root_boundary,
+                               const std::vector<std::string>& components);
+  void ApplyStylesRecursive(Widget* widget, const Widget* root_boundary,
+                            std::vector<size_t>& candidates,
+                            std::vector<std::string_view>& type_names) const;
+
   static bool ParseSelector(std::string_view selector, ParsedSelector* out);
   static void ParseDeclarations(std::string_view s, DeclarationList* dRuleset);
   static std::vector<Widget*> GetElementsByComponents(
@@ -47,6 +63,10 @@ class StyleManager {
       bool bIncludeRoot, std::unordered_set<Widget*>* visited);
 
   std::vector<StyleRule> rules_;
+  RuleIndexMap id_rules_;
+  RuleIndexMap class_rules_;
+  RuleIndexMap tag_rules_;
+  std::vector<size_t> universal_rules_;
 };
 
 }  // namespace gui

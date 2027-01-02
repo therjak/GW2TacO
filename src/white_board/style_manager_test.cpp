@@ -352,5 +352,54 @@ TEST(StyleManagerTest,
             Color(0xff222222));
 }
 
+TEST(StyleManagerTest,
+     IndexedMatchingPreservesDeclarationOrderResetAndSubtreeScope) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto outer_ptr = std::make_unique<TestBasePanel>();
+  outer_ptr->AddClass("outer");
+  outer_ptr->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestBasePanel* outer = outer_ptr.get();
+  app.GetRoot()->AddChild(std::move(outer_ptr));
+
+  auto inner_ptr = std::make_unique<TestDerivedPanel>();
+  inner_ptr->SetID("target");
+  inner_ptr->AddClass("inner");
+  inner_ptr->Initialize(outer, Rect(0, 0, 100, 100));
+  TestDerivedPanel* inner = inner_ptr.get();
+  outer->AddChild(std::move(inner_ptr));
+
+  StyleManager sm;
+  ASSERT_TRUE(sm.ParseStyleData(R"(
+    * { border: 1px; }
+    #target { border: 2px; background-color: #111111; }
+    .outer .inner { border: 3px; background-color: #222222; }
+    basepanel { border: 4px; }
+  )"));
+
+  // Full tree: all 4 buckets match inner; declaration order leaves border=4
+  // (from inherited tag rule) and background=#222222 (from descendant rule).
+  sm.ApplyStyles(app.GetRoot());
+  EXPECT_EQ(inner->GetBorderSizes(), Rect(4, 4, 4, 4));
+  EXPECT_EQ(inner->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xff222222));
+
+  // Subtree-scoped ApplyStyles(inner): .outer is above inner, so .outer .inner
+  // must NOT match; #target sets background=#111111 and basepanel sets border=4.
+  sm.ApplyStyles(inner);
+  EXPECT_EQ(inner->GetBorderSizes(), Rect(4, 4, 4, 4));
+  EXPECT_EQ(inner->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xff111111));
+
+  // Reset must clear all indices so old rules no longer apply.
+  sm.Reset();
+  ASSERT_TRUE(sm.ParseStyleData("#target { border: 7px; }"));
+  sm.ApplyStyles(app.GetRoot());
+  EXPECT_EQ(inner->GetBorderSizes(), Rect(7, 7, 7, 7));
+}
+
 }  // namespace
 }  // namespace gui

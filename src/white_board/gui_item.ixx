@@ -213,6 +213,14 @@ class Widget : public CSS {
     return name == GetClassName();
   }
 
+  void CollectTypeNames(std::vector<std::string_view>& out) const override {
+    const std::string& type = GetType();
+    out.push_back(type);
+    if (type != GetClassName()) {
+      out.push_back(GetClassName());
+    }
+  }
+
   void EnableHScrollbar(bool Enabled, bool Dynamic);
   void EnableVScrollbar(bool Enabled, bool Dynamic);
   bool IsHScrollbarEnabled();
@@ -479,6 +487,11 @@ class GuiType : public Parent {
   [[nodiscard]] bool InstanceOf(std::string_view name) const override {
     if (name == std::string_view(TypeName.value)) return true;
     return Parent::InstanceOf(name);
+  }
+
+  void CollectTypeNames(std::vector<std::string_view>& out) const override {
+    out.push_back(GetClassName());
+    Parent::CollectTypeNames(out);
   }
 
   static const std::string& GetClassName() {
