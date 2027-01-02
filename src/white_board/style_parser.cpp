@@ -2,11 +2,12 @@ module;
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -28,6 +29,78 @@ using math::Rect;
 
 namespace {
 
+bool ParseFloatPrefix(std::string_view sv, float* out, const char** next_out) {
+  const char* p = sv.data();
+  const char* const end = sv.data() + sv.size();
+  while (p < end && std::isspace(static_cast<unsigned char>(*p))) ++p;
+  if (p < end && *p == '+') {
+    if (p + 1 >= end ||
+        (!std::isdigit(static_cast<unsigned char>(p[1])) && p[1] != '.')) {
+      return false;
+    }
+    ++p;
+  }
+  float val = 0.0f;
+  const auto [ptr, ec] = std::from_chars(p, end, val);
+  if (ec != std::errc{} || ptr == p || !std::isfinite(val)) {
+    return false;
+  }
+  *out = val;
+  *next_out = ptr;
+  return true;
+}
+
+bool ParseStrictFloat(std::string_view sv, float* out) {
+  sv = Trim(sv);
+  const char* next = nullptr;
+  if (!ParseFloatPrefix(sv, out, &next)) return false;
+  return next == sv.data() + sv.size();
+}
+
+bool ParseStrictInt32(std::string_view sv, int32_t* out) {
+  sv = Trim(sv);
+  if (sv.empty()) return false;
+  const char* p = sv.data();
+  const char* const end = sv.data() + sv.size();
+  if (*p == '+') {
+    if (p + 1 >= end || !std::isdigit(static_cast<unsigned char>(p[1]))) {
+      return false;
+    }
+    ++p;
+  }
+  int32_t val = 0;
+  const auto [ptr, ec] = std::from_chars(p, end, val);
+  if (ec != std::errc{} || ptr != end) return false;
+  *out = val;
+  return true;
+}
+
+bool ParseHexColor(std::string_view token, uint32_t* argb_out) {
+  token = Trim(token);
+  if (token.empty() || token[0] != '#') return false;
+  const std::string_view hex = token.substr(1);
+  if (hex.size() != 3 && hex.size() != 6 && hex.size() != 8) return false;
+  for (unsigned char ch : hex) {
+    if (!std::isxdigit(ch)) return false;
+  }
+  uint32_t val = 0;
+  const auto [ptr, ec] =
+      std::from_chars(hex.data(), hex.data() + hex.size(), val, 16);
+  if (ec != std::errc{} || ptr != hex.data() + hex.size()) return false;
+
+  if (hex.size() == 3) {
+    const uint32_t r = ((val >> 8) & 0xFu) * 0x11u;
+    const uint32_t g = ((val >> 4) & 0xFu) * 0x11u;
+    const uint32_t b = (val & 0xFu) * 0x11u;
+    *argb_out = 0xff000000u | (r << 16) | (g << 8) | b;
+  } else if (hex.size() == 6) {
+    *argb_out = 0xff000000u | val;
+  } else {
+    *argb_out = val;
+  }
+  return true;
+}
+
 bool ParsePositionMetricOp(PositionType type, std::string_view value,
                            SetPositionMetricOp* out) {
   out->type = type;
@@ -37,6 +110,7 @@ bool ParsePositionMetricOp(PositionType type, std::string_view value,
   out->pixels = 0.0f;
   out->relative = 0.0f;
 
+  value = Trim(value);
   if (type == PositionType::WB_WIDTH || type == PositionType::WB_HEIGHT) {
     if (value == "none") return true;
     if (value == "auto") {
@@ -47,61 +121,58 @@ bool ParsePositionMetricOp(PositionType type, std::string_view value,
     return true;
   }
 
-  const bool px = value.find("px") != std::string_view::npos;
-  const bool pc = value.find('%') != std::string_view::npos;
-  if (!pc && !px) {
-    Log_Warn("[guiitem] Item style error: missing 'px' or '%' in '{:s}' value",
-             value);
+  auto parse_unit = [](std::string_view sv, float* val, bool* is_px,
+                       std::string_view* rest) -> bool {
+    const char* next = nullptr;
+    if (!ParseFloatPrefix(sv, val, &next)) return false;
+    const std::string_view tail(
+        next, static_cast<size_t>((sv.data() + sv.size()) - next));
+    if (tail.starts_with("px")) {
+      *is_px = true;
+      *rest = tail.substr(2);
+      return true;
+    }
+    if (tail.starts_with('%')) {
+      *is_px = false;
+      *rest = tail.substr(1);
+      return true;
+    }
+    return false;
+  };
+
+  float v1 = 0.0f;
+  bool first_is_px = false;
+  std::string_view rest;
+  if (!parse_unit(value, &v1, &first_is_px, &rest)) {
+    Log_Warn("[guiitem] Item style error: invalid value '{:s}'", value);
     return false;
   }
 
-  float pxv = 0.0f;
-  float pcv = 0.0f;
-  std::string v(Trim(value));
-  if (px && !pc) {
-    int consumed = -1;
-    if (std::sscanf(v.c_str(), "%fpx%n", &pxv, &consumed) != 1 ||
-        consumed != static_cast<int>(v.size()) || !std::isfinite(pxv)) {
-      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px)", v);
-      return false;
+  rest = Trim(rest);
+  if (rest.empty()) {
+    if (first_is_px) {
+      out->has_pixels = true;
+      out->pixels = v1;
+    } else {
+      out->has_relative = true;
+      out->relative = v1 / 100.0f;
     }
-    out->has_pixels = true;
-    out->pixels = pxv;
     return true;
   }
 
-  if (pc && !px) {
-    int consumed = -1;
-    if (std::sscanf(v.c_str(), "%f%%%n", &pcv, &consumed) != 1 ||
-        consumed != static_cast<int>(v.size()) || !std::isfinite(pcv)) {
-      Log_Warn("[guiitem] Item style error: invalid value '{:s}' (%)", v);
-      return false;
-    }
-    out->has_relative = true;
-    out->relative = pcv / 100.0f;
-    return true;
-  }
-
-  int consumed = -1;
-  const bool px_first =
-      std::sscanf(v.c_str(), "%fpx%f%%%n", &pxv, &pcv, &consumed) == 2 &&
-      consumed == static_cast<int>(v.size());
-  bool pc_first = false;
-  if (!px_first) {
-    consumed = -1;
-    pc_first =
-        std::sscanf(v.c_str(), "%f%%%fpx%n", &pcv, &pxv, &consumed) == 2 &&
-        consumed == static_cast<int>(v.size());
-  }
-  if ((!px_first && !pc_first) || !std::isfinite(pxv) || !std::isfinite(pcv)) {
-    Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px, %)", v);
+  float v2 = 0.0f;
+  bool second_is_px = false;
+  std::string_view rest2;
+  if (!parse_unit(rest, &v2, &second_is_px, &rest2) || !Trim(rest2).empty() ||
+      second_is_px == first_is_px) {
+    Log_Warn("[guiitem] Item style error: invalid value '{:s}' (px, %)", value);
     return false;
   }
 
   out->has_pixels = true;
-  out->pixels = pxv;
+  out->pixels = first_is_px ? v1 : v2;
   out->has_relative = true;
-  out->relative = pcv / 100.0f;
+  out->relative = (first_is_px ? v2 : v1) / 100.0f;
   return true;
 }
 
@@ -117,9 +188,9 @@ void AppendColorOps(std::string_view value, ItemVisualComponent component,
                     bool warn_unknown, std::vector<ParsedStyleOp>* ops) {
   auto attribs = ExplodeValueWithoutSplittingParameters(value);
   for (const auto& attrib : attribs) {
-    uint32_t dw = 0;
-    if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-      ops->push_back(SetVisualValueOp{component, static_cast<int32_t>(dw | 0xff000000)});
+    uint32_t argb = 0;
+    if (ParseHexColor(attrib, &argb)) {
+      ops->push_back(SetVisualValueOp{component, static_cast<int32_t>(argb)});
     } else if (attrib == "none") {
       ops->push_back(SetVisualValueOp{component, 0});
     } else if (attrib.find("rgba(") == 0) {
@@ -207,45 +278,67 @@ std::vector<std::string> ExplodeValueWithoutSplittingParameters(
 }
 
 bool ParseRGBA(std::string_view description, Color* output) {
-  auto params = Split(description, ",");
-  if (params.size() < 3 || params.size() > 4) return false;
+  description = Trim(description);
+  if (!description.starts_with("rgba(") || !description.ends_with(')')) {
+    return false;
+  }
+  const std::string_view inner = description.substr(5, description.size() - 6);
 
-  int32_t result = 0;
-  int32_t c[3];
-  result += std::sscanf(params[0].c_str(), "rgba(%d", &c[0]);
-  result += std::sscanf(params[1].c_str(), "%d", &c[1]);
-  result += std::sscanf(params[2].c_str(), "%d", &c[2]);
-
-  if (result < 3) return false;
-
-  float a = 1;
-  if (params.size() == 4) {
-    if (std::sscanf(params[3].c_str(), "%f", &a) != 1) return false;
+  std::string_view parts[4];
+  size_t count = 0;
+  size_t start = 0;
+  while (true) {
+    if (count == 4) return false;
+    const size_t comma = inner.find(',', start);
+    if (comma == std::string_view::npos) {
+      parts[count++] = inner.substr(start);
+      break;
+    }
+    parts[count++] = inner.substr(start, comma - start);
+    start = comma + 1;
   }
 
-  uint8_t colors[3];
-  for (int32_t y = 0; y < 3; y++) {
-    colors[y] = std::max(0, std::min(255, c[y]));
-  }
-  const uint8_t alpha =
-      static_cast<int32_t>(std::max(0.f, std::min(1.f, a)) * 255.f);
+  if (count < 3 || count > 4) return false;
 
-  if (output) *output = Color(colors[0], colors[1], colors[2], alpha);
+  int32_t c[3] = {0, 0, 0};
+  for (int32_t i = 0; i < 3; ++i) {
+    if (!ParseStrictInt32(parts[i], &c[i])) return false;
+  }
+
+  float a = 1.0f;
+  if (count == 4) {
+    if (!ParseStrictFloat(parts[3], &a)) return false;
+  }
+
+  const auto r = static_cast<uint8_t>(std::clamp(c[0], 0, 255));
+  const auto g = static_cast<uint8_t>(std::clamp(c[1], 0, 255));
+  const auto b = static_cast<uint8_t>(std::clamp(c[2], 0, 255));
+  const auto alpha =
+      static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * 255.0f);
+
+  if (output) *output = Color(r, g, b, alpha);
   return true;
 }
 
 bool ScanPXValue(std::string_view value, int32_t* result,
                  std::string_view prop_name) {
+  if (!result) return false;
   *result = 0;
-  std::string v(Trim(value));
-  int consumed = -1;
-  if (std::sscanf(v.c_str(), "%dpx%n", result, &consumed) != 1 ||
-      consumed != static_cast<int>(v.size())) {
-    *result = 0;
+  const std::string_view v = Trim(value);
+  if (!v.ends_with("px")) {
     Log_Warn("[guiitem] Item style error: invalid {:s} value '{:s}' (px)",
              prop_name, value);
     return false;
   }
+  const std::string_view num = v.substr(0, v.size() - 2);
+  int32_t parsed = 0;
+  if (num.empty() || std::isspace(static_cast<unsigned char>(num.back())) ||
+      !ParseStrictInt32(num, &parsed) || parsed < 0) {
+    Log_Warn("[guiitem] Item style error: invalid {:s} value '{:s}' (px)",
+             prop_name, value);
+    return false;
+  }
+  *result = parsed;
   return true;
 }
 
@@ -429,10 +522,10 @@ ParsedDeclaration ParseStyleDeclaration(std::string_view prop,
     decl.kind = ParsedDeclKind::kDisplay;
     auto attribs = ExplodeValueWithoutSplittingParameters(value);
     for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
+      uint32_t argb = 0;
+      if (ParseHexColor(attrib, &argb)) {
         decl.ops.push_back(SetVisualValueOp{
-            WB_ITEM_BACKGROUNDCOLOR, static_cast<int32_t>(dw | 0xff000000)});
+            WB_ITEM_BACKGROUNDCOLOR, static_cast<int32_t>(argb)});
       }
       if (attrib == "none") {
         decl.ops.push_back(SetVisualValueOp{WB_ITEM_BACKGROUNDCOLOR, 0});
@@ -549,9 +642,8 @@ ParsedDeclaration ParseStyleDeclaration(std::string_view prop,
 
   if (prop == "opacity") {
     decl.kind = ParsedDeclKind::kDisplay;
-    float dw = 0;
-    std::string v(value);
-    if (std::sscanf(v.c_str(), "%f", &dw) != 1 || std::isnan(dw)) {
+    float dw = 0.0f;
+    if (!ParseStrictFloat(value, &dw)) {
       Log_Warn("[gui] CSS opacity invalid, skipping: {:s}", value);
       return decl;
     }
@@ -594,11 +686,10 @@ ParsedDeclaration ParseStyleDeclaration(std::string_view prop,
   // Font / text properties.
   if (prop == "font-color") {
     decl.kind = ParsedDeclKind::kFont;
-    uint32_t dw = 0;
-    std::string v(value);
-    if (std::sscanf(v.c_str(), "#%x", &dw) == 1) {
-      decl.ops.push_back(SetVisualValueOp{
-          WB_ITEM_FONTCOLOR, static_cast<int32_t>(dw | 0xff000000)});
+    uint32_t argb = 0;
+    if (ParseHexColor(value, &argb)) {
+      decl.ops.push_back(
+          SetVisualValueOp{WB_ITEM_FONTCOLOR, static_cast<int32_t>(argb)});
       return decl;
     }
     Color col;
@@ -637,10 +728,10 @@ ParsedDeclaration ParseStyleDeclaration(std::string_view prop,
     decl.kind = ParsedDeclKind::kFont;
     auto attribs = ExplodeValueWithoutSplittingParameters(value);
     for (const auto& attrib : attribs) {
-      uint32_t dw = 0;
-      if (std::sscanf(attrib.c_str(), "#%x", &dw) == 1) {
-        decl.ops.push_back(SetVisualValueOp{
-            WB_ITEM_FONTCOLOR, static_cast<int32_t>(dw | 0xff000000)});
+      uint32_t argb = 0;
+      if (ParseHexColor(attrib, &argb)) {
+        decl.ops.push_back(
+            SetVisualValueOp{WB_ITEM_FONTCOLOR, static_cast<int32_t>(argb)});
         continue;
       }
       Color col;

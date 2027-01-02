@@ -401,5 +401,115 @@ TEST(StyleManagerTest,
   EXPECT_EQ(inner->GetBorderSizes(), Rect(7, 7, 7, 7));
 }
 
+TEST(StyleManagerTest, StrictHexRgbaOpacityAndPxParsingRejectOverflowAndJunk) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  auto panel_ptr = std::make_unique<TestBasePanel>();
+  panel_ptr->Initialize(app.GetRoot(), Rect(0, 0, 200, 200));
+  TestBasePanel* panel = panel_ptr.get();
+  app.GetRoot()->AddChild(std::move(panel_ptr));
+
+  // Hex colors: 3-digit, 6-digit, and 8-digit (preserving alpha).
+  StyleManager::ApplyStylesFromDeclarations(panel, "background-color: #f0a;");
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0xffff00aa));
+
+  StyleManager::ApplyStylesFromDeclarations(panel,
+                                            "background-color: #80112233;");
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0x80112233));
+
+  // Malformed or overflowing hex values must be rejected.
+  StyleManager::ApplyStylesFromDeclarations(
+      panel,
+      "background-color: #ff0000xyz;"
+      "background-color: #-1;"
+      "background-color: #0x123456;"
+      "background-color: #123456789abcdef0;"
+      "background-color: #12;");
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(0x80112233));
+
+  // rgba(): valid 3-arg and 4-arg, reject missing ')', trailing junk,
+  // overflow, and non-finite alpha.
+  StyleManager::ApplyStylesFromDeclarations(
+      panel, "background-color: rgba(10, 20, 30);");
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(10, 20, 30, 255));
+
+  StyleManager::ApplyStylesFromDeclarations(
+      panel, "background-color: rgba(10, 20, 30, 0.5);");
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(10, 20, 30, 127));
+
+  StyleManager::ApplyStylesFromDeclarations(
+      panel,
+      "background-color: rgba(255, 0, 0, 1.0;"
+      "background-color: rgba(255, 0, 0, 1.0)extra;"
+      "background-color: rgba(255foo, 0, 0, 1.0);"
+      "background-color: rgba(255, 0, 0, nan);"
+      "background-color: rgba(255, 0, 0, inf);"
+      "background-color: rgba(99999999999, 0, 0, 1.0);");
+  EXPECT_EQ(panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL,
+                                                   WB_ITEM_BACKGROUNDCOLOR),
+            Color(10, 20, 30, 127));
+
+  // border / ScanPXValue: negative values and overflow must be rejected.
+  StyleManager::ApplyStylesFromDeclarations(panel, "border: 12px;");
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(12, 12, 12, 12));
+  StyleManager::ApplyStylesFromDeclarations(
+      panel, "border: -5px; border: 99999999999px; border: 4 px;");
+  EXPECT_EQ(panel->GetBorderSizes(), Rect(12, 12, 12, 12));
+
+  // Opacity: valid value applies; trailing junk and non-finite values rejected.
+  StyleManager::ApplyStylesFromDeclarations(panel, "opacity: 0.5;");
+  const Color expected_opacity =
+      panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY);
+  EXPECT_EQ(expected_opacity.A(), 127);
+
+  StyleManager::ApplyStylesFromDeclarations(
+      panel, "opacity: 0.2abc; opacity: 1px; opacity: inf; opacity: -inf;");
+  EXPECT_EQ(
+      panel->GetDisplayDescriptor().GetColor(WB_STATE_NORMAL, WB_ITEM_OPACITY),
+      expected_opacity);
+}
+
+TEST(StyleManagerTest, LayoutBuilderParsesValidCoordsAndRejectsOverflow) {
+  TestStyleApplication app;
+  app.InitHeadlessRoot(Rect(0, 0, 800, 600));
+
+  ASSERT_TRUE(app.LoadXMLLayout(R"(
+    <guidescriptor>
+      <gui id="test_layout">
+        <label id="rect_pos" pos="10,20,110,80" />
+        <label id="pt_size" pos="15, 25" size="80, 40" />
+        <label id="overflow_pos" pos="99999999999,0,10,10" size="50abc,20" />
+      </gui>
+    </guidescriptor>
+  )"));
+
+  ASSERT_TRUE(app.GenerateGUI(app.GetRoot(), "test_layout"));
+
+  Widget* rect_pos = app.GetRoot()->FindChildByID("rect_pos");
+  ASSERT_NE(rect_pos, nullptr);
+  EXPECT_EQ(rect_pos->GetPosition(), Rect(10, 20, 110, 80));
+
+  Widget* pt_size = app.GetRoot()->FindChildByID("pt_size");
+  ASSERT_NE(pt_size, nullptr);
+  EXPECT_EQ(pt_size->GetPosition(), Rect(15, 25, 95, 65));
+
+  Widget* overflow_pos = app.GetRoot()->FindChildByID("overflow_pos");
+  ASSERT_NE(overflow_pos, nullptr);
+  // Overflow/malformed attributes are ignored, keeping the default stacked rect.
+  EXPECT_EQ(overflow_pos->GetPosition().Width(), 20);
+  EXPECT_EQ(overflow_pos->GetPosition().Height(), 20);
+}
+
 }  // namespace
 }  // namespace gui
