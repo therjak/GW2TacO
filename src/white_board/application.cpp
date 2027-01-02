@@ -14,7 +14,6 @@ module;
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -44,7 +43,6 @@ Application::Application()
     : WindowHandlerPlatform(),
       draw_api_(std::make_unique<DrawAPI>()),
       last_frame_time_(0),
-      root_(nullptr),
       vsync_(true) {
   mouse_pos_ = Point(-1, -1);
 
@@ -55,17 +53,16 @@ Application::Application()
 Application::~Application() {
   destroying_ = true;
   input_router_.Reset();
-  root_.reset();
-  CleanTrash();
-  items_.clear();
+  registry_.Clear();
   resources_.Clear();
   draw_api_.reset();
   layout_builder_.Clear();
 }
 
 bool Application::SendMessageToItem(const Message& message, Widget* Target) {
-  if (root_ && message.GetTarget() == root_->GetGuid()) {
-    Target = root_.get();
+  if (Root* root = registry_.GetRoot();
+      root && message.GetTarget() == root->GetGuid()) {
+    Target = root;
   }
 
   if (!Target) {
@@ -168,14 +165,15 @@ void Application::ProcessMessage(Message& message) {
 }
 
 Widget* Application::GetItemUnderMouse(const Point& Point, MessageType w) {
-  if (!root_) {
+  Root* root = registry_.GetRoot();
+  if (!root) {
     return nullptr;
   }
-  if (root_->IsLayoutDirty()) {
-    LayoutWidgetTree(root_.get());
+  if (root->IsLayoutDirty()) {
+    LayoutWidgetTree(root);
   }
-  Rect r = root_->GetScreenRect();
-  return root_->GetItemUnderMouse(Point, r, w);
+  Rect r = root->GetScreenRect();
+  return root->GetItemUnderMouse(Point, r, w);
 }
 
 void Application::HandleResize() {
@@ -184,9 +182,9 @@ void Application::HandleResize() {
   if (draw_api_) {
     draw_api_->SetViewportSize(math::Size(x_res_, y_res_));
   }
-  if (root_) {
-    root_->SetPosition(Rect(0, 0, x_res_, y_res_));
-    root_->MarkLayoutDirty();
+  if (Root* root = registry_.GetRoot()) {
+    root->SetPosition(Rect(0, 0, x_res_, y_res_));
+    root->MarkLayoutDirty();
   }
 }
 
@@ -385,8 +383,7 @@ bool Application::Initialize() {
                              math::Size(x_res_, y_res_)))
     return false;
 
-  root_ = Root::Create(Rect(0, 0, x_res_, y_res_));
-  root_->SetApplication(this);
+  registry_.SetRoot(Root::Create(Rect(0, 0, x_res_, y_res_)), this);
 
   setlocale(LC_NUMERIC, "C");
 
@@ -398,13 +395,13 @@ bool Application::Initialize(const renderer::WindowParameters& WindowParams) {
   return Initialize();
 }
 
-Widget* Application::GetRoot() const { return root_.get(); }
+Widget* Application::GetRoot() const { return registry_.GetRoot(); }
 
 Widget* Application::GetFocusItem() const {
   if (Widget* focused = ResolveItem(input_router_.GetFocusedItemGuid())) {
     return focused;
   }
-  return root_.get();
+  return registry_.GetRoot();
 }
 
 void Application::SetFocusedItem(Widget* item) {
@@ -475,8 +472,8 @@ void Application::ProcessPendingMessages() {
   }
 
   if (dispatch_depth_ == 0 && !destroying_) {
-    if (root_ && root_->IsLayoutDirty()) {
-      LayoutWidgetTree(root_.get());
+    if (Root* root = registry_.GetRoot(); root && root->IsLayoutDirty()) {
+      LayoutWidgetTree(root);
     }
     if (hover_dirty_) {
       hover_dirty_ = false;
@@ -486,120 +483,22 @@ void Application::ProcessPendingMessages() {
 }
 
 void Application::RegisterItem(Widget* Item) {
-  if (!Item) return;
-  items_[Item->GetGuid()] = Item;
-
-  if (Item->GetScreenRect().Contains(mouse_pos_)) RequestHoverUpdate();
+  if (registry_.RegisterItem(Item, mouse_pos_)) {
+    RequestHoverUpdate();
+  }
 }
 
 void Application::UnRegisterItem(Widget* Item) {
-  if (!Item) return;
-  Widget* capture = GetMouseCaptureItem();
-  if (capture && (capture == Item || capture->FindItemInParentTree(Item))) {
-    input_router_.SetMouseCaptureGuid(0);
-  }
-
-  Widget* current_mouse = GetMouseItem();
-  const bool was_mouse_item =
-      current_mouse &&
-      (current_mouse == Item || current_mouse->FindItemInParentTree(Item));
-
-  Widget* current_focus = ResolveItem(input_router_.GetFocusedItemGuid());
-  const bool was_focused_item =
-      current_focus &&
-      (current_focus == Item || current_focus->FindItemInParentTree(Item));
-
-  items_.erase(Item->GetGuid());
-
-  if (was_focused_item) {
-    Widget* surviving = Item->GetParent();
-    if (surviving && ResolveItem(surviving->GetGuid()) != surviving) {
-      surviving = nullptr;
-    }
-    input_router_.SetFocusedItemGuid(surviving ? surviving->GetGuid() : 0);
-  }
-
-  if (was_mouse_item) {
-    Widget* surviving = Item->GetParent();
-    if (surviving && ResolveItem(surviving->GetGuid()) != surviving) {
-      surviving = nullptr;
-    }
-    input_router_.SetMouseItemGuid(surviving ? surviving->GetGuid() : 0);
-  }
-
-  // Read cached screen_rect_ directly rather than calling virtual
-  // GetScreenRect(), as UnRegisterItem() is invoked from ~Widget().
-  if (!destroying_ &&
-      (was_mouse_item || Item->screen_rect_.Contains(mouse_pos_))) {
+  if (registry_.UnRegisterItem(Item, &input_router_, mouse_pos_) &&
+      !destroying_) {
     RequestHoverUpdate();
   }
 }
 
 void Application::UnRegisterSubtree(Widget* Item, Widget* surviving_parent) {
-  if (!Item) return;
-
-  if (!surviving_parent) {
-    surviving_parent = Item->GetParent();
-  }
-
-  bool any_erased = false;
-  bool was_mouse_item = false;
-  bool was_focused_item = false;
-  bool contained_mouse = false;
-
-  auto unregister_node = [&](auto&& self, Widget* node) -> void {
-    if (!node) return;
-    Widget* capture = GetMouseCaptureItem();
-    if (capture && (capture == node || capture->FindItemInParentTree(node))) {
-      input_router_.SetMouseCaptureGuid(0);
-    }
-
-    Widget* current_mouse = GetMouseItem();
-    if (current_mouse &&
-        (current_mouse == node || current_mouse->FindItemInParentTree(node))) {
-      input_router_.SetMouseItemGuid(0);
-      was_mouse_item = true;
-    }
-
-    Widget* current_focus = ResolveItem(input_router_.GetFocusedItemGuid());
-    if (current_focus &&
-        (current_focus == node || current_focus->FindItemInParentTree(node))) {
-      input_router_.SetFocusedItemGuid(0);
-      was_focused_item = true;
-    }
-
-    if (items_.erase(node->GetGuid()) > 0) {
-      any_erased = true;
-    }
-
-    if (node->GetScreenRect().Contains(mouse_pos_)) {
-      contained_mouse = true;
-    }
-
-    const uint32_t count = node->NumChildren();
-    for (uint32_t i = 0; i < count; ++i) {
-      self(self, node->GetChild(i));
-    }
-  };
-
-  unregister_node(unregister_node, Item);
-
-  if (was_mouse_item || was_focused_item) {
-    if (surviving_parent &&
-        ResolveItem(surviving_parent->GetGuid()) != surviving_parent) {
-      surviving_parent = nullptr;
-    }
-    if (was_mouse_item) {
-      input_router_.SetMouseItemGuid(
-          surviving_parent ? surviving_parent->GetGuid() : 0);
-    }
-    if (was_focused_item) {
-      input_router_.SetFocusedItemGuid(
-          surviving_parent ? surviving_parent->GetGuid() : 0);
-    }
-  }
-
-  if (!destroying_ && (was_mouse_item || (any_erased && contained_mouse))) {
+  if (registry_.UnRegisterSubtree(Item, surviving_parent, &input_router_,
+                                  mouse_pos_) &&
+      !destroying_) {
     RequestHoverUpdate();
   }
 }
@@ -625,20 +524,21 @@ void Application::Display(DrawAPI* API) {
     atlas->ClearImageUsageflags();
   }
 
-  if (root_) {
-    LayoutWidgetTree(root_.get());
-    RenderWidgetTree(root_.get(), API);
+  Root* root = registry_.GetRoot();
+  if (root) {
+    LayoutWidgetTree(root);
+    RenderWidgetTree(root, API);
   }
 
 #ifndef _WIN32
   std::vector<Rect> input_rects;
-  if (root_ && !root_->IsHidden()) {
-    root_->CollectInputRects(root_->GetScreenRect(), input_rects,
-                             /*include_self=*/false);
+  if (root && !root->IsHidden()) {
+    root->CollectInputRects(root->GetScreenRect(), input_rects,
+                            /*include_self=*/false);
   }
   SetInputRegion(input_rects);
   const Widget* focus_item = GetFocusItem();
-  const bool needs_keyboard = root_ && !root_->IsHidden() && focus_item &&
+  const bool needs_keyboard = root && !root->IsHidden() && focus_item &&
                               focus_item->NeedsKeyboardFocus();
   SetKeyboardInteractivity(needs_keyboard);
 #endif
@@ -663,17 +563,11 @@ void Application::Display(DrawAPI* API) {
 }
 
 Widget* Application::FindItemByGuid(WBGUID Guid, const TCHAR* type) const {
-  if (auto it = items_.find(Guid); it != items_.end()) {
-    Widget* i = it->second;
-    return (!type || i->InstanceOf(type)) ? i : nullptr;
-  }
-  return nullptr;
+  return registry_.FindItemByGuid(Guid, type);
 }
 
 Widget* Application::ResolveItem(WBGUID guid) const {
-  if (guid == 0) return nullptr;
-  if (root_ && guid == root_->GetGuid()) return root_.get();
-  return FindItemByGuid(guid);
+  return registry_.ResolveItem(guid);
 }
 
 void Application::Send(const Message& message) {
@@ -693,15 +587,7 @@ void Application::UpdateMouseItem() {
   input_router_.UpdateHover(*this, mouse_pos_, destroying_);
 }
 
-void Application::CleanTrash() {
-  while (!trash_.empty()) {
-    std::vector<std::unique_ptr<Widget>> local_trash;
-    std::swap(local_trash, trash_);
-    for (auto i = local_trash.size(); i > 0; --i) {
-      local_trash[i - 1].reset();
-    }
-  }
-}
+void Application::CleanTrash() { registry_.CleanTrash(); }
 
 Widget* Application::GetMouseItem() const {
   return ResolveItem(input_router_.GetMouseItemGuid());
@@ -728,10 +614,10 @@ bool Application::SetDefaultFont(std::string_view FontName) {
 }
 
 void Application::AddToTrash(std::unique_ptr<Widget> item) {
-  if (!item) return;
-  item->MarkSubtreeForDeletion();
-  UnRegisterSubtree(item.get());
-  trash_.emplace_back(std::move(item));
+  if (registry_.AddToTrash(std::move(item), &input_router_, mouse_pos_) &&
+      !destroying_) {
+    RequestHoverUpdate();
+  }
 }
 
 bool Application::LoadXMLLayout(std::string_view XML) {

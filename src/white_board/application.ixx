@@ -6,7 +6,6 @@ module;
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include "src/base/color.h"
@@ -24,6 +23,7 @@ import :message;
 import :resource_manager;
 import :root;
 import :style_manager;
+import :widget_registry;
 import math;
 
 export namespace gui {
@@ -138,8 +138,7 @@ class Application : public renderer::WindowHandlerPlatform {
   void RecordFrameTime(int32_t frame_time_ms);
   void CleanTrash();
   void SetRoot(std::unique_ptr<Root> root) {
-    root_ = std::move(root);
-    if (root_) root_->SetApplication(this);
+    registry_.SetRoot(std::move(root), this);
   }
   void SetAtlas(std::unique_ptr<Atlas> atlas) {
     resources_.SetAtlas(std::move(atlas));
@@ -162,14 +161,12 @@ class Application : public renderer::WindowHandlerPlatform {
   RingBuffer<int32_t, 60> frame_times_;
   int32_t last_frame_time_;
 
-  std::unordered_map<WBGUID, Widget*> items_;
   std::mutex message_buffer_mutex_;
   std::vector<Message> message_buffer_;
-  std::vector<std::unique_ptr<Widget>> trash_;
 
   InputRouter input_router_;
   ResourceManager resources_;
-  std::unique_ptr<Root> root_;
+  WidgetRegistry registry_;
 
   bool vsync_;
   bool destroying_ = false;
