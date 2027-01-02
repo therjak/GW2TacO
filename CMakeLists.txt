@@ -324,6 +324,7 @@ set(Whiteboard_Source_Files
     "src/white_board/label.cpp"
     "src/white_board/layout_builder.cpp"
     "src/white_board/message.cpp"
+    "src/white_board/resource_manager.cpp"
     "src/white_board/root.cpp"
     "src/white_board/scrollbar.cpp"
     "src/white_board/skin.cpp"
@@ -576,6 +577,7 @@ target_sources(whiteboard
             src/white_board/layout_builder.ixx
             src/white_board/message.ixx
             src/white_board/message_enum.ixx
+            src/white_board/resource_manager.ixx
             src/white_board/root.ixx
             src/white_board/scrollbar.ixx
             src/white_board/skin.ixx

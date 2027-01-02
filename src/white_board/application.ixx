@@ -1,7 +1,6 @@
 module;
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -22,10 +21,10 @@ import :gui_item;
 import :input_router;
 import :layout_builder;
 import :message;
+import :resource_manager;
 import :root;
 import :style_manager;
 import math;
-import string_hash;
 
 export namespace gui {
 
@@ -142,7 +141,9 @@ class Application : public renderer::WindowHandlerPlatform {
     root_ = std::move(root);
     if (root_) root_->SetApplication(this);
   }
-  void SetAtlas(std::unique_ptr<Atlas> atlas) { atlas_ = std::move(atlas); }
+  void SetAtlas(std::unique_ptr<Atlas> atlas) {
+    resources_.SetAtlas(std::move(atlas));
+  }
 
   std::unique_ptr<DrawAPI> draw_api_;
 
@@ -167,15 +168,9 @@ class Application : public renderer::WindowHandlerPlatform {
   std::vector<std::unique_ptr<Widget>> trash_;
 
   InputRouter input_router_;
-
-  std::unique_ptr<Skin> skin_;
-  std::unordered_map<std::string, std::unique_ptr<Font>,
-                     base::TransparentStringHash, std::equal_to<>>
-      fonts_;
-  std::unique_ptr<Atlas> atlas_;
+  ResourceManager resources_;
   std::unique_ptr<Root> root_;
 
-  Font* default_font_;
   bool vsync_;
   bool destroying_ = false;
   bool hover_dirty_ = false;
