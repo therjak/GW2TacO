@@ -1,7 +1,6 @@
 module;
 
-#include <cassert>
-#include <climits>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -11,6 +10,7 @@ module;
 export module whiteboard:context_menu;
 
 import :gui_item;
+import math;
 
 export namespace gui {
 

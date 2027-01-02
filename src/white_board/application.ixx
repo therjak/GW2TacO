@@ -11,14 +11,10 @@ module;
 
 #include "src/base/color.h"
 #include "src/base/ring_buffer.h"
-#include "src/core2/core2_config.h"
-#include "src/core2/device.h"
-#include "src/core2/resource.h"
-#include "src/core2/texture.h"
+#include "src/core2/window_handler.h"
 
 export module whiteboard:application;
 
-import :context_menu;
 import :draw_api;
 import :font;
 import :gui_item;

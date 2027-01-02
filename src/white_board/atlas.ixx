@@ -1,13 +1,12 @@
 module;
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 
-#include "src/core2/core2_config.h"
 #include "src/core2/device.h"
-#include "src/core2/resource.h"
 #include "src/core2/texture.h"
 
 export module whiteboard:atlas;

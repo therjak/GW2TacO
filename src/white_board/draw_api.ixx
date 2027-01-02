@@ -6,15 +6,12 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/core2/core2_config.h"
 #include "src/core2/device.h"
 #include "src/core2/resource.h"
-#include "src/core2/texture.h"
 
 export module whiteboard:draw_api;
 
 import :atlas;
-import :font;
 import math;
 
 export namespace gui {

@@ -8,7 +8,7 @@ import :gui_item;
 import :message_enum;
 import math;
 
-export namespace gui {
+namespace gui {
 
 class Application;
 
