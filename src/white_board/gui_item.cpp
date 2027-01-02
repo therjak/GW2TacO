@@ -154,14 +154,62 @@ bool CssPropertyBatch::ApplyStyle(Widget* Owner, std::string_view prop,
 
 namespace {
 
-std::vector<Widget*> SnapshotChildren(
-    const std::vector<std::unique_ptr<Widget>>& children) {
-  std::vector<Widget*> snapshot;
-  snapshot.reserve(children.size());
-  for (const auto& child : children) {
-    snapshot.push_back(child.get());
+class DetachedTrashScope {
+ public:
+  DetachedTrashScope() { ++depth_; }
+  DetachedTrashScope(const DetachedTrashScope&) = delete;
+  DetachedTrashScope& operator=(const DetachedTrashScope&) = delete;
+  DetachedTrashScope(DetachedTrashScope&& other) noexcept
+      : active_(other.active_) {
+    other.active_ = false;
   }
-  return snapshot;
+  DetachedTrashScope& operator=(DetachedTrashScope&&) = delete;
+
+  ~DetachedTrashScope() {
+    if (!active_) return;
+    if (--depth_ == 0) {
+      while (!trash_.empty()) {
+        auto batch = std::move(trash_);
+        trash_.clear();
+      }
+    }
+  }
+
+  static void DeferOrDestroy(std::unique_ptr<Widget> item) {
+    if (depth_ > 0) {
+      trash_.push_back(std::move(item));
+    }
+  }
+
+ private:
+  bool active_ = true;
+  static inline thread_local int32_t depth_ = 0;
+  static inline thread_local std::vector<std::unique_ptr<Widget>> trash_;
+};
+
+class ChildSnapshot {
+ public:
+  explicit ChildSnapshot(
+      const std::vector<std::unique_ptr<Widget>>& children) {
+    items_.reserve(children.size());
+    for (const auto& child : children) {
+      items_.push_back(child.get());
+    }
+  }
+
+  auto begin() const { return items_.begin(); }
+  auto end() const { return items_.end(); }
+  auto rbegin() const { return items_.rbegin(); }
+  auto rend() const { return items_.rend(); }
+
+ private:
+  DetachedTrashScope trash_scope_;
+  std::vector<Widget*> items_;
+};
+
+ChildSnapshot SnapshotChildren(
+    const std::vector<std::unique_ptr<Widget>>& children) {
+  return ChildSnapshot(children);
 }
 
 }  // namespace
@@ -207,6 +255,7 @@ bool Widget::MessageProc(const Message& message) {
 
     case WBM_REPOSITION:
       if (message.GetTarget() == guid_) {
+        DetachedTrashScope trash_scope;
         ApplyPosition(message.Rectangle());
         if (message.Moved()) OnMove(message.Rectangle().TopLeft());
         if (message.Resized()) {
@@ -505,6 +554,7 @@ void LayoutWidgetTree(Widget* root) {
 void RenderWidgetTree(Widget* root, DrawAPI* api) {
   if (!root || !api) return;
 
+  DetachedTrashScope trash_scope;
   ScopedDrawState root_guard(api);
   api->SetOffset(root->GetScreenRect().TopLeft());
   api->SetParentCropRect(root->GetScreenRect());
@@ -600,7 +650,7 @@ Widget* Widget::GetItemUnderMouse(const Point& Pos, const Rect& CropRect,
 
   LocalCropRect = LocalCropRect | ClientToScreen(GetClientRect());
 
-  const std::vector<Widget*> children_snapshot = SnapshotChildren(children_);
+  const ChildSnapshot children_snapshot = SnapshotChildren(children_);
   for (auto it = children_snapshot.rbegin(); it != children_snapshot.rend();
        ++it) {
     if (MarkedForDeletion()) return nullptr;
@@ -610,7 +660,11 @@ Widget* Widget::GetItemUnderMouse(const Point& Pos, const Rect& CropRect,
     if (Res) return Res;
   }
 
-  if (IsMouseTransparent(ScreenToClient(Pos), message_type)) return nullptr;
+  if (MarkedForDeletion() ||
+      IsMouseTransparent(ScreenToClient(Pos), message_type) ||
+      MarkedForDeletion()) {
+    return nullptr;
+  }
 
   return this;
 }
@@ -732,6 +786,9 @@ void Widget::RemoveChild(const Widget* Item) {
     if (Application* app = app_) {
       app->UnRegisterSubtree(item.get(), this);
       app->AddToTrash(std::move(item));
+    } else {
+      item->MarkSubtreeForDeletion();
+      DetachedTrashScope::DeferOrDestroy(std::move(item));
     }
   }
 }
