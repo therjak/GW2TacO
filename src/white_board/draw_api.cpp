@@ -738,11 +738,21 @@ void DrawAPI::SetOffset(const Point& p) { offset_ = p; }
 
 void DrawAPI::SetCropRect(const Rect& r) { crop_rect_ = parent_crop_rect_ | r; }
 
+bool DrawAPI::GetWhitePixelNormalizedUV(float* u, float* v) const {
+  Point white;
+  Size res;
+  if (!atlas_ || !atlas_->GetWhitePixelAndResolution(&white, &res)) {
+    return false;
+  }
+  *u = UVTRANSLATION(white.x, res.x);
+  *v = UVTRANSLATION(white.y, res.y);
+  return true;
+}
+
 void DrawAPI::DrawRect(const Rect& r, Color color) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
-  const Point white = atlas_->GetWhitePixelUV();
-  const float u = UVTRANSLATION(white.x, atlas_->GetXRes());
-  const float v = UVTRANSLATION(white.y, atlas_->GetYRes());
+  float u = 0.0f;
+  float v = 0.0f;
+  if (!GetWhitePixelNormalizedUV(&u, &v)) return;
   AddDisplayRect(r, u, v, u, v, color);
 }
 
@@ -768,46 +778,34 @@ void DrawAPI::DrawRect(const Rect& r, float u1, float v1, float u2, float v2,
 }
 
 void DrawAPI::DrawLine(const Point& p1, const Point& p2, Color color) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
-  const Point white = atlas_->GetWhitePixelUV();
-  AddDisplayLine(p1, p2, UVTRANSLATION(white.x, atlas_->GetXRes()),
-                 UVTRANSLATION(white.y, atlas_->GetYRes()),
-                 UVTRANSLATION(white.x, atlas_->GetXRes()),
-                 UVTRANSLATION(white.y, atlas_->GetYRes()), color, color);
+  float u = 0.0f;
+  float v = 0.0f;
+  if (!GetWhitePixelNormalizedUV(&u, &v)) return;
+  AddDisplayLine(p1, p2, u, v, u, v, color, color);
 }
 
 void DrawAPI::DrawLine(const Point& p1, const Point& p2, Color color1,
                        Color color2) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
-  const Point white = atlas_->GetWhitePixelUV();
-  AddDisplayLine(p1, p2, UVTRANSLATION(white.x, atlas_->GetXRes()),
-                 UVTRANSLATION(white.y, atlas_->GetYRes()),
-                 UVTRANSLATION(white.x, atlas_->GetXRes()),
-                 UVTRANSLATION(white.y, atlas_->GetYRes()), color1, color2);
+  float u = 0.0f;
+  float v = 0.0f;
+  if (!GetWhitePixelNormalizedUV(&u, &v)) return;
+  AddDisplayLine(p1, p2, u, v, u, v, color1, color2);
 }
 
 void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
                            Color color) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
-  const Point white = atlas_->GetWhitePixelUV();
-  AddDisplayTri(p1, p2, p3, UVTRANSLATION(white.x, atlas_->GetXRes()),
-                UVTRANSLATION(white.y, atlas_->GetYRes()),
-                UVTRANSLATION(white.x, atlas_->GetXRes()),
-                UVTRANSLATION(white.y, atlas_->GetYRes()),
-                UVTRANSLATION(white.x, atlas_->GetXRes()),
-                UVTRANSLATION(white.y, atlas_->GetYRes()), color, color, color);
+  float u = 0.0f;
+  float v = 0.0f;
+  if (!GetWhitePixelNormalizedUV(&u, &v)) return;
+  AddDisplayTri(p1, p2, p3, u, v, u, v, u, v, color, color, color);
 }
 
 void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
                            Color a, Color b, Color c) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
-  const Point white = atlas_->GetWhitePixelUV();
-  AddDisplayTri(p1, p2, p3, UVTRANSLATION(white.x, atlas_->GetXRes()),
-                UVTRANSLATION(white.y, atlas_->GetYRes()),
-                UVTRANSLATION(white.x, atlas_->GetXRes()),
-                UVTRANSLATION(white.y, atlas_->GetYRes()),
-                UVTRANSLATION(white.x, atlas_->GetXRes()),
-                UVTRANSLATION(white.y, atlas_->GetYRes()), a, b, c);
+  float u = 0.0f;
+  float v = 0.0f;
+  if (!GetWhitePixelNormalizedUV(&u, &v)) return;
+  AddDisplayTri(p1, p2, p3, u, v, u, v, u, v, a, b, c);
 }
 
 void DrawAPI::DrawTriangle(const Point& p1, const Point& p2, const Point& p3,
@@ -920,7 +918,9 @@ bool DrawAPI::RequestAtlasImageUse(AtlasHandle h, Rect* r) {
 
 void DrawAPI::DrawAtlasElement(AtlasHandle h, int32_t x, int32_t y,
                                Color color) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
+  if (!atlas_) return;
+  const Size res = atlas_->GetResolution();
+  if (res.x <= 0 || res.y <= 0) return;
 
   const Point pos = Point(x, y) + offset_;
 
@@ -933,16 +933,16 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, int32_t x, int32_t y,
   if (!RequestAtlasImageUse(h, &UV)) return;
 
   DrawRect(Rect(x, y, UV.Width() + x, UV.Height() + y),
-           UVTRANSLATION(UV.x1, atlas_->GetXRes()),
-           UVTRANSLATION(UV.y1, atlas_->GetYRes()),
-           UVTRANSLATION(UV.x2, atlas_->GetXRes()),
-           UVTRANSLATION(UV.y2, atlas_->GetYRes()), color);
+           UVTRANSLATION(UV.x1, res.x), UVTRANSLATION(UV.y1, res.y),
+           UVTRANSLATION(UV.x2, res.x), UVTRANSLATION(UV.y2, res.y), color);
 }
 
 void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
                                bool TileY, bool StretchX, bool StretchY,
                                Color color /*=0xffffffff*/) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
+  if (!atlas_) return;
+  const Size res = atlas_->GetResolution();
+  if (res.x <= 0 || res.y <= 0) return;
 
   const Rect rect = crop_rect_ | (Position + offset_);
   if (rect.Width() <= 0 || rect.Height() <= 0) {
@@ -995,13 +995,14 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
   const Rect cr = crop_rect_;
   crop_rect_ = cr | (target + offset_);
 
+  const float u1 = UVTRANSLATION(UV.x1 + uvmod.x, res.x);
+  const float v1 = UVTRANSLATION(UV.y1 + uvmod.y, res.y);
+  const float u2 = UVTRANSLATION(UV.x2 - uvmod.x, res.x);
+  const float v2 = UVTRANSLATION(UV.y2 - uvmod.y, res.y);
+
   for (int32_t x = target.x1; x < target.x2; x += tilesize.x) {
     for (int32_t y = target.y1; y < target.y2; y += tilesize.y) {
-      DrawRect(p + Point(x, y),
-               UVTRANSLATION(UV.x1 + uvmod.x, atlas_->GetXRes()),
-               UVTRANSLATION(UV.y1 + uvmod.y, atlas_->GetYRes()),
-               UVTRANSLATION(UV.x2 - uvmod.x, atlas_->GetXRes()),
-               UVTRANSLATION(UV.y2 - uvmod.y, atlas_->GetYRes()), color);
+      DrawRect(p + Point(x, y), u1, v1, u2, v2, color);
     }
   }
 
@@ -1010,7 +1011,9 @@ void DrawAPI::DrawAtlasElement(AtlasHandle h, const Rect& Position, bool TileX,
 
 void DrawAPI::DrawAtlasElementRotated(AtlasHandle h, const Rect& position,
                                       Color color, float rotation) {
-  if (!atlas_ || atlas_->GetXRes() <= 0 || atlas_->GetYRes() <= 0) return;
+  if (!atlas_) return;
+  const Size res = atlas_->GetResolution();
+  if (res.x <= 0 || res.y <= 0) return;
   if (position.Width() <= 0 || position.Height() <= 0) return;
   if (crop_rect_.Width() <= 0 || crop_rect_.Height() <= 0) return;
 
@@ -1039,11 +1042,10 @@ void DrawAPI::DrawAtlasElementRotated(AtlasHandle h, const Rect& position,
   Rect UV;
   if (!RequestAtlasImageUse(h, &UV)) return;
 
-  DrawRectRotated(position, UVTRANSLATION(UV.x1 + 0.5f, atlas_->GetXRes()),
-                  UVTRANSLATION(UV.y1 + 0.5f, atlas_->GetYRes()),
-                  UVTRANSLATION(UV.x2 - 0.5f, atlas_->GetXRes()),
-                  UVTRANSLATION(UV.y2 - 0.5f, atlas_->GetYRes()), color,
-                  rotation);
+  DrawRectRotated(position, UVTRANSLATION(UV.x1 + 0.5f, res.x),
+                  UVTRANSLATION(UV.y1 + 0.5f, res.y),
+                  UVTRANSLATION(UV.x2 - 0.5f, res.x),
+                  UVTRANSLATION(UV.y2 - 0.5f, res.y), color, rotation);
 }
 
 void DrawAPI::IntersectCropRect(const Rect& r) {

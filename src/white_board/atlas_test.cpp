@@ -285,5 +285,21 @@ TEST(AtlasTest, AddImageRejectsExtremeBoundsWithoutSignedOverflow) {
   EXPECT_EQ(bad_img.GetImage(), nullptr);
 }
 
+TEST(AtlasTest, GetResolutionAndWhitePixelSnapshot) {
+  Atlas atlas(128, 256);
+  EXPECT_EQ(atlas.GetResolution(), math::Size(128, 256));
+
+  math::Point uv(-1, -1);
+  math::Size res(0, 0);
+  ASSERT_TRUE(atlas.GetWhitePixelAndResolution(&uv, &res));
+  EXPECT_EQ(uv, atlas.GetWhitePixelUV());
+  EXPECT_EQ(res, math::Size(128, 256));
+
+  // Zero-dimension atlas must report false from GetWhitePixelAndResolution.
+  Atlas empty_atlas(0, 0);
+  EXPECT_EQ(empty_atlas.GetResolution(), math::Size(0, 0));
+  EXPECT_FALSE(empty_atlas.GetWhitePixelAndResolution(&uv, &res));
+}
+
 }  // namespace
 }  // namespace gui

@@ -130,9 +130,10 @@ class DrawAPI {
   void RenderDisplayList();
 
   bool RequestAtlasImageUse(AtlasHandle h, math::Rect* r);
+  bool GetWhitePixelNormalizedUV(float* u, float* v) const;
 
   template <class UV, class RES>
-  float UVTRANSLATION(UV uv, RES res) {
+  float UVTRANSLATION(UV uv, RES res) const {
     return (uv + uv_offset_) / static_cast<float>(res);
   }
 
