@@ -47,8 +47,13 @@ FetchContent_Declare(
 )
 set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  plog
+  URL https://github.com/SergiusTheBest/plog/archive/refs/tags/1.1.11.tar.gz
+)
+set(PLOG_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
 
-FetchContent_MakeAvailable(googletest json vulkan_headers volk vulkanmemoryallocator glm)
+FetchContent_MakeAvailable(googletest json vulkan_headers volk vulkanmemoryallocator glm plog)
 
 # Force volk to use the fetched headers
 target_include_directories(volk PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
@@ -535,7 +540,7 @@ target_sources(taco_util
             src/util/xml.ixx
 )
 target_include_directories(taco_util PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(taco_util PRIVATE third_party)
+target_link_libraries(taco_util PRIVATE taco_base third_party)
 use_props(taco_util "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
 
 add_library(taco_core2 STATIC)

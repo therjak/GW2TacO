@@ -7,7 +7,6 @@ module;
 #include <string_view>
 #include <utility>
 
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 #include "src/core2/device.h"
 #include "src/util/png_decompressor.h"
@@ -19,6 +18,7 @@ import :font;
 import :resource_manager;
 import :skin;
 import file_io;
+import logger;
 import math;
 import xml;
 

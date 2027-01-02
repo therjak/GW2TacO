@@ -13,7 +13,6 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 #include "src/base/timer.h"
 #include "src/core2/window_handler.h"
 
@@ -22,6 +21,7 @@ module whiteboard;
 import :application;
 import :style_parser;
 import :text_box;
+import logger;
 
 using math::Point;
 using math::Rect;

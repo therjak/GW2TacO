@@ -9,10 +9,10 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 
 module taco.gw2;
 
+import logger;
 import math;
 import taco.api_scheduler;
 import taco.language;

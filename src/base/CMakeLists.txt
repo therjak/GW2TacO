@@ -25,7 +25,6 @@ target_sources(taco_base
             hasher.h
             image_decompressor.h
             lock_free_queue.h
-            logger.h
             ring_buffer.h
             socket.h
             string_format.h
@@ -38,6 +37,7 @@ target_sources(taco_base
         FILES
             constants.ixx
             file_io.ixx
+            logger.ixx
             math.ixx
             matrix.ixx
             rectangle.ixx
@@ -48,13 +48,20 @@ target_sources(taco_base
 )
 
 target_include_directories(taco_base PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-target_link_libraries(taco_base PUBLIC glm::glm-header-only)
+target_link_libraries(taco_base
+    PUBLIC glm::glm-header-only
+    PRIVATE plog::plog
+)
 use_props(taco_base "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
-target_compile_definitions(taco_base PUBLIC ${Common_Definitions} GLM_FORCE_DEPTH_ZERO_TO_ONE)
+target_compile_definitions(taco_base
+    PUBLIC ${Common_Definitions} GLM_FORCE_DEPTH_ZERO_TO_ONE
+    PRIVATE PLOG_CHAR_IS_UTF8=1
+)
 
 add_executable(Base_Tests
     file_io_test.cpp
     lock_free_queue_test.cpp
+    logger_test.cpp
     math_test.cpp
     ring_buffer_test.cpp
     string_format_test.cpp

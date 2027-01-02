@@ -1,8 +1,9 @@
 #include "src/core2/vk_allocator.h"
-#include "src/base/logger.h"
 
 #define VMA_IMPLEMENTATION
 #include "vk_mem_alloc.h"
+
+import logger;
 
 namespace renderer {
 

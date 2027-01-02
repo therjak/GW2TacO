@@ -6,7 +6,8 @@
 #include <memory>
 #include <vector>
 
-#include "src/base/logger.h"
+import logger;
+
 
 namespace renderer {
 

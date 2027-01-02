@@ -13,7 +13,6 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 #include "src/core2/constant_buffer.h"
 #include "src/core2/dx11_shaders.h"
 #include "src/core2/enums.h"
@@ -24,6 +23,7 @@ module;
 module taco.trail_logger;
 
 import file_io;
+import logger;
 import taco.app;
 import taco.gw2_tactical;
 import taco.mumble_link;

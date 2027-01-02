@@ -8,10 +8,10 @@ module;
 #include <vector>
 
 #include "src/base/file_list.h"
-#include "src/base/logger.h"
 
 module taco.language;
 
+import logger;
 import taco.overlay_config;
 
 typedef std::function<bool(uint32_t)> UTF8CHARCALLBACK;

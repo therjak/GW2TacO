@@ -16,11 +16,11 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 
 module whiteboard;
 
 import :font;
+import logger;
 
 using math::Point;
 using math::Rect;

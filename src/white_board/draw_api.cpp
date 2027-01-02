@@ -8,7 +8,6 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 #include "src/core2/core2_config.h"
 #include "src/core2/device.h"
 #include "src/core2/enums.h"
@@ -19,6 +18,7 @@ module;
 module whiteboard;
 
 import :draw_api;
+import logger;
 import math;
 
 namespace gui {

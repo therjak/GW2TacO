@@ -4,11 +4,12 @@
 #include <string>
 #include <string_view>
 
-#include "src/base/logger.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include "src/util/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "src/util/stb_image_write.h"
+
+import logger;
 
 bool DecompressPNG(const uint8_t* IData, int32_t IDataSize,
                    std::unique_ptr<uint8_t[]>* Image, int32_t* XRes,

@@ -11,7 +11,6 @@ module;
 #include <vector>
 
 #include "src/base/color.h"
-#include "src/base/logger.h"
 #include "src/base/string_format.h"
 
 module whiteboard;
@@ -21,6 +20,7 @@ import :context_menu;
 import :font;
 import :gui_item;
 import :style_parser;
+import logger;
 
 using math::Point;
 using math::Rect;

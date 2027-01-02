@@ -7,7 +7,8 @@
 #include <cfloat>
 #include <string>
 
-#include "src/base/logger.h"
+import logger;
+
 
 namespace renderer {
 

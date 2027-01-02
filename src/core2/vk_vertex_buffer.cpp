@@ -1,6 +1,7 @@
 #include "src/core2/vk_vertex_buffer.h"
 #include <cstring>
-#include "src/base/logger.h"
+
+import logger;
 
 namespace renderer {
 

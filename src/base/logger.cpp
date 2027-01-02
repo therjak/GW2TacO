@@ -1,147 +1,114 @@
-#include "src/base/logger.h"
+// SPDX-License-Identifier: Apache-2.0
+module;
+
+#include <plog/Appenders/RollingFileAppender.h>
+#include <plog/Formatters/TxtFormatter.h>
+#include <plog/Init.h>
+#include <plog/Log.h>
 
 #ifdef _WIN32
-#include <windows.h>
-//
-#include <debugapi.h>
+#include <plog/Appenders/DebugOutputAppender.h>
 #else
-#include <iostream>
+#include <plog/Appenders/ColorConsoleAppender.h>
 #endif
 
-#include <cstdint>
-#include <cstdio>
-#include <ctime>
-#include <format>
+#include <atomic>
+#include <mutex>
+#include <source_location>
 #include <string>
 #include <string_view>
-#include <utility>
 
-Logger logger;
+module logger;
 
-void LoggerOutput::Process(LOGVERBOSITY v, const std::string& String) {}
+namespace {
 
-LoggerOutput::~LoggerOutput() = default;
-
-LoggerOutput::LoggerOutput() = default;
-
-void LoggerOutput_DebugOutput::Process(LOGVERBOSITY v,
-                                       const std::string& String) {
-#ifdef _WIN32
-  OutputDebugString(String.c_str());
-  OutputDebugString("\n");
-#else
-  std::cerr << String << '\n';
-#endif
-}
-
-LoggerOutput_DebugOutput::~LoggerOutput_DebugOutput() = default;
-
-LoggerOutput_DebugOutput::LoggerOutput_DebugOutput() = default;
-
-void LoggerOutput_File::Process(LOGVERBOSITY v, const std::string& String) {
-  if (!f) {
-    if (!OpenLogFile(fname, Append)) return;
-    if (!f) return;
+plog::Severity ToPlogSeverity(LogVerbosity verbosity) {
+  switch (verbosity) {
+    case LogVerbosity::kError:
+      return plog::error;
+    case LogVerbosity::kWarning:
+      return plog::warning;
+    case LogVerbosity::kInfo:
+      return plog::info;
+    case LogVerbosity::kDebug:
+      return plog::debug;
+    case LogVerbosity::kNone:
+    default:
+      return plog::none;
   }
-  fprintf(f, "%s\n", String.c_str());
 }
 
-bool LoggerOutput_File::OpenLogFile(std::string_view Filename,
-                                    bool Append /*= true*/) {
-  const std::string path(Filename);
+std::mutex& InitMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+std::atomic<LogVerbosity> g_max_verbosity{LogVerbosity::kNone};
+bool g_is_open = false;
+plog::RollingFileAppender<plog::TxtFormatter>* g_file_appender = nullptr;
+
+}  // namespace
+
+void InitLogging(std::string_view log_file_path, LogVerbosity verbosity) {
+  std::scoped_lock lock(InitMutex());
+  const std::string path(log_file_path);
+
+  static plog::RollingFileAppender<plog::TxtFormatter> file_appender(
+      path.c_str(), 0, 0);
+  g_file_appender = &file_appender;
 #ifdef _WIN32
-  if (!Append) {
-    return (!fopen_s(&f, path.c_str(), "wt"));
+  static plog::DebugOutputAppender<plog::TxtFormatter> platform_appender;
+#else
+  static plog::ColorConsoleAppender<plog::TxtFormatter> platform_appender(
+      plog::streamStdErr);
+#endif
+
+  static bool initialized = false;
+  if (!initialized) {
+    plog::init(plog::debug, &file_appender).addAppender(&platform_appender);
+    initialized = true;
   } else {
-    return (!fopen_s(&f, path.c_str(), "at"));
+    file_appender.setFileName(path.c_str());
   }
-#else
-  f = std::fopen(path.c_str(), Append ? "a" : "w");
-  return f != nullptr;
-#endif
+  g_is_open = true;
+  g_max_verbosity.store(verbosity, std::memory_order_release);
 }
 
-LoggerOutput_File::~LoggerOutput_File() {
-  if (f) fclose(f);
-  f = nullptr;
-}
-
-LoggerOutput_File::LoggerOutput_File(std::string_view Filename,
-                                     bool append /*= true*/) {
-  Append = append;
-  fname = Filename;
-  OpenLogFile(Filename, Append);
-}
-
-LoggerOutput_File::LoggerOutput_File() {
-  f = nullptr;
-  Append = true;
-  fname = "log.log";
-}
-
-int32_t Logger::GetNewEntryCount() { return NewEntryCount; }
-
-void Logger::ResetEntryCounter() { NewEntryCount = 0; }
-
-void Logger::AddOutput(std::unique_ptr<LoggerOutput>&& Output) {
-  Outputs.emplace_back(std::move(Output));
-}
-
-void Logger::SetVerbosity(LOGVERBOSITY v) { Verbosity = v; }
-
-void Logger::Log(LOGVERBOSITY v, bool Prefix, bool AddTimeStamp,
-                 std::string_view String) {
-  if (Verbosity < v) return;
-
-  auto ts = [AddTimeStamp]() -> std::string {
-    if (!AddTimeStamp) {
-      return "";
-    }
-    time_t rawtime = 0;
-    tm timeinfo{};
-
-    time(&rawtime);
-#ifdef _WIN32
-    localtime_s(&timeinfo, &rawtime);
-#else
-    localtime_r(&rawtime, &timeinfo);
-#endif
-
-    return std::format("[{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}] ",
-                       timeinfo.tm_year + 1900, timeinfo.tm_mon + 1,
-                       timeinfo.tm_mday, timeinfo.tm_hour, timeinfo.tm_min,
-                       timeinfo.tm_sec);
-  };
-
-  auto pf = [Prefix, v]() -> std::string {
-    if (Prefix) {
-      if (v < LOGVERBOSITY::LOG_WARNING) {
-        return "(Err)  ";
-      } else if (v < LOGVERBOSITY::LOG_INFO) {
-        return "(Warn) ";
-      } else if (v < LOGVERBOSITY::LOG_DEBUG) {
-        return "(Info) ";
-      } else {
-        return "(Dbg)  ";
-      }
-    }
-    return "";
-  };
-
-  auto LogString = std::format("{:s}{:s}{:s}", ts(), pf(), String);
-
-  for (auto& output : Outputs) {
-    output->Process(v, LogString);
+void CloseLogging() {
+  std::scoped_lock lock(InitMutex());
+  g_is_open = false;
+  g_max_verbosity.store(LogVerbosity::kNone, std::memory_order_release);
+  if (g_file_appender) {
+    g_file_appender->setFileName("");
   }
-
-  NewEntryCount++;
 }
 
-void Logger::Close() { Outputs.clear(); }
+void SetLogVerbosity(LogVerbosity verbosity) {
+  std::scoped_lock lock(InitMutex());
+  if (!g_is_open) {
+    return;
+  }
+  g_max_verbosity.store(verbosity, std::memory_order_release);
+}
 
-Logger::~Logger() = default;
+bool IsLogEnabled(LogVerbosity verbosity) {
+  if (verbosity == LogVerbosity::kNone) {
+    return false;
+  }
+  return verbosity <= g_max_verbosity.load(std::memory_order_acquire);
+}
 
-Logger::Logger() {
-  Verbosity = LOGGER_BASE_OUTPUT_VERBOSITY;
-  Outputs.emplace_back(std::make_unique<LoggerOutput_DebugOutput>());
+void LogMessage(LogVerbosity verbosity, std::string_view message,
+                std::source_location loc) {
+  if (!IsLogEnabled(verbosity)) {
+    return;
+  }
+  auto* instance = plog::get();
+  if (!instance) {
+    return;
+  }
+  plog::Record record(ToPlogSeverity(verbosity), loc.function_name(),
+                      loc.line(), loc.file_name(), nullptr, 0);
+  record << message;
+  (*instance) += record;
 }
